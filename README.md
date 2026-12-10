@@ -50,7 +50,7 @@ Người dùng / UI
 > Cập nhật phần này ngay khi team chốt stack (dự kiến Python/FastAPI).
 
 ~~~bash
-git clone https://github.com/NH07D3V/merchant-revenue-assurance-agent.git
+git clone https://github.com/Nhatanhngo1412-gif/merchant-revenue-assurance-agent.git
 cd merchant-revenue-assurance-agent
 git switch develop
 
@@ -116,11 +116,12 @@ Kết quả trên các đơn demo (cập nhật sau mỗi sprint):
 
 | # | Họ tên | GitHub | Vai trò |
 |---|---|---|---|
-| 1 | Ngô | [@Nhatanhngo1412-gif](https://github.com/Nhatanhngo1412-gif) | Git master |
-| 2 |  | [@NH07D3V](https://github.com/NH07D3V) |  |
-| 3 |  |  |  |
-| 4 |  |  |  |
-| 5 |  |  |  |
+| 1 | Ngô Đình Nhật Anh | [@Nhatanhngo1412-gif](https://github.com/Nhatanhngo1412-gif) | Git master |
+| 2 | Nguyễn Lê Gia Huy | [@NH07D3V](https://github.com/NH07D3V) | Business analyst |
+| 3 | Phan Văn Mạnh | [@manhcot](https://github.com/manhcot) | Product Owner |
+| 4 | Nguyễn Việt Hưng | [@VietHungDev07](https://github.com/VietHungDev07) | Dev |
+| 5 | Khoa | [@Khoahehe0001](https://github.com/Khoahehe0001) | Project Manager |
+| 6 | Henry Trinh | [@RedR25](https://github.com/RedR25) | Mentor |
 
 ---
 
