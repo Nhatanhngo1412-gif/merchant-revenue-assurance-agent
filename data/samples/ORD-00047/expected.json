@@ -1,0 +1,11 @@
+{
+  "order_id": "ORD-00047",
+  "merchant_id": "MCH-018",
+  "exception_code": "COD_NOT_REMITTED",
+  "priority": "P1",
+  "expected_net_vnd": 2413250,
+  "actual_received_vnd": 0,
+  "expected_payout_date": "2026-09-21",
+  "overdue_days": 72,
+  "requires_two_approvers": true
+}
