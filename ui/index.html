@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="RevGuard — Tổng quan sức khỏe cửa hàng và tư vấn kênh thu tiền VPBank (US-09).">
+  <title>RevGuard — Sức khỏe cửa hàng &amp; Tư vấn kênh VPBank</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Bỏ qua điều hướng</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">R</span>
+      <span class="brand-text">
+        <strong>RevGuard</strong>
+        <small>AI Merchant Revenue Assurance · VPBank Hack4biz 2026</small>
+      </span>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng">
+      <span class="nav-chip active">US-09 · Sức khỏe cửa hàng &amp; Tư vấn kênh</span>
+    </nav>
+    <div class="topbar-actions">
+      <label class="select-wrap" for="merchant-select">
+        <span>Merchant</span>
+        <select id="merchant-select" aria-label="Chọn merchant"></select>
+      </label>
+      <button id="refresh-btn" class="btn btn-secondary" type="button">↻ Tải lại</button>
+    </div>
+  </header>
+
+  <main class="page" id="main">
+    <section class="hero">
+      <div class="hero-main">
+        <span class="eyebrow">US-09 · FR-08 · TC-08a</span>
+        <h1>Tổng quan sức khỏe cửa hàng &amp; Tư vấn kênh VPBank</h1>
+        <p class="lede" id="page-lede">
+          Chọn cửa hàng để xem doanh thu, exposure đang mở theo từng <code>channel_code</code> /
+          <code>provider_code</code> và khuyến nghị chuyển đổi sang giải pháp VPBank.
+        </p>
+      </div>
+      <div class="hero-pills" id="consent-pills" aria-label="Trạng thái consent"></div>
+    </section>
+
+    <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
+
+    <div id="loading" class="loading-card" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <div>
+        <strong>Đang tính toán báo cáo sức khỏe cửa hàng…</strong>
+        <span>Engine đối soát xác định đang tổng hợp theo kênh, cổng và ánh xạ giải pháp VPBank.</span>
+      </div>
+    </div>
+
+    <div id="report" class="hidden">
+      <section id="merchant-card" class="merchant-card" aria-label="Thông tin cửa hàng"></section>
+
+      <section id="kpi-grid" class="kpi-grid" aria-label="Chỉ số chính"></section>
+
+      <section class="panel" aria-labelledby="channel-title">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Biểu đồ &amp; bảng tổng hợp</span>
+            <h2 id="channel-title">Doanh thu và exposure theo kênh</h2>
+          </div>
+          <span class="muted" id="channel-caption"></span>
+        </div>
+        <div id="channel-chart" class="chart" role="img" aria-label="Biểu đồ doanh thu và exposure theo kênh"></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Kênh (<code>channel_code</code>)</th>
+                <th scope="col" class="num">Số đơn</th>
+                <th scope="col" class="num">GMV</th>
+                <th scope="col" class="num">Tỷ trọng</th>
+                <th scope="col" class="num">Net hợp đồng</th>
+                <th scope="col" class="num">Thực nhận</th>
+                <th scope="col" class="num">Exposure mở</th>
+                <th scope="col" class="num">Ngoại lệ / Tỷ lệ lỗi</th>
+              </tr>
+            </thead>
+            <tbody id="channel-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="provider-title">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Bảng tổng hợp</span>
+            <h2 id="provider-title">Hiệu quả theo cổng thanh toán / vận chuyển</h2>
+          </div>
+          <span class="muted" id="provider-caption"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Cổng (<code>provider_code</code>)</th>
+                <th scope="col">Kênh</th>
+                <th scope="col" class="num">Số đơn</th>
+                <th scope="col" class="num">GMV</th>
+                <th scope="col" class="num">Tỷ trọng</th>
+                <th scope="col" class="num">Ngoại lệ</th>
+                <th scope="col" class="num">Tỷ lệ lỗi</th>
+                <th scope="col" class="num">Exposure mở</th>
+              </tr>
+            </thead>
+            <tbody id="provider-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel advisory-panel" aria-labelledby="advisory-title">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Khuyến nghị kênh thu tiền · VPBank</span>
+            <h2 id="advisory-title">Phương án tối ưu kênh thu &amp; ánh xạ giải pháp VPBank</h2>
+          </div>
+          <span class="muted">MerchantQR · POS / SmartPOS · SoftPOS · EcomPay</span>
+        </div>
+        <div id="primary-recommendation" class="primary-rec"></div>
+        <div id="product-cards" class="product-grid"></div>
+
+        <h3 class="subhead">Đề xuất theo từng kênh</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Kênh hiện tại</th>
+                <th scope="col">Mức độ rủi ro</th>
+                <th scope="col" class="num">Hiện trạng</th>
+                <th scope="col">Đề xuất luồng thu tiền</th>
+                <th scope="col">Phương án VPBank tương ứng</th>
+              </tr>
+            </thead>
+            <tbody id="channel-rec-body"></tbody>
+          </table>
+        </div>
+
+        <div class="assumption-grid">
+          <div class="callout callout-info" id="published-fee-box"></div>
+          <div class="callout callout-warn" id="assumption-box"></div>
+        </div>
+      </section>
+
+      <section class="panel consent-panel" aria-labelledby="consent-title">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Consent Gate · BR-08 / BR-10</span>
+            <h2 id="consent-title">Quyền sử dụng dữ liệu &amp; chia sẻ SME Lending</h2>
+          </div>
+          <span class="muted">Mặc định khóa SME Lending cho tới khi merchant opt-in</span>
+        </div>
+        <div id="consent-detail"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>RevGuard · Số liệu tính xác định bởi Reconciliation Engine (VND integer, 0% LLM math).</span>
+    <span>Biểu phí VPBank tham chiếu hiệu lực 01/08/2026; SLA/tiết kiệm chi phí là giả định minh họa cần VPBank xác nhận.</span>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
