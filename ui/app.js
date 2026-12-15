@@ -7,27 +7,203 @@ const SAMPLE_UPLOAD_CSV = [
   "ORD-UPLOAD-003,card,CardGate-Legacy,2026-12-01 18:45:00,890000,0",
 ].join("\n");
 
-const CONSENT_DESCRIPTIONS = {
-  RECONCILIATION: "Cho phép đối soát tự động giao dịch và sao kê của cửa hàng",
-  VPBANK_PRODUCT_FIT: "Cho phép phân tích tỷ lệ rò rỉ để gợi ý giải pháp VPBank",
-  SME_LENDING_VERIFIED_REVENUE: "Mở khóa doanh thu đã xác thực cho mục SME Lending",
-};
-
-const TAB_BREADCRUMBS = {
-  "rm-cockpit": "Bank RM Cockpit · Tháng 12, 2026",
-  "consent-audit": "Governance · Consent Registry & Audit Trail",
-  "upload-csv": "Data Ingestion · Upload CSV / Excel",
-  "command-slot": "Order Investigation · Khu vực tích hợp US-09",
+const I18N = {
+  vi: {
+    searchPlaceholder: "Tìm merchant...",
+    navBankRm: "Bank RM",
+    navConsentAudit: "Consent & Audit",
+    navUploadCsv: "Upload CSV",
+    navCommandCenter: "Command Center",
+    btnRefresh: "Làm mới",
+    themeDark: "Tối",
+    themeLight: "Sáng",
+    rmTitle: "Tháng 12, 2026",
+    labelMerchant: "Merchant",
+    btnManageConsent: "Quản lý Consent",
+    kpiGmvLabel: "Doanh thu quan sát (40 merchant)",
+    kpiUnlockedSub: "đã mở khóa SME Lending",
+    kpiExposureLabel: "Open Exposure toàn danh mục",
+    kpiTrackedSub: "merchant đang theo dõi",
+    statusLocked: "Đã khóa",
+    statusUnlocked: "Đã mở khóa",
+    statusNotFound: "Không tìm thấy",
+    loadingConsent: "Đang tải trạng thái Consent",
+    chartTitle: "Doanh thu và rủi ro rò rỉ theo 6 kênh",
+    portfolioTitle: "Portfolio 40 Merchant & VPBank Fit",
+    feeScheduleLabel: "Biểu phí",
+    searchMerchant: "Tìm merchant",
+    filterAll: "Tất cả Consent",
+    filterUnlocked: "Đã mở khóa Lending",
+    filterLocked: "Đang khóa Lending",
+    colType: "Loại hình",
+    colFit: "Gợi ý VPBank Fit",
+    colAction: "Thao tác",
+    loadingPortfolio: "Đang tải danh sách 40 merchant",
+    noMatchingMerchant: "Không có merchant phù hợp bộ lọc",
+    btnOpen: "Mở",
+    btnGrantAccess: "Cấp quyền",
+    consentNotGranted: "Chưa bật Consent",
+    verifiedRevenueLabel: "Doanh thu xác thực",
+    labelActor: "Người thao tác",
+    consentScopesTitle: "Phạm vi Consent của Merchant",
+    auditLogTitle: "Nhật ký Kiểm toán (Append-only)",
+    filterOrder: "Lọc mã đơn",
+    filterActor: "Lọc người duyệt",
+    btnFilter: "Lọc",
+    labelExportOrder: "Mã đơn xuất Evidence Pack",
+    colTime: "Thời gian",
+    colAuditAction: "Hành động",
+    colActor: "Người thực hiện",
+    colDetails: "Chi tiết",
+    auditEmptyInit: "Chọn merchant để xem nhật ký kiểm toán",
+    auditEmptyFilter: "Chưa có bản ghi audit phù hợp",
+    consentEnabled: "Đang bật",
+    consentDisabled: "Đang tắt",
+    btnEnableConsent: "Bật Consent",
+    btnDisableConsent: "Tắt Consent",
+    updatedBy: "Người cập nhật",
+    labelTargetMerchant: "Merchant đích",
+    uploadCardTitle: "Nạp tệp đơn hàng (.csv / .xlsx)",
+    uploadHint: "Chọn file .csv hoặc .xlsx để nạp đơn hàng.",
+    btnUpload: "Tải lên hệ thống",
+    btnUploadSample: "Nạp file mẫu (sample_upload.csv)",
+    btnDownloadSample: "Tải sample_upload.csv",
+    btnCheckDashboard: "Kiểm tra Dashboard API",
+    cmdPreviewHint: "Chọn merchant rồi nhấn <strong>Kiểm tra Dashboard API</strong>.",
+    apiConnecting: "Đang kết nối...",
+    apiOffline: "Mất kết nối API",
+    selectPlaceholder: "Chọn...",
+    chCod: "COD",
+    chMarketplace: "Sàn TMĐT",
+    chCard: "Thẻ",
+    chVietqr: "VietQR",
+    chEwallet: "Ví điện tử",
+    chCash: "Tiền mặt",
+    descReconciliation: "Đối soát giao dịch & sao kê",
+    descVpbankFit: "Gợi ý sản phẩm VPBank theo kênh",
+    descSmeLending: "Mở khóa doanh thu xác thực SME Lending",
+    toastConsentOn: "Đã bật",
+    toastConsentOff: "Đã tắt",
+    toastFor: "cho",
+    toastConsentErr: "Lỗi cập nhật Consent",
+    toastOrderRequired: "Vui lòng nhập mã đơn để xuất Evidence Pack",
+    toastExportOk: "Đã xuất Evidence Pack cho",
+    toastExportErr: "Không thể xuất Evidence Pack",
+    uploadLoading: "Đang tải lên và nạp dữ liệu...",
+    uploadSuccess: "Đã nạp",
+    uploadOrdersFor: "đơn cho",
+    toastUploadOk: "đơn vào",
+    uploadErr: "Lỗi upload",
+    dashboardLoading: "Đang tải dashboard cho",
+    dashboardErr: "Lỗi tải dashboard",
+    toastSelectFile: "Vui lòng chọn file .csv hoặc .xlsx trước",
+    toastApiErr: "Không thể kết nối API",
+    chartAria: "Biểu đồ GMV và phân bổ rủi ro theo 6 kênh thanh toán",
+  },
+  en: {
+    searchPlaceholder: "Search merchant...",
+    navBankRm: "Bank RM",
+    navConsentAudit: "Consent & Audit",
+    navUploadCsv: "Upload CSV",
+    navCommandCenter: "Command Center",
+    btnRefresh: "Refresh",
+    themeDark: "Dark",
+    themeLight: "Light",
+    rmTitle: "December 2026",
+    labelMerchant: "Merchant",
+    btnManageConsent: "Manage Consent",
+    kpiGmvLabel: "Observed GMV (40 merchants)",
+    kpiUnlockedSub: "SME Lending unlocked",
+    kpiExposureLabel: "Total Open Exposure",
+    kpiTrackedSub: "merchants tracked",
+    statusLocked: "Locked",
+    statusUnlocked: "Unlocked",
+    statusNotFound: "Not found",
+    loadingConsent: "Loading consent status",
+    chartTitle: "Revenue & Leakage Risk by 6 Channels",
+    portfolioTitle: "40-Merchant Portfolio & VPBank Fit",
+    feeScheduleLabel: "Fee schedule",
+    searchMerchant: "Search merchant",
+    filterAll: "All Consent",
+    filterUnlocked: "Lending Unlocked",
+    filterLocked: "Lending Locked",
+    colType: "Business Type",
+    colFit: "VPBank Fit",
+    colAction: "Action",
+    loadingPortfolio: "Loading 40 merchants",
+    noMatchingMerchant: "No merchants match filter",
+    btnOpen: "Open",
+    btnGrantAccess: "Grant",
+    consentNotGranted: "Consent not granted",
+    verifiedRevenueLabel: "Verified Revenue",
+    labelActor: "Actor",
+    consentScopesTitle: "Merchant Consent Scopes",
+    auditLogTitle: "Audit Log (Append-only)",
+    filterOrder: "Filter order ID",
+    filterActor: "Filter actor",
+    btnFilter: "Filter",
+    labelExportOrder: "Order ID for Evidence Pack",
+    colTime: "Timestamp",
+    colAuditAction: "Action",
+    colActor: "Actor",
+    colDetails: "Details",
+    auditEmptyInit: "Select a merchant to view audit log",
+    auditEmptyFilter: "No matching audit events",
+    consentEnabled: "Enabled",
+    consentDisabled: "Disabled",
+    btnEnableConsent: "Enable",
+    btnDisableConsent: "Disable",
+    updatedBy: "Updated by",
+    labelTargetMerchant: "Target Merchant",
+    uploadCardTitle: "Ingest Order File (.csv / .xlsx)",
+    uploadHint: "Select a .csv or .xlsx file to ingest orders.",
+    btnUpload: "Upload",
+    btnUploadSample: "Upload Sample (sample_upload.csv)",
+    btnDownloadSample: "Download sample_upload.csv",
+    btnCheckDashboard: "Check Dashboard API",
+    cmdPreviewHint: "Select a merchant and click <strong>Check Dashboard API</strong>.",
+    apiConnecting: "Connecting...",
+    apiOffline: "API offline",
+    selectPlaceholder: "Select...",
+    chCod: "COD",
+    chMarketplace: "Marketplace",
+    chCard: "Card",
+    chVietqr: "VietQR",
+    chEwallet: "E-Wallet",
+    chCash: "Cash",
+    descReconciliation: "Auto-reconcile orders & statements",
+    descVpbankFit: "VPBank product fit by channel mix",
+    descSmeLending: "Unlock verified revenue for SME Lending",
+    toastConsentOn: "Enabled",
+    toastConsentOff: "Disabled",
+    toastFor: "for",
+    toastConsentErr: "Failed to update consent",
+    toastOrderRequired: "Enter an order ID to export Evidence Pack",
+    toastExportOk: "Exported Evidence Pack for",
+    toastExportErr: "Failed to export Evidence Pack",
+    uploadLoading: "Uploading and ingesting data...",
+    uploadSuccess: "Ingested",
+    uploadOrdersFor: "orders for",
+    toastUploadOk: "orders into",
+    uploadErr: "Upload error",
+    dashboardLoading: "Loading dashboard for",
+    dashboardErr: "Failed to load dashboard",
+    toastSelectFile: "Please select a .csv or .xlsx file first",
+    toastApiErr: "Cannot connect to API",
+    chartAria: "GMV and leakage risk chart across 6 payment channels",
+  },
 };
 
 const CHANNEL_SERIES = [
-  { key: "cod", label: "COD", color: "#f5a623" },
-  { key: "marketplace", label: "Sàn TMĐT", color: "#52a9ff" },
-  { key: "card", label: "Thẻ", color: "#3ec9b6" },
-  { key: "vietqr", label: "VietQR", color: "#4cc38a" },
-  { key: "ewallet", label: "Ví điện tử", color: "#a1a1a6" },
-  { key: "cash", label: "Tiền mặt", color: "#737373" },
+  { key: "cod", i18nKey: "chCod", color: "#f5a623" },
+  { key: "marketplace", i18nKey: "chMarketplace", color: "#52a9ff" },
+  { key: "card", i18nKey: "chCard", color: "#3ec9b6" },
+  { key: "vietqr", i18nKey: "chVietqr", color: "#4cc38a" },
+  { key: "ewallet", i18nKey: "chEwallet", color: "#a1a1a6" },
+  { key: "cash", i18nKey: "chCash", color: "#737373" },
 ];
+
+const VALID_TABS = new Set(["rm-cockpit", "consent-audit", "upload-csv", "command-slot"]);
 
 const ICONS = {
   lock: `<svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
@@ -37,11 +213,71 @@ const ICONS = {
 
 const state = {
   portfolio: [],
+  consents: [],
   feeScheduleDate: "2026-08-01",
   selectedMerchantId: "MCH-018",
   auditEvents: [],
+  auditLoaded: false,
   theme: document.documentElement.getAttribute("data-theme") || "dark",
+  lang: localStorage.getItem("revguard-lang") === "en" ? "en" : "vi",
+  activeTab: "rm-cockpit",
+  apiToolsCount: null,
 };
+
+function t(key) {
+  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.vi[key] || key;
+}
+
+function getConsentDesc(scope) {
+  if (scope === "RECONCILIATION") return t("descReconciliation");
+  if (scope === "VPBANK_PRODUCT_FIT") return t("descVpbankFit");
+  if (scope === "SME_LENDING_VERIFIED_REVENUE") return t("descSmeLending");
+  return "";
+}
+
+function applyLang(lang) {
+  const next = lang === "en" ? "en" : "vi";
+  state.lang = next;
+  localStorage.setItem("revguard-lang", next);
+  document.documentElement.lang = next;
+
+  const btnVi = document.getElementById("btnLangVi");
+  const btnEn = document.getElementById("btnLangEn");
+  if (btnVi && btnEn) {
+    btnVi.classList.toggle("active", next === "vi");
+    btnVi.setAttribute("aria-pressed", String(next === "vi"));
+    btnEn.classList.toggle("active", next === "en");
+    btnEn.setAttribute("aria-pressed", String(next === "en"));
+  }
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    el.innerHTML = t(el.dataset.i18nHtml);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder));
+  });
+
+  const healthTxt = document.getElementById("healthText");
+  if (healthTxt) {
+    if (state.apiToolsCount !== null) {
+      healthTxt.textContent = `API OK · ${state.apiToolsCount} tools`;
+    } else {
+      healthTxt.textContent = t("apiConnecting");
+    }
+  }
+
+  document.querySelectorAll("select").forEach((sel) => syncCustomSelect(sel));
+  if (state.portfolio.length) {
+    renderSmeLendingPanel();
+    renderChannelChart();
+    renderPortfolioTable();
+  }
+  if (state.consents.length) renderConsents();
+  if (state.auditLoaded) renderAuditTable();
+}
 
 function getApiBase() {
   return document.getElementById("apiBaseInput").value.trim().replace(/\/+$/, "");
@@ -95,15 +331,14 @@ async function apiJson(path, options = {}) {
 }
 
 function switchTab(tabId, pushHash = true) {
-  const validTab = TAB_BREADCRUMBS[tabId] ? tabId : "rm-cockpit";
+  const validTab = VALID_TABS.has(tabId) ? tabId : "rm-cockpit";
+  state.activeTab = validTab;
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === validTab);
   });
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${validTab}`);
   });
-  const crumb = document.getElementById("topBreadcrumb");
-  if (crumb) crumb.textContent = TAB_BREADCRUMBS[validTab];
   if (pushHash && window.location.hash !== `#${validTab}`) {
     history.replaceState(null, "", `#${validTab}`);
   }
@@ -123,7 +358,95 @@ function syncMerchantSelectors(merchants) {
       .map((m) => `<option value="${escapeHtml(m.merchant_id)}">${escapeHtml(m.merchant_id)} — ${escapeHtml(m.merchant_name)}</option>`)
       .join("");
     sel.value = state.selectedMerchantId;
+    syncCustomSelect(sel);
   });
+}
+
+function closeAllCustomSelects(exceptWrap = null) {
+  document.querySelectorAll(".custom-select.is-open").forEach((wrap) => {
+    if (wrap === exceptWrap) return;
+    wrap.classList.remove("is-open");
+    wrap.querySelector(".custom-select-menu")?.classList.add("hidden");
+    wrap.querySelector(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
+  });
+}
+
+function syncCustomSelect(sel) {
+  if (!sel) return;
+  let wrap = sel.closest(".custom-select");
+  if (!wrap) {
+    wrap = document.createElement("div");
+    wrap.className = "custom-select";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add("native-select-hidden");
+    sel.tabIndex = -1;
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "custom-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.innerHTML = `<span class="custom-select-label"></span><svg class="custom-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+
+    const menu = document.createElement("div");
+    menu.className = "custom-select-menu hidden";
+    menu.setAttribute("role", "listbox");
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !wrap.classList.contains("is-open");
+      closeAllCustomSelects(wrap);
+      wrap.classList.toggle("is-open", willOpen);
+      menu.classList.toggle("hidden", !willOpen);
+      trigger.setAttribute("aria-expanded", String(willOpen));
+      if (willOpen) {
+        menu.querySelector(".custom-select-option.is-selected")?.scrollIntoView({ block: "nearest" });
+      }
+    });
+
+    wrap.appendChild(trigger);
+    wrap.appendChild(menu);
+  }
+
+  const labelEl = wrap.querySelector(".custom-select-label");
+  const menu = wrap.querySelector(".custom-select-menu");
+  const selectedOpt = sel.options[sel.selectedIndex] || sel.options[0];
+  labelEl.textContent = selectedOpt ? selectedOpt.textContent : t("selectPlaceholder");
+
+  menu.innerHTML = Array.from(sel.options)
+    .map((opt) => {
+      const isSel = opt.value === sel.value;
+      const checkSvg = isSel
+        ? `<svg class="custom-select-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>`
+        : "";
+      return `<button type="button" role="option" aria-selected="${isSel}" class="custom-select-option${isSel ? " is-selected" : ""}" data-value="${escapeHtml(opt.value)}"><span>${escapeHtml(opt.textContent)}</span>${checkSvg}</button>`;
+    })
+    .join("");
+
+  menu.querySelectorAll(".custom-select-option").forEach((optBtn) => {
+    optBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const nextVal = optBtn.dataset.value;
+      if (sel.value !== nextVal) {
+        sel.value = nextVal;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      syncCustomSelect(sel);
+      closeAllCustomSelects();
+    });
+  });
+}
+
+function initAllCustomSelects() {
+  document.querySelectorAll("select").forEach((sel) => syncCustomSelect(sel));
+  if (!initAllCustomSelects._bound) {
+    document.addEventListener("click", () => closeAllCustomSelects());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllCustomSelects();
+    });
+    initAllCustomSelects._bound = true;
+  }
 }
 
 async function checkHealth() {
@@ -131,30 +454,44 @@ async function checkHealth() {
   const txt = document.getElementById("healthText");
   try {
     const h = await apiJson("/health");
+    state.apiToolsCount = h.readonly_tools_count;
     txt.textContent = `API OK · ${h.readonly_tools_count} tools`;
     pill.className = "status-indicator is-ok";
   } catch (err) {
-    txt.textContent = "Mất kết nối API";
+    state.apiToolsCount = null;
+    txt.textContent = t("apiOffline");
     pill.className = "status-indicator is-err";
   }
 }
 
-async function loadPortfolio() {
-  const data = await apiJson("/rm/portfolio");
-  state.portfolio = data.merchants || [];
-  state.feeScheduleDate = data.fee_schedule_effective_from || "2026-08-01";
-  const displayFeeDate = state.feeScheduleDate === "2026-08-01" ? "01/08/2026" : state.feeScheduleDate;
-  document.getElementById("feeScheduleDate").textContent = displayFeeDate;
-  document.getElementById("sidebarFeeDate").textContent = displayFeeDate;
-  document.getElementById("navPortfolioCount").textContent = `${state.portfolio.length}`;
+let portfolioInFlight = null;
 
-  if (!document.getElementById("smeMerchantSelect").options.length) {
-    syncMerchantSelectors(state.portfolio);
+async function loadPortfolio() {
+  if (portfolioInFlight) return portfolioInFlight;
+  portfolioInFlight = (async () => {
+    const data = await apiJson("/rm/portfolio");
+    state.portfolio = data.merchants || [];
+    state.feeScheduleDate = data.fee_schedule_effective_from || "2026-08-01";
+    const displayFeeDate = state.feeScheduleDate === "2026-08-01" ? "01/08/2026" : state.feeScheduleDate;
+    const feeDateEl = document.getElementById("feeScheduleDate");
+    if (feeDateEl) feeDateEl.textContent = displayFeeDate;
+    const sideFeeEl = document.getElementById("sidebarFeeDate");
+    if (sideFeeEl) sideFeeEl.textContent = displayFeeDate;
+    document.getElementById("navPortfolioCount").textContent = `${state.portfolio.length}`;
+
+    if (!document.getElementById("smeMerchantSelect").options.length) {
+      syncMerchantSelectors(state.portfolio);
+    }
+    renderPortfolioSummary();
+    renderSmeLendingPanel();
+    renderChannelChart();
+    renderPortfolioTable();
+  })();
+  try {
+    await portfolioInFlight;
+  } finally {
+    portfolioInFlight = null;
   }
-  renderPortfolioSummary();
-  renderSmeLendingPanel();
-  renderChannelChart();
-  renderPortfolioTable();
 }
 
 function renderPortfolioSummary() {
@@ -182,14 +519,14 @@ function renderSmeLendingPanel() {
   const badge = document.getElementById("smeGateBadge");
   const item = state.portfolio.find((m) => m.merchant_id === mid);
   if (!item) {
-    badge.textContent = "Không tìm thấy";
+    badge.textContent = t("statusNotFound");
     badge.className = "status-tag status-locked";
-    body.innerHTML = `<p class="muted">Không có dữ liệu cho ${escapeHtml(mid)}</p>`;
+    body.innerHTML = `<p class="muted">${escapeHtml(mid)}</p>`;
     return;
   }
 
   if (item.locked) {
-    badge.textContent = "Đã khóa";
+    badge.textContent = t("statusLocked");
     badge.className = "status-tag status-locked";
     body.innerHTML = `
       <div class="vault-locked">
@@ -197,15 +534,15 @@ function renderSmeLendingPanel() {
           <div class="vault-icon-box">${ICONS.lock}</div>
           <div class="vault-copy">
             <strong>${escapeHtml(item.merchant_id)} — ${escapeHtml(item.merchant_name)}</strong>
-            <p>Chưa bật Consent <span class="mono">SME_LENDING_VERIFIED_REVENUE</span></p>
+            <p>${escapeHtml(t("consentNotGranted"))} <span class="mono">SME_LENDING_VERIFIED_REVENUE</span></p>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm" type="button" onclick="openConsentFor('${escapeHtml(item.merchant_id)}')">Cấp quyền</button>
+        <button class="btn btn-primary btn-sm" type="button" onclick="openConsentFor('${escapeHtml(item.merchant_id)}')">${escapeHtml(t("btnGrantAccess"))}</button>
       </div>`;
     return;
   }
 
-  badge.textContent = "Đã mở khóa";
+  badge.textContent = t("statusUnlocked");
   badge.className = "status-tag status-open";
   const summary = item.vpbank_fit?.leakage_summary || {};
   const products = (item.vpbank_fit?.recommended_products || [])
@@ -216,7 +553,7 @@ function renderSmeLendingPanel() {
     <div class="lending-unlocked">
       <div class="vpbank-card-object">
         <div>
-          <p class="card-rev-label">Doanh thu xác thực (${escapeHtml(item.merchant_id)})</p>
+          <p class="card-rev-label">${escapeHtml(t("verifiedRevenueLabel"))} (${escapeHtml(item.merchant_id)})</p>
           <strong class="card-rev-value tabular">${fmtVnd(item.verified_revenue_for_lending)}</strong>
         </div>
         <div class="card-meta-right">
@@ -266,7 +603,7 @@ function renderChannelChart() {
   const maxGmv = Math.ceil(rawMax * 1.18);
 
   legend.innerHTML = CHANNEL_SERIES.map(
-    (s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${s.label}</span>`
+    (s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${escapeHtml(t(s.i18nKey))}</span>`
   ).join("");
 
   const width = 960;
@@ -318,11 +655,11 @@ function renderChannelChart() {
       <path d="${mirrorD}" fill="none" stroke="${s.color}" stroke-width="1.2" stroke-opacity="0.38" stroke-dasharray="3 3" />
       <circle cx="${cx}" cy="${peakY}" r="3.5" fill="${s.color}" />
       <text x="${cx}" y="${Math.max(padT + 8, peakY - 8)}" text-anchor="middle" fill="${labelFill}" font-family="JetBrains Mono, monospace" font-size="11">${gmvM}M</text>
-      <text x="${cx}" y="${height - 8}" text-anchor="middle" fill="${subFill}" font-family="Be Vietnam Pro, sans-serif" font-size="11">${s.label}</text>`;
+      <text x="${cx}" y="${height - 8}" text-anchor="middle" fill="${subFill}" font-family="Be Vietnam Pro, sans-serif" font-size="11">${escapeHtml(t(s.i18nKey))}</text>`;
   }).join("");
 
   wrap.innerHTML = `
-    <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Biểu đồ GMV và phân bổ rủi ro theo 6 kênh thanh toán">
+    <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(t("chartAria"))}">
       ${gridLines}
       ${mirrorGrid}
       ${curves}
@@ -350,7 +687,7 @@ function renderPortfolioTable() {
   });
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted center">Không có merchant phù hợp bộ lọc</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="muted center">${escapeHtml(t("noMatchingMerchant"))}</td></tr>`;
     return;
   }
 
@@ -365,7 +702,7 @@ function renderPortfolioTable() {
         .join("");
 
       const consentBadge = m.locked
-        ? `<span class="status-tag status-locked">Đã khóa</span>`
+        ? `<span class="status-tag status-locked">${escapeHtml(t("statusLocked"))}</span>`
         : `<span class="status-tag status-open">${fmtVnd(m.verified_revenue_for_lending)}</span>`;
 
       return `
@@ -381,7 +718,7 @@ function renderPortfolioTable() {
           <td>${products || `<span class="muted">${escapeHtml(m.vpbank_fit?.status || "—")}</span>`}</td>
           <td>${consentBadge}</td>
           <td class="num">
-            <button class="btn btn-secondary btn-sm" type="button" onclick="openConsentFor('${escapeHtml(m.merchant_id)}')">Mở</button>
+            <button class="btn btn-secondary btn-sm" type="button" onclick="openConsentFor('${escapeHtml(m.merchant_id)}')">${escapeHtml(t("btnOpen"))}</button>
           </td>
         </tr>`;
     })
@@ -417,13 +754,18 @@ window.openConsentFor = async function (merchantId) {
 
 async function loadConsents(merchantId) {
   const data = await apiJson(`/merchants/${encodeURIComponent(merchantId)}/consent`);
+  state.consents = data.consents || [];
+  renderConsents(merchantId);
+}
+
+function renderConsents(merchantId = state.selectedMerchantId) {
   const grid = document.getElementById("consentGrid");
-  grid.innerHTML = (data.consents || [])
+  grid.innerHTML = state.consents
     .map((c) => {
       const statusBadge = c.granted
-        ? `<span class="status-tag status-open">Đang bật</span>`
-        : `<span class="status-tag status-locked">Đang tắt</span>`;
-      const btnLabel = c.granted ? "Tắt Consent" : "Bật Consent";
+        ? `<span class="status-tag status-open">${escapeHtml(t("consentEnabled"))}</span>`
+        : `<span class="status-tag status-locked">${escapeHtml(t("consentDisabled"))}</span>`;
+      const btnLabel = c.granted ? t("btnDisableConsent") : t("btnEnableConsent");
       const nextVal = !c.granted;
       return `
         <div class="consent-item">
@@ -432,15 +774,15 @@ async function loadConsents(merchantId) {
               <span class="consent-scope">${escapeHtml(c.scope)}</span>
               ${statusBadge}
             </div>
-            <p class="consent-desc">${escapeHtml(CONSENT_DESCRIPTIONS[c.scope] || "")}</p>
+            <p class="consent-desc">${escapeHtml(getConsentDesc(c.scope))}</p>
           </div>
           <div class="consent-foot">
-            <p class="consent-actor">Người cập nhật: ${escapeHtml(c.granted_by || "—")}</p>
+            <p class="consent-actor">${escapeHtml(t("updatedBy"))}: ${escapeHtml(c.granted_by || "—")}</p>
             <button
               class="btn ${c.granted ? "btn-secondary" : "btn-primary"} btn-sm"
               type="button"
               onclick="toggleConsent('${escapeHtml(merchantId)}', '${escapeHtml(c.scope)}', ${nextVal})"
-            >${btnLabel}</button>
+            >${escapeHtml(btnLabel)}</button>
           </div>
         </div>`;
     })
@@ -455,10 +797,10 @@ window.toggleConsent = async function (merchantId, scope, granted) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ scope, granted, actor }),
     });
-    showToast(`${granted ? "Đã bật" : "Đã tắt"} ${scope} cho ${merchantId}`);
+    showToast(`${granted ? t("toastConsentOn") : t("toastConsentOff")} ${scope} ${t("toastFor")} ${merchantId}`);
     await Promise.all([loadConsents(merchantId), loadAudit(merchantId), loadPortfolio()]);
   } catch (err) {
-    showToast(`Lỗi cập nhật Consent: ${err.message}`);
+    showToast(`${t("toastConsentErr")}: ${err.message}`);
   }
 };
 
@@ -467,6 +809,7 @@ async function loadAudit(merchantId) {
   const qs = orderFilter ? `?order_id=${encodeURIComponent(orderFilter)}&limit=200` : "?limit=200";
   const data = await apiJson(`/merchants/${encodeURIComponent(merchantId)}/audit${qs}`);
   state.auditEvents = data.events || [];
+  state.auditLoaded = true;
   document.getElementById("navAuditCount").textContent = `${state.auditEvents.length}`;
   renderAuditTable();
 }
@@ -479,7 +822,7 @@ function renderAuditTable() {
   );
 
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="muted center">Chưa có bản ghi audit phù hợp</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="muted center">${escapeHtml(t("auditEmptyFilter"))}</td></tr>`;
     return;
   }
 
@@ -503,7 +846,7 @@ async function exportEvidencePack() {
   const mid = document.getElementById("consentMerchantSelect").value || state.selectedMerchantId;
   const oid = document.getElementById("exportOrderIdInput").value.trim();
   if (!oid) {
-    showToast("Vui lòng nhập mã đơn để xuất Evidence Pack");
+    showToast(t("toastOrderRequired"));
     return;
   }
   try {
@@ -517,9 +860,9 @@ async function exportEvidencePack() {
     a.download = `evidence_pack_${mid}_${oid}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`Đã xuất Evidence Pack cho ${oid}`);
+    showToast(`${t("toastExportOk")} ${oid}`);
   } catch (err) {
-    showToast(`Không thể xuất Evidence Pack: ${err.message}`);
+    showToast(`${t("toastExportErr")}: ${err.message}`);
   }
 }
 
@@ -530,7 +873,7 @@ async function uploadOrderFile(file, filename) {
 
   const box = document.getElementById("uploadResult");
   box.classList.remove("hidden");
-  box.textContent = "Đang tải lên và nạp dữ liệu";
+  box.textContent = t("uploadLoading");
 
   try {
     const res = await apiJson(`/merchants/${encodeURIComponent(mid)}/ingest/upload`, {
@@ -538,19 +881,19 @@ async function uploadOrderFile(file, filename) {
       body: formData,
     });
     box.innerHTML = `
-      <span class="status-tag status-open">${ICONS.check} Đã nạp ${res.ingested_count} đơn cho ${escapeHtml(res.merchant_id)}</span>
+      <span class="status-tag status-open">${ICONS.check} ${escapeHtml(t("uploadSuccess"))} ${res.ingested_count} ${escapeHtml(t("uploadOrdersFor"))} ${escapeHtml(res.merchant_id)}</span>
       <pre>${escapeHtml(JSON.stringify(res, null, 2))}</pre>`;
-    showToast(`Đã nạp ${res.ingested_count} đơn vào ${mid}`);
+    showToast(`${t("uploadSuccess")} ${res.ingested_count} ${t("toastUploadOk")} ${mid}`);
     await Promise.all([loadPortfolio(), loadAudit(mid)]);
   } catch (err) {
-    box.innerHTML = `<span class="status-tag status-locked">${ICONS.alert} Lỗi upload: ${escapeHtml(err.message)}</span>`;
+    box.innerHTML = `<span class="status-tag status-locked">${ICONS.alert} ${escapeHtml(t("uploadErr"))}: ${escapeHtml(err.message)}</span>`;
   }
 }
 
 async function loadDashboardPreview() {
   const mid = document.getElementById("cmdMerchantSelect").value || state.selectedMerchantId;
   const box = document.getElementById("cmdPreviewBody");
-  box.textContent = `Đang tải dashboard cho ${mid}`;
+  box.textContent = `${t("dashboardLoading")} ${mid}`;
   try {
     const data = await apiJson(`/merchants/${encodeURIComponent(mid)}/dashboard`);
     box.innerHTML = `
@@ -558,7 +901,7 @@ async function loadDashboardPreview() {
       <span class="muted"> · Match rate ${data.kpis.match_rate_pct}% · Open exposure ${fmtVnd(data.kpis.open_exposure_vnd)}</span>
       <pre>${escapeHtml(JSON.stringify({ kpis: data.kpis, top_3_queue: (data.action_queue || []).slice(0, 3) }, null, 2))}</pre>`;
   } catch (err) {
-    box.innerHTML = `<span class="status-tag status-locked">${ICONS.alert} Lỗi tải dashboard: ${escapeHtml(err.message)}</span>`;
+    box.innerHTML = `<span class="status-tag status-locked">${ICONS.alert} ${escapeHtml(t("dashboardErr"))}: ${escapeHtml(err.message)}</span>`;
   }
 }
 
@@ -572,6 +915,8 @@ function bindEvents() {
     if (tab) switchTab(tab, false);
   });
 
+  document.getElementById("btnLangVi").addEventListener("click", () => applyLang("vi"));
+  document.getElementById("btnLangEn").addEventListener("click", () => applyLang("en"));
   document.getElementById("btnThemeDark").addEventListener("click", () => applyTheme("dark"));
   document.getElementById("btnThemeLight").addEventListener("click", () => applyTheme("light"));
 
@@ -597,6 +942,7 @@ function bindEvents() {
   document.getElementById("rmFilterConsent").addEventListener("change", renderPortfolioTable);
   document.getElementById("smeMerchantSelect").addEventListener("change", (e) => {
     state.selectedMerchantId = e.target.value;
+    syncMerchantSelectors(state.portfolio);
     renderSmeLendingPanel();
   });
   document.getElementById("btnGoConsent").addEventListener("click", () => {
@@ -606,6 +952,7 @@ function bindEvents() {
 
   document.getElementById("consentMerchantSelect").addEventListener("change", async (e) => {
     state.selectedMerchantId = e.target.value;
+    syncMerchantSelectors(state.portfolio);
     await loadMerchantGovernance(state.selectedMerchantId);
   });
   document.getElementById("btnFilterAudit").addEventListener("click", () => {
@@ -633,7 +980,7 @@ function bindEvents() {
     const fileInput = document.getElementById("uploadFileInput");
     const file = fileInput.files && fileInput.files[0];
     if (!file) {
-      showToast("Vui lòng chọn file .csv hoặc .xlsx trước");
+      showToast(t("toastSelectFile"));
       return;
     }
     uploadOrderFile(file, file.name);
@@ -647,6 +994,7 @@ function bindEvents() {
 
 async function initApp() {
   applyTheme(state.theme);
+  applyLang(state.lang);
   const initialHash = window.location.hash.replace(/^#/, "");
   if (initialHash) switchTab(initialHash, false);
 
@@ -655,9 +1003,10 @@ async function initApp() {
     await loadPortfolio();
     await loadMerchantGovernance(state.selectedMerchantId);
   } catch (err) {
-    showToast(`Không thể kết nối API (${err.message})`);
+    showToast(`${t("toastApiErr")} (${err.message})`);
   }
 }
 
 bindEvents();
+initAllCustomSelects();
 initApp();
