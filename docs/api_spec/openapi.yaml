@@ -1,0 +1,543 @@
+openapi: 3.0.3
+info:
+  title: RevGuard — AI Merchant Revenue Assurance API
+  version: 1.1.0
+  description: |
+    Đặc tả OpenAPI 3.0.3 đã đồng bộ 100% giữa BA (Gia Huy), Dev Backend (`api/main.py` — US-08)
+    và Tester (Nhật Anh / Ngô) cho hệ thống đối soát doanh thu đa kênh VPBank Hack4biz 2026.
+
+    Nguyên tắc an toàn bắt buộc:
+    - 100% số tiền VND là số nguyên (`integer`, 0% `float`), tính toán xác định bởi `forecast/` và `evaluate/`.
+    - Cô lập dữ liệu theo `merchant_id` (`ScopedRepository`, trả `403` nếu truy cập chéo merchant).
+    - Không có endpoint tự động hoàn tiền hoặc ghi sổ kế toán; mọi đề xuất qua Maker-Checker 2 lớp
+      (`/approve` → `/close` kèm `proof_ref`) và ghi nhận `audit_log` bất biến (`append-only`).
+    - Consent Gate khóa mặc định chia sẻ dữ liệu sang SME Lending cho tới khi merchant opt-in.
+
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI Server (`uvicorn api.main:app --reload`)
+
+tags:
+  - name: System
+    description: Healthcheck và danh sách read-only tools của Agent
+  - name: Reconciliation
+    description: Dashboard cửa hàng, chi tiết đơn hàng và điều tra bằng Engine + AI Agent
+  - name: Approvals
+    description: Luồng phê duyệt Maker-Checker 2 lớp và đóng case kèm bằng chứng
+  - name: Governance
+    description: Audit Log bất biến, Consent Gate và Danh mục tư vấn VPBank (RM Portfolio)
+  - name: Ingest
+    description: Tải lên file dữ liệu giao dịch (.csv / .xlsx)
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Kiểm tra trạng thái API và danh sách 8 read-only tools
+      responses:
+        "200":
+          description: Trạng thái dịch vụ và số lượng read-only tools
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: revguard-api
+                  readonly_tools_count:
+                    type: integer
+                    example: 8
+                  readonly_tools:
+                    type: array
+                    items:
+                      type: string
+
+  /merchants/{merchant_id}/dashboard:
+    get:
+      tags: [Reconciliation]
+      summary: Tổng quan KPI 6 kênh và hàng đợi ngoại lệ ưu tiên P0-first của cửa hàng
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/AsOfQuery"
+      responses:
+        "200":
+          description: KPI cửa hàng, phân bổ 6 kênh và danh sách đơn sắp xếp theo ưu tiên P0 → P4
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  merchant:
+                    type: object
+                  as_of_date:
+                    type: string
+                    format: date
+                  kpis:
+                    type: object
+                    properties:
+                      total_orders:
+                        type: integer
+                      expected_net_total_vnd:
+                        type: integer
+                      actual_received_total_vnd:
+                        type: integer
+                      net_gap_vnd:
+                        type: integer
+                      total_open_exposure_vnd:
+                        type: integer
+                  channels:
+                    type: array
+                    items:
+                      type: object
+                  queue:
+                    type: array
+                    items:
+                      type: object
+        "404":
+          description: Không tìm thấy merchant
+
+  /merchants/{merchant_id}/orders/{order_id}:
+    get:
+      tags: [Reconciliation]
+      summary: Xem EvidenceGraph (đã mask PII), ContractForecast và EvaluationResult của 1 đơn
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/AsOfQuery"
+      responses:
+        "200":
+          description: Hồ sơ đối soát xác định đầy đủ của đơn hàng
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  evidence_graph:
+                    type: object
+                  contract_forecast:
+                    $ref: "#/components/schemas/ContractForecast"
+                  evaluation:
+                    $ref: "#/components/schemas/EvaluationResult"
+        "403":
+          description: Vi phạm cô lập dữ liệu (đơn thuộc merchant khác)
+        "404":
+          description: Không tìm thấy đơn hàng
+
+  /merchants/{merchant_id}/orders/{order_id}/investigate:
+    post:
+      tags: [Reconciliation]
+      summary: Chạy Engine + AI Agent sinh AgentProposal có bằng chứng và tạo hồ sơ phê duyệt
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/OrderId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvestigateRequest"
+      responses:
+        "200":
+          description: Kết quả phân tích xác định, đề xuất của AI Agent (Evidence-or-Abstain) và bản ghi duyệt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contract_forecast:
+                    $ref: "#/components/schemas/ContractForecast"
+                  evaluation:
+                    $ref: "#/components/schemas/EvaluationResult"
+                  proposal:
+                    $ref: "#/components/schemas/AgentProposal"
+                  approval:
+                    $ref: "#/components/schemas/ApprovalRecord"
+                  evidence_pack:
+                    type: object
+        "403":
+          description: Vi phạm cô lập dữ liệu giữa các merchant
+
+  /merchants/{merchant_id}/approvals/{approval_id}/approve:
+    post:
+      tags: [Approvals]
+      summary: Ghi nhận quyết định Approve hoặc Reject (Maker-Checker 2 lớp)
+      description: |
+        Bắt buộc 2 người duyệt khác tên nếu `open_exposure_vnd > 1.000.000 VND`,
+        `is_book_change = true`, `is_customer_money = true` hoặc `priority = P0`.
+        Mọi quyết định đều ghi nhận vào `audit_log` bất biến.
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/ApprovalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveRequest"
+      responses:
+        "200":
+          description: Trạng thái phê duyệt mới (`AWAITING_SECOND_APPROVER`, `APPROVED`, hoặc `REJECTED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+        "400":
+          description: Người duyệt thứ 2 trùng người duyệt thứ 1 hoặc thiếu tên người duyệt
+        "403":
+          description: Vi phạm cô lập dữ liệu merchant
+
+  /merchants/{merchant_id}/approvals/{approval_id}/close:
+    post:
+      tags: [Approvals]
+      summary: Đóng case sau khi đã duyệt đủ cấp và có mã chứng từ bằng chứng (`proof_ref`)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/ApprovalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloseApprovalRequest"
+      responses:
+        "200":
+          description: Case đã đóng (`CLOSED`) và lưu vào `audit_log`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+        "400":
+          description: Chưa đủ chữ ký duyệt hoặc thiếu `proof_ref`
+
+  /merchants/{merchant_id}/audit:
+    get:
+      tags: [Governance]
+      summary: Tra cứu nhật ký kiểm toán bất biến (`append-only`) của cửa hàng
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - name: order_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: Danh sách sự kiện kiểm toán
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  merchant_id:
+                    type: string
+                  events:
+                    type: array
+                    items:
+                      type: object
+
+  /merchants/{merchant_id}/consent:
+    get:
+      tags: [Governance]
+      summary: Xem trạng thái Consent Gate của cửa hàng
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      responses:
+        "200":
+          description: Trạng thái các phạm vi đồng ý (`RECONCILIATION`, `VPBANK_PRODUCT_FIT`, `SME_LENDING_VERIFIED_REVENUE`)
+        "404":
+          description: Không tìm thấy merchant
+    post:
+      tags: [Governance]
+      summary: Cấp hoặc thu hồi quyền Consent Gate của cửa hàng (ghi nhận `audit_log`)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentUpdateRequest"
+      responses:
+        "200":
+          description: Đã cập nhật trạng thái consent
+
+  /rm/portfolio:
+    get:
+      tags: [Governance]
+      summary: Danh mục 40 cửa hàng & gợi ý giải pháp VPBank kèm kiểm soát Consent Gate SME Lending
+      parameters:
+        - $ref: "#/components/parameters/AsOfQuery"
+      responses:
+        "200":
+          description: Tổng hợp sức khỏe 40 merchant và tư vấn sản phẩm VPBank (`MerchantQR`, `SmartPOS`, `SoftPOS`, `EcomPay`)
+
+  /merchants/{merchant_id}/ingest/upload:
+    post:
+      tags: [Ingest]
+      summary: Tải lên file `.csv` hoặc `.xlsx` đơn hàng của cửa hàng qua `FileUploadAdapter`
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Kết quả đọc và nạp dữ liệu đơn hàng hợp lệ
+        "400":
+          description: Định dạng tệp không hợp lệ (chỉ chấp nhận `.csv`, `.xlsx`, `.xlsm`)
+
+components:
+  parameters:
+    MerchantId:
+      name: merchant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: MCH-018
+    OrderId:
+      name: order_id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: ORD-00047
+    ApprovalId:
+      name: approval_id
+      in: path
+      required: true
+      schema:
+        type: string
+    AsOfQuery:
+      name: as_of
+      in: query
+      required: false
+      description: Ngày chốt số liệu (mặc định `2026-12-02`)
+      schema:
+        type: string
+        format: date
+        default: "2026-12-02"
+
+  schemas:
+    InvestigateRequest:
+      type: object
+      properties:
+        use_llm:
+          type: boolean
+          default: true
+        as_of_date:
+          type: string
+          format: date
+          nullable: true
+        actor:
+          type: string
+          default: agent:revguard
+
+    ApproveRequest:
+      type: object
+      properties:
+        approver_name:
+          type: string
+          nullable: true
+          example: Trần Minh Anh
+        approver:
+          type: string
+          nullable: true
+        decision:
+          type: string
+          enum: [approve, reject]
+          default: approve
+        note:
+          type: string
+          default: ""
+
+    CloseApprovalRequest:
+      type: object
+      properties:
+        proof_ref:
+          type: string
+          nullable: true
+          example: VPB-CLAIM-20261202-047
+        actor:
+          type: string
+          default: ops:closer
+
+    ConsentUpdateRequest:
+      type: object
+      required: [scope, granted, actor]
+      properties:
+        scope:
+          type: string
+          enum:
+            - RECONCILIATION
+            - VPBANK_PRODUCT_FIT
+            - SME_LENDING_VERIFIED_REVENUE
+        granted:
+          type: boolean
+        actor:
+          type: string
+          minLength: 1
+
+    ContractForecast:
+      type: object
+      properties:
+        merchant_id:
+          type: string
+        order_id:
+          type: string
+        rule_id:
+          type: string
+        rule_version:
+          type: string
+        gross_vnd:
+          type: integer
+        expected_fees_vnd:
+          type: integer
+        expected_net_vnd:
+          type: integer
+        expected_payout_date:
+          type: string
+          format: date
+        grace_until_date:
+          type: string
+          format: date
+        after_cutoff:
+          type: boolean
+
+    EvaluationResult:
+      type: object
+      properties:
+        merchant_id:
+          type: string
+        order_id:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+        expected_net_vnd:
+          type: integer
+        actual_received_vnd:
+          type: integer
+        gap_vnd:
+          type: integer
+        open_exposure_vnd:
+          type: integer
+        is_customer_money:
+          type: boolean
+        is_book_change:
+          type: boolean
+        overdue_days:
+          type: integer
+          minimum: 0
+        exception_code:
+          type: string
+          enum:
+            - NO_ACTION_WAIT
+            - COD_NOT_REMITTED
+            - REFUND_NOT_SYNCED
+            - FEE_ABOVE_CONTRACT
+            - SHORT_PAYOUT
+            - BOOK_VS_PAYOUT
+            - ABSTAIN_MISSING_EVIDENCE
+        priority:
+          type: string
+          enum: [P0, P1, P2, P3, P4]
+        requires_two_approvers:
+          type: boolean
+        rule_version:
+          type: string
+
+    AgentProposal:
+      type: object
+      properties:
+        proposal_id:
+          type: string
+        merchant_id:
+          type: string
+        order_id:
+          type: string
+        exception_code:
+          type: string
+        priority:
+          type: string
+          enum: [P0, P1, P2, P3, P4]
+        amount_at_stake_vnd:
+          type: integer
+        root_cause_summary:
+          type: string
+        recommended_action:
+          type: string
+        accountable_owner:
+          type: string
+        required_approvers:
+          type: integer
+          enum: [1, 2]
+        deadline_hours:
+          type: integer
+        confidence:
+          type: number
+        source_record_ids:
+          type: array
+          items:
+            type: string
+        alternative_explanation:
+          type: string
+        missing_evidence:
+          type: array
+          items:
+            type: string
+        draft_text:
+          type: string
+        rule_version:
+          type: string
+
+    ApprovalRecord:
+      type: object
+      properties:
+        approval_id:
+          type: string
+        proposal_id:
+          type: string
+        merchant_id:
+          type: string
+        order_id:
+          type: string
+        required_approvers:
+          type: integer
+          enum: [1, 2]
+        approver_1:
+          type: string
+          nullable: true
+        approver_2:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - PENDING
+            - AWAITING_SECOND_APPROVER
+            - APPROVED
+            - REJECTED
+            - CLOSED
+        closure_proof_ref:
+          type: string
+          nullable: true
