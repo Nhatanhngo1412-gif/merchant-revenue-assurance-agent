@@ -1,7 +1,8 @@
-"""US-08 — FastAPI application for RevGuard (CORS-enabled for ui/).
+"""RevGuard FastAPI application — US-08 base + US-10 Approval Decisions & Audit Log Console.
 
 Run locally:
     uvicorn api.main:app --reload
+    Open UI: http://127.0.0.1:8000/ (redirects to /ui/)
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from agent.orchestrator import (
@@ -29,8 +32,11 @@ from api.approval import (
     ApprovalNotFoundError,
     MakerCheckerError,
     ProofRequiredError,
+    RejectReasonRequiredError,
     close_approval,
     create_approval,
+    get_approval_case,
+    list_approval_cases,
     submit_approval,
 )
 from api.audit import list_audit_events, record_audit_event
@@ -41,10 +47,13 @@ from data.schemas import ConsentScope, ExceptionCode, PaymentChannel, Priority
 from data.seed import SANDBOX_AS_OF_DATE
 from prompt.templates import PROMPT_VERSION
 from recommend.evidence_pack import build_evidence_pack
+from recommend.merchant_health import build_merchant_health_report
 from recommend.vpbank_fit import (
     VPBANK_FEE_SCHEDULE_EFFECTIVE_FROM,
     recommend_vpbank_products,
 )
+
+UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 
 PRIORITY_SORT_ORDER: dict[Priority, int] = {
     Priority.P0: 0,
@@ -102,6 +111,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+if UI_DIR.is_dir():
+    app.mount("/ui", StaticFiles(directory=str(UI_DIR), html=True), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+def root_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/ui/")
+
 
 class InvestigateRequest(BaseModel):
     use_llm: bool = True
@@ -150,6 +167,38 @@ def health() -> dict[str, Any]:
         "prompt_version": PROMPT_VERSION,
         "db_path": str(_db_path()),
     }
+
+
+@app.get("/merchants")
+def list_merchants() -> dict[str, Any]:
+    """Lightweight merchant directory for the UI selector (no amounts or buyer PII)."""
+    conn = get_connection(_db_path())
+    try:
+        rows = conn.execute(
+            "SELECT merchant_id, merchant_name, business_type, archetype FROM merchants "
+            "ORDER BY CASE merchant_id WHEN 'MCH-018' THEN 0 WHEN 'MCH-011' THEN 1 ELSE 2 END, "
+            "merchant_id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    return {
+        "count": len(rows),
+        "merchants": [dict(r) for r in rows],
+    }
+
+
+@app.get("/merchants/{merchant_id}/advisory")
+def get_merchant_advisory(
+    merchant_id: str,
+    as_of: Optional[date] = Query(default=None),
+) -> dict[str, Any]:
+    """US-09 (FR-08, TC-08a): merchant health report by channel/provider + VPBank advisory."""
+    _require_merchant(merchant_id)
+    repo = _build_repo(merchant_id, actor="api:advisory")
+    try:
+        return build_merchant_health_report(repo, as_of_date=as_of)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.get("/merchants/{merchant_id}/dashboard")
@@ -339,6 +388,30 @@ def investigate_merchant_order(
     }
 
 
+@app.get("/merchants/{merchant_id}/approvals")
+def list_merchant_approvals(merchant_id: str) -> dict[str, Any]:
+    """US-10 (FR-09): list enriched approval cases with proposal snapshot and decision history."""
+    _require_merchant(merchant_id)
+    cases = list_approval_cases(merchant_id, db_path=_db_path())
+    return {
+        "merchant_id": merchant_id,
+        "count": len(cases),
+        "approvals": cases,
+    }
+
+
+@app.get("/merchants/{merchant_id}/approvals/{approval_id}")
+def get_merchant_approval(merchant_id: str, approval_id: str) -> dict[str, Any]:
+    """US-10: load one approval case (proposal + order + immutable decision history)."""
+    _require_merchant(merchant_id)
+    try:
+        return get_approval_case(approval_id, merchant_id=merchant_id, db_path=_db_path())
+    except TenantIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ApprovalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/merchants/{merchant_id}/approvals/{approval_id}/approve")
 def approve_merchant_case(
     merchant_id: str,
@@ -357,6 +430,8 @@ def approve_merchant_case(
             merchant_id=merchant_id,
             db_path=_db_path(),
         )
+    except RejectReasonRequiredError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TenantIsolationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ApprovalNotFoundError as exc:

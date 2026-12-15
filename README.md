@@ -87,20 +87,27 @@ Sao chép `.env.example` thành `.env` và điền giá trị. Không commit fil
 
 ## 5. Testing
 
-Cách chạy:
+Cách chạy toàn bộ test (bao gồm 4 Gate E2E):
 
 ~~~bash
+python -m data.seed
+python -m unittest discover -s tests -v
+# Hoặc chạy với pytest (sau pip install -r requirements.txt):
 pytest -v
 ~~~
 
-Kết quả trên các đơn demo (cập nhật sau mỗi sprint):
+- **Tổng hợp kiểm thử:** `53/53` test PASS (`test_schemas`, `test_data_layer`, `test_identity_graph`, `test_security_isolation`, `test_forecast_evaluate`, `test_agent_api`, `test_us09_merchant_health`, `test_us10_approval_audit`, `test_gates_e2e`), gồm kiểm định **`50/50` tập `dataset/practice_set/practice_t2_payouts.csv`** của BTC và `0` rò rỉ PII / chéo merchant.
+- **UI tích hợp (5 tab):** `uvicorn api.main:app --reload` → mở `http://127.0.0.1:8000/` (`Bank RM`, `Consent & Audit`, `Upload CSV`, `Sức khỏe & Command Center`, `Phê duyệt / Từ chối`).
 
-| Mã đơn | Kịch bản | Kết quả | Trạng thái |
-|---|---|---|---|
-| ORD-00047 | Đơn chuẩn | _Chưa chạy_ | ⏳ |
-| ORD-00373 | Đơn có chênh lệch | _Chưa chạy_ | ⏳ |
-| ORD-02186 | Đơn biên / làm tròn VND | _Chưa chạy_ | ⏳ |
-| _Đơn team chọn_ | _Bổ sung sau_ | _Chưa chạy_ | ⏳ |
+Kết quả trên 5 đơn sandbox (`SANDBOX_AS_OF_DATE = 2026-12-02`):
+
+| Mã đơn | Merchant | Kịch bản | Phân loại & Ưu tiên | Chênh lệch (VND) | Trạng thái |
+|---|---|---|---|---:|---|
+| `ORD-00047` | `MCH-018` | COD quá hạn 72 ngày | `COD_NOT_REMITTED` · `P1` (2 approvers) | `2,413,250 ₫` | ✅ PASS |
+| `ORD-00373` | `MCH-011` | Refund lỗi gateway, giữ thừa | `REFUND_NOT_SYNCED` · `P0` (2 approvers, SLA 24h) | `1,890,000 ₫` | ✅ PASS |
+| `ORD-02186` | `MCH-018` | Giao dịch 18:45 sau cut-off 17:00 | `NO_ACTION_WAIT` · `P4` | `0 ₫` | ✅ PASS |
+| `ORD-00412` | `MCH-018` | Thẻ nội địa chạy nhầm rail quốc tế | `FEE_ABOVE_CONTRACT` · `P2` | `182,400 ₫` | ✅ PASS |
+| `ORD-00509` | `MCH-018` | Tiền đã về bank, sổ phụ còn treo | `BOOK_VS_PAYOUT` · `P3` (2 approvers) | `64,000 ₫` | ✅ PASS |
 
 ## 6. Quy trình làm việc
 
@@ -120,8 +127,8 @@ Kết quả trên các đơn demo (cập nhật sau mỗi sprint):
 | 2 | Nguyễn Lê Gia Huy | [@NH07D3V](https://github.com/NH07D3V) | Business analyst |
 | 3 | Phan Văn Mạnh | [@manhcot](https://github.com/manhcot) | Product Owner |
 | 4 | Nguyễn Việt Hưng | [@VietHungDev07](https://github.com/VietHungDev07) | Dev |
-| 5 | Khoa | [@Khoahehe0001](https://github.com/Khoahehe0001) | Project Manager |
-| 6 | Henry Trinh | [@RedR25](https://github.com/RedR25) | Mentor |
+| 5 | Nguyễn Đăng Khoa | [@Khoahehe0001](https://github.com/Khoahehe0001) | Project Manager |
+| 6 | Trịnh Khang Huy | [@RedR25](https://github.com/RedR25) | Mentor |
 
 ---
 
