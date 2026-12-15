@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RevGuard · Bank RM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("revguard-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar" aria-label="Thanh điều hướng chính">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
+            <path d="M8.5 12.5 11 15l4.5-5" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">RevGuard</span>
+          <span class="brand-sub">VPBank · RM</span>
+        </div>
+      </div>
+
+      <label class="sidebar-search" for="sidebarSearchInput">
+        <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input id="sidebarSearchInput" type="search" placeholder="Tìm merchant..." data-i18n-placeholder="searchPlaceholder" aria-label="Tìm nhanh merchant" />
+      </label>
+
+      <nav class="nav-list" aria-label="Menu">
+        <button class="nav-item active" data-tab="rm-cockpit" type="button">
+          <span class="icon-box" aria-hidden="true">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+          </span>
+          <span data-i18n="navBankRm">Bank RM</span>
+          <span id="navPortfolioCount" class="nav-meta">40</span>
+        </button>
+
+        <button class="nav-item" data-tab="consent-audit" type="button">
+          <span class="icon-box" aria-hidden="true">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          </span>
+          <span data-i18n="navConsentAudit">Consent &amp; Audit</span>
+          <span id="navAuditCount" class="nav-meta">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="upload-csv" type="button">
+          <span class="icon-box" aria-hidden="true">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M12 16V4" />
+              <path d="m7 9 5-5 5 5" />
+              <path d="M4 20h16" />
+            </svg>
+          </span>
+          <span data-i18n="navUploadCsv">Upload CSV</span>
+        </button>
+
+        <button class="nav-item" data-tab="command-slot" type="button">
+          <span class="icon-box" aria-hidden="true">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M4 19h16" />
+              <path d="M7 15V9" />
+              <path d="M12 15V5" />
+              <path d="M17 15v-3" />
+            </svg>
+          </span>
+          <span data-i18n="navCommandCenter">Sức khỏe &amp; Command</span>
+        </button>
+
+        <button class="nav-item" data-tab="approvals-console" type="button">
+          <span class="icon-box" aria-hidden="true">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="m9 12 2 2 4-4" />
+              <circle cx="12" cy="12" r="9" />
+            </svg>
+          </span>
+          <span data-i18n="navApprovals">Phê duyệt / Từ chối</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-row">
+          <span id="healthPill" class="status-indicator">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="healthText">Đang kết nối...</span>
+          </span>
+          <button id="btnRefreshAll" class="btn btn-secondary btn-sm" type="button" data-i18n="btnRefresh">Làm mới</button>
+        </div>
+        <label class="api-field" for="apiBaseInput">
+          <span class="api-label">API</span>
+          <input id="apiBaseInput" type="text" value="http://127.0.0.1:8000" aria-label="API endpoint" />
+        </label>
+      </div>
+    </aside>
+
+    <!-- Main Canvas -->
+    <main class="main-canvas">
+      <div class="top-utility-bar">
+        <div class="utility-controls">
+          <div class="theme-switch" role="group" aria-label="Language">
+            <button id="btnLangVi" class="theme-btn active" data-lang-choice="vi" type="button" aria-pressed="true">VI</button>
+            <button id="btnLangEn" class="theme-btn" data-lang-choice="en" type="button" aria-pressed="false">EN</button>
+          </div>
+          <div class="theme-switch" role="group" aria-label="Theme">
+            <button id="btnThemeDark" class="theme-btn active" data-theme-choice="dark" type="button" aria-pressed="true">
+              <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+              <span data-i18n="themeDark">Tối</span>
+            </button>
+            <button id="btnThemeLight" class="theme-btn" data-theme-choice="light" type="button" aria-pressed="false">
+              <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <span data-i18n="themeLight">Sáng</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- TAB 1: BANK RM COCKPIT & SME LENDING -->
+      <section id="tab-rm-cockpit" class="tab-panel active">
+        <header class="page-header">
+          <h1 class="page-title" data-i18n="rmTitle">Tháng 12, 2026</h1>
+          <div class="header-actions">
+            <label class="control-inline" for="smeMerchantSelect">
+              <span data-i18n="labelMerchant">Merchant</span>
+              <select id="smeMerchantSelect"></select>
+            </label>
+            <button id="btnGoConsent" class="btn btn-primary" type="button" data-i18n="btnManageConsent">Quản lý Consent</button>
+          </div>
+        </header>
+
+        <!-- Asymmetric Top Row: 2 Hero Stat Cards + 1 SME Lending Gate Card -->
+        <div class="hero-metrics-row">
+          <article class="metric-card">
+            <div class="metric-body">
+              <p class="stat-label" data-i18n="kpiGmvLabel">Doanh thu quan sát (40 merchant)</p>
+              <strong id="kpiTotalGmv" class="hero-figure tabular">—</strong>
+              <p class="stat-compare"><span id="kpiUnlockedCount" class="text-positive tabular">—</span> <span data-i18n="kpiUnlockedSub">đã mở khóa SME Lending</span></p>
+            </div>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-body">
+              <p class="stat-label" data-i18n="kpiExposureLabel">Open Exposure toàn danh mục</p>
+              <strong id="kpiTotalExposure" class="hero-figure tabular text-negative">—</strong>
+              <p class="stat-compare"><span id="kpiMerchants" class="tabular">—</span> <span data-i18n="kpiTrackedSub">merchant đang theo dõi</span></p>
+            </div>
+          </article>
+
+          <article class="card sme-card">
+            <div class="card-head compact-head">
+              <h2 class="card-title">SME Lending (Verified Revenue)</h2>
+              <span id="smeGateBadge" class="status-tag status-locked" data-i18n="statusLocked">Đã khóa</span>
+            </div>
+            <div id="smeLendingBody" class="sme-body">
+              <p class="muted" data-i18n="loadingConsent">Đang tải trạng thái Consent</p>
+            </div>
+          </article>
+        </div>
+
+        <!-- Primary Focal Chart (Ember-style Dual Curve: GMV above, Leakage mirrored below) -->
+        <section class="card chart-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="chartTitle">Doanh thu và rủi ro rò rỉ theo 6 kênh</h2>
+            <div class="chart-legend" id="channelChartLegend"></div>
+          </div>
+          <div id="channelChartWrap" class="chart-wrap"></div>
+        </section>
+
+        <!-- 40-Merchant Portfolio Table -->
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" data-i18n="portfolioTitle">Portfolio 40 Merchant &amp; VPBank Fit</h2>
+              <p class="card-desc"><span data-i18n="feeScheduleLabel">Biểu phí</span> <span id="feeScheduleDate" class="mono">01/08/2026</span></p>
+            </div>
+            <div class="filter-bar">
+              <input id="rmSearchInput" type="search" placeholder="Tìm merchant" data-i18n-placeholder="searchMerchant" aria-label="Tìm merchant" />
+              <select id="rmFilterConsent" aria-label="Lọc trạng thái Consent">
+                <option value="all" data-i18n="filterAll">Tất cả Consent</option>
+                <option value="unlocked" data-i18n="filterUnlocked">Đã mở khóa Lending</option>
+                <option value="locked" data-i18n="filterLocked">Đang khóa Lending</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Merchant</th>
+                  <th data-i18n="colType">Loại hình</th>
+                  <th class="num">GMV (VND)</th>
+                  <th class="num">Match Rate</th>
+                  <th class="num">Open Exposure</th>
+                  <th data-i18n="colFit">Gợi ý VPBank Fit</th>
+                  <th>SME Lending</th>
+                  <th class="num" data-i18n="colAction">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="rmPortfolioBody">
+                <tr><td colspan="8" class="muted center" data-i18n="loadingPortfolio">Đang tải danh sách 40 merchant</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 2: CONSENT REGISTRY & AUDIT TRAIL -->
+      <section id="tab-consent-audit" class="tab-panel">
+        <header class="page-header">
+          <h1 class="page-title">Consent Registry &amp; Audit Trail</h1>
+          <div class="header-actions">
+            <label class="control-inline" for="consentMerchantSelect">
+              <span>Merchant</span>
+              <select id="consentMerchantSelect"></select>
+            </label>
+            <label class="control-inline" for="consentActorInput">
+              <span data-i18n="labelActor">Người thao tác</span>
+              <input id="consentActorInput" type="text" value="Trần Minh Anh" />
+            </label>
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="consentScopesTitle">Phạm vi Consent của Merchant</h2>
+          </div>
+          <div id="consentGrid" class="consent-grid"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="auditLogTitle">Nhật ký Kiểm toán (Append-only)</h2>
+            <div class="filter-bar">
+              <input id="auditOrderFilter" type="text" placeholder="Lọc mã đơn" data-i18n-placeholder="filterOrder" aria-label="Lọc mã đơn" />
+              <input id="auditActorFilter" type="text" placeholder="Lọc người duyệt" data-i18n-placeholder="filterActor" aria-label="Lọc người duyệt" />
+              <button id="btnFilterAudit" class="btn btn-secondary" type="button" data-i18n="btnFilter">Lọc</button>
+            </div>
+          </div>
+
+          <div class="export-bar">
+            <label class="control-inline" for="exportOrderIdInput">
+              <span data-i18n="labelExportOrder">Mã đơn xuất Evidence Pack</span>
+              <input id="exportOrderIdInput" type="text" value="ORD-00047" />
+            </label>
+            <button id="btnExportEvidence" class="btn btn-primary" type="button">Export Evidence Pack (JSON)</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="colTime">Thời gian</th>
+                  <th>Event ID</th>
+                  <th>Order ID</th>
+                  <th data-i18n="colAuditAction">Hành động</th>
+                  <th data-i18n="colActor">Người thực hiện</th>
+                  <th>Rule</th>
+                  <th data-i18n="colDetails">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody">
+                <tr><td colspan="7" class="muted center" data-i18n="auditEmptyInit">Chọn merchant để xem nhật ký kiểm toán</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 3: CSV / EXCEL UPLOAD -->
+      <section id="tab-upload-csv" class="tab-panel">
+        <header class="page-header">
+          <h1 class="page-title">Upload CSV / Excel</h1>
+          <div class="header-actions">
+            <label class="control-inline" for="uploadMerchantSelect">
+              <span data-i18n="labelTargetMerchant">Merchant đích</span>
+              <select id="uploadMerchantSelect"></select>
+            </label>
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="uploadCardTitle">Nạp tệp đơn hàng (.csv / .xlsx)</h2>
+            <span class="mono muted">ma_don, kenh, nha_cung_cap, ngay_don, so_tien, phi_ship</span>
+          </div>
+
+          <form id="uploadForm" class="upload-dropzone">
+            <div class="upload-icon-box" aria-hidden="true">
+              <svg class="icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+                <path d="M12 18v-6" />
+                <path d="m9 15 3-3 3 3" />
+              </svg>
+            </div>
+            <p class="upload-hint" data-i18n="uploadHint">Chọn file .csv hoặc .xlsx để nạp đơn hàng.</p>
+            <input id="uploadFileInput" type="file" accept=".csv,.xlsx,.xlsm" aria-label="Chọn tệp CSV hoặc Excel" />
+            <div class="upload-actions">
+              <button id="btnUploadSubmit" class="btn btn-primary" type="submit" data-i18n="btnUpload">Tải lên hệ thống</button>
+              <button id="btnUploadSample" class="btn btn-secondary" type="button" data-i18n="btnUploadSample">Nạp file mẫu (sample_upload.csv)</button>
+              <a class="btn btn-ghost" href="../docs/sample_upload.csv" download="sample_upload.csv" data-i18n="btnDownloadSample">Tải sample_upload.csv</a>
+            </div>
+          </form>
+
+          <div id="uploadResult" class="result-box hidden"></div>
+        </section>
+      </section>
+
+      <!-- TAB 4: COMMAND CENTER & MERCHANT HEALTH (US-09 + US-08) -->
+      <section id="tab-command-slot" class="tab-panel">
+        <header class="page-header">
+          <h1 class="page-title">Tổng quan sức khỏe cửa hàng &amp; Tư vấn kênh VPBank</h1>
+          <div class="header-actions">
+            <label class="control-inline" for="cmdMerchantSelect">
+              <span>Merchant</span>
+              <select id="cmdMerchantSelect"></select>
+            </label>
+            <button id="btnLoadDashboardPreview" class="btn btn-primary" type="button" data-i18n="btnCheckDashboard">Kiểm tra Dashboard API</button>
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Tư vấn kênh VPBank &amp; Command Center</h2>
+            <a class="btn btn-ghost btn-sm" href="./merchant_health.html" target="_blank" rel="noopener">Mở toàn trang</a>
+          </div>
+          <iframe id="merchantHealthFrame" class="embed-frame" src="./merchant_health.html?embed=1" title="Tổng quan sức khỏe cửa hàng &amp; Tư vấn kênh VPBank"></iframe>
+          <div id="cmdPreviewBody" class="result-box" data-i18n-html="cmdPreviewHint">
+            Chọn merchant rồi nhấn <strong>Kiểm tra Dashboard API</strong>.
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 5: MAKER-CHECKER APPROVALS & AUDIT LOG CONSOLE (US-10) -->
+      <section id="tab-approvals-console" class="tab-panel">
+        <header class="page-header">
+          <h1 class="page-title">Phê duyệt / Từ chối &amp; Nhật ký kiểm toán</h1>
+          <div class="header-actions">
+            <span class="muted">Approve · Reject · Close with proof</span>
+            <a class="btn btn-ghost btn-sm" href="./approvals.html" target="_blank" rel="noopener">Mở toàn trang</a>
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Maker-Checker &amp; Nhật ký kiểm toán (Append-only)</h2>
+          </div>
+          <iframe id="approvalsFrame" class="embed-frame" src="./approvals.html?embed=1" title="Phê duyệt / Từ chối &amp; Nhật ký kiểm toán"></iframe>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

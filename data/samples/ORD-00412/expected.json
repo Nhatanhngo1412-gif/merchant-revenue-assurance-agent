@@ -1,0 +1,11 @@
+{
+  "order_id": "ORD-00412",
+  "merchant_id": "MCH-018",
+  "exception_code": "FEE_ABOVE_CONTRACT",
+  "priority": "P2",
+  "expected_net_vnd": 7546800,
+  "actual_received_vnd": 7364400,
+  "expected_payout_date": "2026-11-12",
+  "overdue_days": 20,
+  "requires_two_approvers": false
+}

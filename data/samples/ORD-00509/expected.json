@@ -1,0 +1,11 @@
+{
+  "order_id": "ORD-00509",
+  "merchant_id": "MCH-018",
+  "exception_code": "BOOK_VS_PAYOUT",
+  "priority": "P3",
+  "expected_net_vnd": 63296,
+  "actual_received_vnd": 63296,
+  "expected_payout_date": "2026-11-20",
+  "overdue_days": 12,
+  "requires_two_approvers": true
+}
