@@ -45,31 +45,42 @@ Người dùng / UI
 | docs/ | Tài liệu dự án |
 | tests/ | Unit test và test tích hợp |
 
-## 3. Cài đặt và chạy
+## 3. Cài đặt và chạy (Test Web & API trên máy local)
 
-> Cập nhật phần này ngay khi team chốt stack (dự kiến Python/FastAPI).
+Stack: **Python 3.11+ · FastAPI · SQLite (`./data/app.db`) · UI tĩnh 5 tab phục vụ trực tiếp qua FastAPI**.
+
+### Cách 1 — Cài đặt & chạy nhanh trong 1 phút
 
 ~~~bash
 git clone https://github.com/Nhatanhngo1412-gif/merchant-revenue-assurance-agent.git
 cd merchant-revenue-assurance-agent
 git switch develop
+git pull origin develop
 
 python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# Windows CMD: .venv\Scripts\activate.bat
+# macOS / Linux: source .venv/bin/activate
 
 pip install -r requirements.txt
 cp .env.example .env
-# điền giá trị thật vào .env (không commit .env)
-~~~
+# Không cần điền OPENAI_API_KEY vẫn chạy & test đầy đủ được (agent tự fallback xác định)
 
-Chạy API (cập nhật khi có code):
-
-~~~bash
+# Bắt buộc chạy seed trước khi bật web lần đầu (tạo 40 merchants / 2,400 orders)
+python -m data.seed
 uvicorn api.main:app --reload
 ~~~
+
+Mở trình duyệt vào: **`http://127.0.0.1:8000/`** (tự chuyển hướng sang `/ui/`).
+
+### Checklist bấm test nhanh 5 tab trên Web
+
+1. **Tab `Bank RM`:** Chọn `MCH-018` (`Tạp hóa Minh Anh`), kiểm tra khối `SME Lending (Verified Revenue)` mặc định hiển thị **`Đã khóa`**.
+2. **Tab `Consent & Audit`:** Bật công tắc `SME_LENDING_VERIFIED_REVENUE` cho `MCH-018` → quay lại `Bank RM` xác nhận khối SME Lending mở khóa ngay; bấm `Export Evidence Pack (JSON)` cho `ORD-00047`.
+3. **Tab `Upload CSV`:** Bấm `Nạp file mẫu (sample_upload.csv)` → kiểm tra nạp đơn thành công và ghi thêm sự kiện vào Audit Log.
+4. **Tab `Sức khỏe & Command`:** Kiểm tra phân tích theo `channel_code`, gợi ý `VPBank Fit` (`MCH-018 → MerchantQR + SoftPOS`, `MCH-011 → EcomPay`) và nút `Kiểm tra Dashboard API`.
+5. **Tab `Phê duyệt / Từ chối`:** Trong `Hàng đợi ngoại lệ`, tạo đề xuất cho `ORD-00047` hoặc `ORD-00373` → bấm **Approve lần 1** (chuyển trạng thái `Chờ người duyệt 2`) → đổi tên `Người duyệt` ở góc trên phải rồi bấm **Approve lần 2** → nhập mã chứng từ đóng ca → kiểm tra toàn bộ lịch sử ghi vào bảng `Nhật ký kiểm toán`.
 
 ## 4. Biến môi trường
 
