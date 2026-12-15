@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: RevGuard — AI Merchant Revenue Assurance API
-  version: 1.1.0
+  version: 2.0.0
   description: |
-    Đặc tả OpenAPI 3.0.3 đã đồng bộ 100% giữa BA (Gia Huy), Dev Backend (`api/main.py` — US-08)
-    và Tester (Nhật Anh / Ngô) cho hệ thống đối soát doanh thu đa kênh VPBank Hack4biz 2026.
+    Đặc tả OpenAPI 3.0.3 đồng bộ đủ 15 API endpoint với `api/main.py` cho đội IDA MCP (sản phẩm RevGuard)
+    tại VPBank Hack4biz 2026 — Topic 2.
 
     Nguyên tắc an toàn bắt buộc:
     - 100% số tiền VND là số nguyên (`integer`, 0% `float`), tính toán xác định bởi `forecast/` và `evaluate/`.
@@ -55,6 +55,51 @@ paths:
                     type: array
                     items:
                       type: string
+
+  /merchants:
+    get:
+      tags: [Reconciliation]
+      summary: Danh sách rút gọn các cửa hàng phục vụ bộ chọn trên giao diện (không kèm PII người mua)
+      responses:
+        "200":
+          description: Danh sách cửa hàng (ưu tiên MCH-018, MCH-011 ở đầu danh sách)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                  merchants:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        merchant_id:
+                          type: string
+                        merchant_name:
+                          type: string
+                        business_type:
+                          type: string
+                        archetype:
+                          type: string
+
+  /merchants/{merchant_id}/advisory:
+    get:
+      tags: [Reconciliation]
+      summary: Báo cáo sức khỏe cửa hàng theo kênh/nhà cung cấp và gợi ý giải pháp VPBank (US-09)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/AsOfQuery"
+      responses:
+        "200":
+          description: Tỷ lệ khớp lệnh, phân bổ rò rỉ theo 6 kênh và đề xuất gói thu hộ VPBank kèm nhãn giả định
+          content:
+            application/json:
+              schema:
+                type: object
+        "404":
+          description: Không tìm thấy merchant
 
   /merchants/{merchant_id}/dashboard:
     get:
@@ -160,6 +205,50 @@ paths:
                     type: object
         "403":
           description: Vi phạm cô lập dữ liệu giữa các merchant
+
+  /merchants/{merchant_id}/approvals:
+    get:
+      tags: [Approvals]
+      summary: Danh sách hồ sơ phê duyệt kèm snapshot đề xuất và lịch sử quyết định của cửa hàng (US-10)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      responses:
+        "200":
+          description: Danh sách các ca phê duyệt của merchant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  merchant_id:
+                    type: string
+                  count:
+                    type: integer
+                  approvals:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApprovalRecord"
+        "404":
+          description: Không tìm thấy merchant
+
+  /merchants/{merchant_id}/approvals/{approval_id}:
+    get:
+      tags: [Approvals]
+      summary: Chi tiết 1 hồ sơ phê duyệt (đề xuất, thông tin đơn hàng và lịch sử duyệt bất biến)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+        - $ref: "#/components/parameters/ApprovalId"
+      responses:
+        "200":
+          description: Chi tiết hồ sơ phê duyệt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+        "403":
+          description: Vi phạm cô lập dữ liệu merchant
+        "404":
+          description: Không tìm thấy merchant hoặc approval_id
 
   /merchants/{merchant_id}/approvals/{approval_id}/approve:
     post:
