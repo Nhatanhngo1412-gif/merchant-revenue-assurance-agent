@@ -1,0 +1,11 @@
+{
+  "order_id": "ORD-02186",
+  "merchant_id": "MCH-018",
+  "exception_code": "NO_ACTION_WAIT",
+  "priority": "P4",
+  "expected_net_vnd": 913560,
+  "actual_received_vnd": 0,
+  "expected_payout_date": "2026-12-03",
+  "overdue_days": 0,
+  "requires_two_approvers": false
+}

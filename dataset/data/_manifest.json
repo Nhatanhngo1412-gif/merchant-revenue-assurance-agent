@@ -1,0 +1,79 @@
+{
+  "as_of": "2026-12-02",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "order_cases": 2400,
+  "files": {
+    "data/merchants.csv": {
+      "rows": 40,
+      "md5": "9a8ca0ed20457ef5b3fadbedd188250a"
+    },
+    "data/sales_orders.csv": {
+      "rows": 2400,
+      "md5": "b708a650126827e68c61b8ea115b8d1b"
+    },
+    "data/order_lines.csv": {
+      "rows": 3970,
+      "md5": "f3c64b304bff44c849893a7ead792266"
+    },
+    "data/payments.csv": {
+      "rows": 2397,
+      "md5": "165cc3ec9bc828611752d9a6c6d40528"
+    },
+    "data/refunds.csv": {
+      "rows": 20,
+      "md5": "391de28a59eeed73a96c7c29ee6c0484"
+    },
+    "data/cod_shipments.csv": {
+      "rows": 146,
+      "md5": "c125413227da76beea2f25f10435a7c8"
+    },
+    "data/settlements.csv": {
+      "rows": 1695,
+      "md5": "23e641bc93d444665fa9faad7d170899"
+    },
+    "data/settlement_lines.csv": {
+      "rows": 4668,
+      "md5": "7265faf1cd6a400d2461f52a7deae70d"
+    },
+    "data/bank_statement.csv": {
+      "rows": 2019,
+      "md5": "6cc8ec86bf3fb861a3608f05c2bcc4d5"
+    },
+    "data/bank_accounts.csv": {
+      "rows": 40,
+      "md5": "1dbaf875f96c8e53bd47c7c456cec41b"
+    },
+    "data/gl_journal.csv": {
+      "rows": 15969,
+      "md5": "c416366d12687c4d44e37f082998d17a"
+    },
+    "data/ar_subledger.csv": {
+      "rows": 2400,
+      "md5": "927fcd15b9b00506a494aee53f55cd9e"
+    },
+    "data/cash_drawer_daily.csv": {
+      "rows": 202,
+      "md5": "eacc6e465caf66ce6d3a54f04535a800"
+    },
+    "data/ops_tickets.csv": {
+      "rows": 226,
+      "md5": "942b6ce187e4eb698d20ff0135db794d"
+    },
+    "reference/merchant_provider_contracts.csv": {
+      "rows": 465,
+      "md5": "8893bbdfb26da50021de046f9a0d106d"
+    },
+    "reference/sla_policies.csv": {
+      "rows": 15,
+      "md5": "e022dfb8a6e4124a121e710ea1512c1e"
+    },
+    "reference/chart_of_accounts.csv": {
+      "rows": 11,
+      "md5": "57e66c4211ca49cfbc324f95d6ffe38c"
+    },
+    "reference/root_causes.csv": {
+      "rows": 22,
+      "md5": "31f8342ee69fc3e3ae20f4fa022cd219"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "order_id": "ORD-00047",
+  "merchant_id": "MCH-018",
+  "channel": "cod",
+  "provider_name": "GHN-Mock",
+  "order_ref_external": "SO-2026-0910-047",
+  "order_timestamp": "2026-09-10T14:08:00",
+  "order_value_vnd": 2450000,
+  "buyer_shipping_vnd": 35000,
+  "buyer_name_masked": "Phan G. ***",
+  "buyer_phone_masked": "09******09",
+  "as_of_date": "2026-12-02"
+}
