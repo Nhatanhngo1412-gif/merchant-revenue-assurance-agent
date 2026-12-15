@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     approver_2_at TEXT,
     status TEXT NOT NULL,
     closure_proof_ref TEXT,
+    proposal_json TEXT,
     FOREIGN KEY (merchant_id) REFERENCES merchants(merchant_id)
 );
 
@@ -222,6 +223,12 @@ def init_db(db_path: Optional[Path | str] = None, reset: bool = False) -> Path:
     conn = get_connection(path)
     try:
         conn.executescript(SCHEMA_SQL)
+        # In-place migration for DBs created before US-10 added proposal snapshot storage.
+        approval_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()
+        }
+        if "proposal_json" not in approval_cols:
+            conn.execute("ALTER TABLE approvals ADD COLUMN proposal_json TEXT")
         conn.commit()
     finally:
         conn.close()

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="RevGuard — Phê duyệt / Từ chối đề xuất và Nhật ký kiểm toán bất biến (US-10).">
+  <title>RevGuard — Phê duyệt đề xuất &amp; Nhật ký kiểm toán</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Bỏ qua điều hướng</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">R</span>
+      <span class="brand-text">
+        <strong>RevGuard</strong>
+        <small>AI Merchant Revenue Assurance · VPBank Hack4biz 2026</small>
+      </span>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng">
+      <span class="nav-chip active">US-10 · Phê duyệt &amp; Nhật ký kiểm toán</span>
+    </nav>
+    <div class="topbar-actions">
+      <label class="select-wrap" for="merchant-select">
+        <span>Merchant</span>
+        <select id="merchant-select" aria-label="Chọn merchant"></select>
+      </label>
+      <label class="identity-wrap" for="officer-name">
+        <span>Người duyệt (Officer)</span>
+        <input id="officer-name" type="text" maxlength="80" placeholder="VD: Trần Minh Anh" autocomplete="name">
+      </label>
+      <button id="refresh-btn" class="btn btn-secondary" type="button">↻ Tải lại</button>
+    </div>
+  </header>
+
+  <main class="page" id="main">
+    <section class="hero">
+      <div class="hero-main">
+        <span class="eyebrow">US-10 · FR-09 · BR-04 · TC-09a / TC-09b</span>
+        <h1>Phê duyệt / Từ chối đề xuất &amp; Nhật ký kiểm toán</h1>
+        <p class="lede">
+          Mỗi quyết định <strong>Approve</strong> / <strong>Reject</strong> có ghi chú được ghi nhận tức thì
+          vào <code>audit_log</code> bất biến (<code>append-only</code>) kèm
+          <code>actor_id</code>, <code>decision</code>, <code>comment</code>, <code>timestamp</code>.
+        </p>
+      </div>
+      <div class="hero-pills" id="hero-pills" aria-label="Trạng thái hệ thống"></div>
+    </section>
+
+    <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
+
+    <div id="loading" class="loading-card" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <div>
+        <strong>Đang tải đề xuất &amp; nhật ký kiểm toán…</strong>
+        <span>Đồng bộ trạng thái phê duyệt, hàng đợi ngoại lệ và audit log của merchant.</span>
+      </div>
+    </div>
+
+    <div id="content" class="hidden">
+      <section id="kpi-grid" class="kpi-grid" aria-label="Tổng quan phê duyệt"></section>
+
+      <div class="workspace">
+        <section class="panel approvals-panel" aria-labelledby="approvals-title">
+          <div class="panel-head">
+            <div>
+              <span class="eyebrow">Đề xuất &amp; quyết định</span>
+              <h2 id="approvals-title">Đề xuất đang xử lý</h2>
+            </div>
+            <span class="muted" id="approvals-count"></span>
+          </div>
+
+          <div class="filter-bar" role="search">
+            <label class="filter-field" for="status-filter">
+              <span>Trạng thái</span>
+              <select id="status-filter" aria-label="Lọc theo trạng thái đề xuất">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">Chờ xử lý (PENDING + CHỜ CẤP 2)</option>
+                <option value="PENDING">Chờ duyệt (PENDING)</option>
+                <option value="AWAITING_SECOND_APPROVER">Chờ người duyệt 2</option>
+                <option value="APPROVED">Đã đủ duyệt — chờ đóng case</option>
+                <option value="REJECTED">Đã từ chối</option>
+                <option value="CLOSED">Đã đóng</option>
+              </select>
+            </label>
+            <label class="filter-field filter-grow" for="search-input">
+              <span>Tìm kiếm</span>
+              <input id="search-input" type="search" placeholder="order_id, proposal_id, approval_id…" autocomplete="off">
+            </label>
+          </div>
+
+          <div id="approvals-list" class="approvals-list" aria-live="polite"></div>
+        </section>
+
+        <aside class="workspace-side">
+          <section class="panel queue-panel" aria-labelledby="queue-title">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">FR-09 · Tạo đề xuất</span>
+                <h2 id="queue-title">Hàng đợi ngoại lệ</h2>
+              </div>
+              <span class="muted" id="queue-caption"></span>
+            </div>
+            <p class="side-note">
+              Chọn một đơn ngoại lệ để Engine + AI Agent lập đề xuất có bằng chứng. Đề xuất mới ở trạng thái
+              <code>PENDING</code>, chờ người duyệt xử lý.
+            </p>
+            <div id="queue-list" class="queue-list"></div>
+          </section>
+
+          <section class="panel guide-panel" aria-labelledby="guide-title">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">Quy trình an toàn</span>
+                <h2 id="guide-title">Human-in-the-loop</h2>
+              </div>
+            </div>
+            <ol class="guide-steps">
+              <li><strong>Agent chỉ đề xuất</strong> — không tự hoàn tiền / sửa sổ (BR-01).</li>
+              <li><strong>Nhập tên người duyệt</strong> ở thanh trên cùng; mỗi quyết định gắn tên người thực hiện.</li>
+              <li><strong>Approve / Reject kèm lý do</strong> — Reject bắt buộc nhập ghi chú lý do.</li>
+              <li><strong>Duyệt 2 lớp</strong> nếu đề xuất P0, sửa sổ, hoặc exposure &gt; 1.000.000đ: người duyệt 2 phải khác tên người duyệt 1.</li>
+              <li><strong>Đóng case kèm bằng chứng</strong> — chỉ đóng khi đã <code>APPROVED</code> và có <code>proof_ref</code>.</li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+
+      <section class="panel audit-panel" aria-labelledby="audit-title">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">BR-04 · NFR-04</span>
+            <h2 id="audit-title">Nhật ký kiểm toán bất biến</h2>
+          </div>
+          <div class="audit-head-meta">
+            <span class="badge badge-lock">🔒 append-only · INSERT only</span>
+            <span class="muted">Trigger SQLite chặn UPDATE / DELETE trên <code>audit_log</code></span>
+          </div>
+        </div>
+
+        <div class="audit-tabs" role="tablist" aria-label="Chế độ xem nhật ký kiểm toán">
+          <button id="tab-decisions" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="decisions-wrap" data-audit-tab="decisions">
+            Lịch sử quyết định <span class="tab-count" id="decisions-count">0</span>
+          </button>
+          <button id="tab-events" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="events-wrap" data-audit-tab="events">
+            Toàn bộ sự kiện audit <span class="tab-count" id="events-count">0</span>
+          </button>
+        </div>
+
+        <div id="decisions-wrap" role="tabpanel" aria-labelledby="tab-decisions">
+          <div class="table-wrap">
+            <table class="data-table audit-table">
+              <thead>
+                <tr>
+                  <th scope="col">Thời gian</th>
+                  <th scope="col">Mã đề xuất</th>
+                  <th scope="col">Đơn hàng</th>
+                  <th scope="col">Người thực hiện</th>
+                  <th scope="col">Cấp duyệt</th>
+                  <th scope="col">Quyết định</th>
+                  <th scope="col">Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody id="decisions-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="events-wrap" class="hidden" role="tabpanel" aria-labelledby="tab-events">
+          <div class="table-wrap">
+            <table class="data-table audit-table">
+              <thead>
+                <tr>
+                  <th scope="col">Thời gian</th>
+                  <th scope="col">Sự kiện</th>
+                  <th scope="col">Đơn hàng</th>
+                  <th scope="col">Người thực hiện</th>
+                  <th scope="col">Chứng từ nguồn</th>
+                  <th scope="col">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="events-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>RevGuard · Mọi thao tác Approve / Reject / Close được ghi vào <code>audit_log</code> bất biến, không sửa/xóa được.</span>
+    <span>UI tĩnh HTML/CSS/JS — phục vụ qua FastAPI tại <code>/ui/</code>.</span>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>

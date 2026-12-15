@@ -1,12 +1,15 @@
-"""RevGuard FastAPI, Maker-Checker Approval, Append-Only Audit & Consent Gate (US-08)."""
+"""RevGuard FastAPI, Maker-Checker Approval, Append-Only Audit & Consent Gate (US-08 + US-10)."""
 
 from api.approval import (
     ApprovalNotFoundError,
     MakerCheckerError,
     ProofRequiredError,
+    RejectReasonRequiredError,
     close_approval,
     create_approval,
     get_approval,
+    get_approval_case,
+    list_approval_cases,
     list_approvals,
     submit_approval,
 )
@@ -18,12 +21,15 @@ __all__ = [
     "ApprovalNotFoundError",
     "MakerCheckerError",
     "ProofRequiredError",
+    "RejectReasonRequiredError",
     "app",
     "close_approval",
     "create_approval",
     "get_approval",
+    "get_approval_case",
     "get_consents",
     "is_consent_granted",
+    "list_approval_cases",
     "list_approvals",
     "list_audit_events",
     "record_audit_event",
