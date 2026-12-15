@@ -1,0 +1,13 @@
+{
+  "order_id": "ORD-00373",
+  "merchant_id": "MCH-011",
+  "channel": "card",
+  "provider_name": "EcomPay-Mock",
+  "order_ref_external": "EC-2026-1123-373",
+  "order_timestamp": "2026-11-23T11:20:00",
+  "order_value_vnd": 1890000,
+  "buyer_shipping_vnd": 0,
+  "buyer_name_masked": "Nguyễn A. ***",
+  "buyer_phone_masked": "09******40",
+  "as_of_date": "2026-12-02"
+}
