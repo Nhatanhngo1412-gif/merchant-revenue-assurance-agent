@@ -1,0 +1,204 @@
+// ERD chuẩn DBML (dùng trực tiếp tại https://dbdiagram.io để xuất ảnh cho BRD)
+// Dự án: AI Merchant Revenue Assurance Agent
+
+Table merchants {
+  merchant_id varchar [pk]
+  legal_name varchar
+  trade_name varchar
+  business_type varchar // company | household
+  vat_registered int // 0 | 1
+  size_band varchar // micro | small | medium
+  bank_name varchar
+  bank_account_no varchar
+  channels varchar
+}
+
+Table sales_orders {
+  order_id varchar [pk]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  channel_code varchar // POS, WEB, SHOPEE, TIKTOK, LAZADA, SFOOD, GRAB
+  channel_order_ref varchar // cần strip() khi nối
+  order_time timestamp
+  fulfillment_status varchar // delivered, returned, cancelled, in_transit
+  oms_payment_status varchar
+  oms_settlement_status varchar
+  gmv_vnd bigint
+  discount_merchant_vnd bigint
+  discount_platform_vnd bigint
+  shipping_customer_vnd bigint
+  shipping_merchant_vnd bigint
+  seller_basis_vnd bigint
+  customer_payable_vnd bigint
+  vat_amount_vnd bigint
+  einvoice_status varchar
+}
+
+Table order_lines {
+  line_id varchar [pk]
+  order_id varchar [ref: > sales_orders.order_id]
+  sku varchar
+  product_name varchar
+  qty int
+  unit_price_vnd bigint
+  line_amount_vnd bigint
+}
+
+Table payments {
+  payment_id varchar [pk]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  order_id varchar [ref: > sales_orders.order_id]
+  provider_code varchar
+  method_code varchar
+  provider_txn_id varchar
+  provider_order_ref varchar // ưu tiên hơn order_id khi mâu thuẫn
+  initiated_at timestamp
+  completed_at timestamp
+  status varchar // success, failed, partial, held, pending, collected_by_carrier
+  amount_vnd bigint
+  fee_vnd bigint
+  net_vnd bigint
+}
+
+Table refunds {
+  refund_id varchar [pk]
+  payment_id varchar [ref: > payments.payment_id]
+  order_id varchar [ref: > sales_orders.order_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  status varchar
+  amount_vnd bigint
+  completed_at timestamp
+}
+
+Table cod_shipments {
+  shipment_id varchar [pk]
+  order_id varchar [ref: > sales_orders.order_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  carrier varchar // GHN, GHTK, JNT
+  tracking_no varchar
+  cod_amount_vnd bigint
+  carrier_fee_vnd bigint
+  expected_remit_date date
+  remittance_status varchar // remitted | pending
+}
+
+Table settlements {
+  settlement_id varchar [pk]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  provider_code varchar
+  settlement_date date
+  status varchar
+  gross_credit_vnd bigint
+  gross_debit_vnd bigint
+  net_vnd bigint
+  bank_reference varchar // nối bank_statement.end_to_end_id
+}
+
+Table settlement_lines {
+  line_id varchar [pk]
+  settlement_id varchar [ref: > settlements.settlement_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  provider_code varchar
+  channel_order_ref varchar
+  provider_txn_id varchar
+  line_type varchar // sale, platform_subsidy, commission, payment_fee, withholding, shipping_fee, refund, penalty, adjustment
+  amount_vnd bigint
+}
+
+Table bank_statement {
+  statement_line_id varchar [pk]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  booking_date date
+  amount_vnd bigint
+  counterparty varchar
+  description text
+  end_to_end_id varchar // nối settlements.bank_reference
+}
+
+Table ar_subledger {
+  order_id varchar [pk, ref: - sales_orders.order_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  invoice_ar_vnd bigint
+  vat_amount_vnd bigint
+  revenue_511_vnd bigint
+  fee_booked_vnd bigint
+  commission_booked_vnd bigint
+  withholding_booked_vnd bigint
+  shipping_expense_booked_vnd bigint
+  bank_booked_vnd bigint
+  cash_booked_vnd bigint
+  open_ar_vnd bigint
+  liability_3387_vnd bigint
+}
+
+Table cash_drawer_daily {
+  merchant_id varchar [pk, ref: > merchants.merchant_id]
+  business_date date [pk]
+  expected_cash_vnd bigint
+  counted_cash_vnd bigint
+  variance_vnd bigint
+}
+
+Table merchant_provider_contracts {
+  contract_id varchar [pk]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  rail_code varchar
+  provider_code varchar
+  method_code varchar
+  effective_from date
+  effective_to date
+  percent_bps int
+  fixed_fee_vnd bigint
+  commission_bps int
+  payment_fee_bps int
+  withholding_bps int
+  sla_business_days int
+  cutoff_hour int
+}
+
+Table root_causes {
+  root_cause_code varchar [pk]
+  is_exception int
+  difficulty varchar
+  loss_stage varchar
+  default_owner varchar
+  name_vi varchar
+}
+
+// --- Bảng mở rộng do hệ thống AI Agent tạo ra ---
+
+Table reconciliation_results {
+  order_id varchar [pk, ref: - sales_orders.order_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  contractual_net_vnd bigint
+  expected_payout_date date
+  actual_settled_vnd bigint
+  open_exposure_vnd bigint
+  root_cause_code varchar [ref: > root_causes.root_cause_code]
+  is_exception int
+  evidence_json text
+  analyzed_at timestamp
+}
+
+Table recommendations {
+  recommendation_id varchar [pk]
+  order_id varchar [ref: > sales_orders.order_id]
+  merchant_id varchar [ref: > merchants.merchant_id]
+  root_cause_code varchar [ref: > root_causes.root_cause_code]
+  action_summary text
+  assigned_team varchar
+  requires_second_approval boolean
+  priority varchar // high | medium | low
+  status varchar // pending | approved | rejected
+  ai_explanation text
+  created_at timestamp
+}
+
+Table audit_logs {
+  log_id varchar [pk]
+  recommendation_id varchar [ref: > recommendations.recommendation_id]
+  actor_id varchar
+  decision varchar // approve | reject
+  comment text
+  approval_level int // 1 | 2
+  created_at timestamp
+}
