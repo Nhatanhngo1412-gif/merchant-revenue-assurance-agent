@@ -396,34 +396,86 @@
   }
 
   // ===== SHARED WIDGETS =====
-  function renderChannelBars(channels) {
+  const CHANNEL_COLORS = {
+    cash: "#64748b",
+    vietqr_transfer: "#0ea5e9",
+    card: "#6366f1",
+    ewallet: "#10b981",
+    cod: "#f59e0b",
+    marketplace: "#008744",
+  };
+
+  function renderChannelAnalytics(channels, totalGmv, clickable = false) {
     const maxVal = Math.max(1, ...channels.map((c) => Number(c.gmv_vnd || 0)));
+    const sumGmv = Math.max(1, Number(totalGmv || channels.reduce((a, b) => a + Number(b.gmv_vnd || 0), 0)));
+    const r = 64;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+
+    const slices = channels
+      .filter((c) => Number(c.gmv_vnd || 0) > 0)
+      .map((c) => {
+        const val = Number(c.gmv_vnd || 0);
+        const len = (val / sumGmv) * circ;
+        const color = CHANNEL_COLORS[c.key] || "#008744";
+        const seg = `<circle cx="88" cy="88" r="${r}" fill="none" stroke="${color}" stroke-width="18" stroke-dasharray="${Math.max(2, len - 2).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"/>`;
+        offset += len;
+        return seg;
+      })
+      .join("");
+
+    const bars = channels
+      .map((c) => {
+        const gmv = Number(c.gmv_vnd || 0);
+        const leak = Number(c.leakage_vnd || 0);
+        const color = CHANNEL_COLORS[c.key] || "#008744";
+        const totalPct = Math.max(gmv > 0 ? 4 : 0, Math.round((gmv / maxVal) * 100));
+        const leakPct = gmv > 0 ? Math.min(totalPct, Math.round((leak / maxVal) * 100)) : 0;
+        const revPct = Math.max(0, totalPct - leakPct);
+        const attr = clickable && gmv > 0 ? `data-filter-channel="${esc(c.key)}" title="Bấm để lọc đơn theo kênh ${esc(c.label)}"` : "";
+        return `
+        <div class="ch-row" ${attr}>
+          <div class="ch-row-top">
+            <span class="ch-name"><span class="ch-swatch" style="background:${color};"></span>${esc(c.label)} <span style="color:var(--text-muted);font-weight:400;">(${c.orders} đơn)</span></span>
+            <div class="ch-metrics num">
+              <span><strong>${fmtVnd(gmv)}</strong></span>
+              <span style="color:${leak > 0 ? "var(--danger)" : "var(--text-muted)"};">${leak > 0 ? `Lệch <strong>${fmtVnd(leak)}</strong>` : "Khớp 100%"}</span>
+            </div>
+          </div>
+          <div class="ch-track">
+            <div class="ch-fill-rev" style="width:${revPct}%;background:${color};"></div>
+            <div class="ch-fill-leak" style="width:${leakPct}%;"></div>
+          </div>
+        </div>`;
+      })
+      .join("");
+
     return `
-      <div class="channel-bars">
-        ${channels
-          .map((c) => {
-            const gmv = Number(c.gmv_vnd || 0);
-            const leak = Number(c.leakage_vnd || 0);
-            const totalPct = Math.max(gmv > 0 ? 4 : 0, Math.round((gmv / maxVal) * 100));
-            const leakPct = gmv > 0 ? Math.min(totalPct, Math.round((leak / maxVal) * 100)) : 0;
-            const revPct = Math.max(0, totalPct - leakPct);
-            return `
-            <div class="ch-row">
-              <div class="ch-row-top">
-                <span class="ch-name">${esc(c.label)} <span style="color:#64748b;font-weight:400;">(${c.orders} đơn)</span></span>
-                <div class="ch-metrics num">
-                  <span>Doanh thu: <strong>${fmtVnd(gmv)}</strong></span>
-                  <span style="color:${leak > 0 ? "#dc2626" : "#64748b"};">Lệch: <strong>${fmtVnd(leak)}</strong>${c.exceptions > 0 ? ` (${c.exceptions} ca)` : ""}</span>
-                </div>
-              </div>
-              <div class="ch-track">
-                <div class="ch-fill-rev" style="width:${revPct}%"></div>
-                <div class="ch-fill-leak" style="width:${leakPct}%"></div>
-              </div>
-            </div>`;
-          })
-          .join("")}
+      <div class="analytics-split">
+        <div class="donut-box">
+          <svg viewBox="0 0 176 176" aria-label="Biểu đồ tỷ trọng doanh thu 6 kênh">
+            <circle cx="88" cy="88" r="${r}" fill="none" stroke="var(--surface-hover)" stroke-width="18"/>
+            ${slices}
+          </svg>
+          <div class="donut-center">
+            <span>Doanh thu</span>
+            <strong class="num">${fmtShortVnd(sumGmv)}</strong>
+          </div>
+        </div>
+        <div class="channel-bars">${bars}</div>
       </div>`;
+  }
+
+  function kpiIcon(kind) {
+    const map = {
+      wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+      bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M20 10v11"/><path d="M8 14v3"/><path d="M12 14v3"/><path d="M16 14v3"/></svg>',
+      alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+      check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+      shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+      lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    };
+    return map[kind] || map.wallet;
   }
 
   function priorityBadge(p) {
@@ -452,63 +504,108 @@
     const ov = state.overview;
     const topExceptions = ws.orders.filter((o) => o.is_exception).slice(0, 8);
 
-    const heroBtns =
+    const spotlightCards =
       state.merchantId === "MCH-018"
         ? `
-          <button class="btn btn-sm btn-soft-danger" data-open-order="ORD-00047" type="button">ORD-00047 · COD quá hạn (+418.460đ)</button>
-          <button class="btn btn-sm btn-soft-brand" data-open-order="ORD-02186" type="button">ORD-02186 · Trong hạn 0đ (không báo lỗi giả)</button>`
+          <div class="spotlight-row">
+            <button class="spotlight-card" data-open-order="ORD-00047" type="button">
+              <div class="spotlight-meta">
+                <strong>ORD-00047 · COD quá hạn chưa nộp về</strong>
+                <span>Đặt lễ 02/09 · J&T · Bấm mở Ngăn điều tra AI 8 công cụ</span>
+              </div>
+              <span class="badge badge-p1 num">+418.460đ →</span>
+            </button>
+            <button class="spotlight-card" data-open-order="ORD-02186" type="button">
+              <div class="spotlight-meta">
+                <strong>ORD-02186 · Tiền đang về trong hạn ân hạn</strong>
+                <span>Đặt Thứ 7 · GHTK · Không báo lỗi giả (0đ chênh lệch)</span>
+              </div>
+              <span class="badge badge-p4">0đ · Trong hạn →</span>
+            </button>
+          </div>`
         : state.merchantId === "MCH-011"
-        ? `<button class="btn btn-sm btn-soft-danger" data-open-order="ORD-00373" type="button">ORD-00373 · P0 Thu trùng VNPAY (-922.807đ)</button>`
-        : topExceptions[0]
-        ? `<button class="btn btn-sm btn-soft-danger" data-open-order="${esc(topExceptions[0].order_id)}" type="button">${esc(topExceptions[0].order_id)} · ${esc(topExceptions[0].root_cause_name_vi)}</button>`
+        ? `
+          <div class="spotlight-row">
+            <button class="spotlight-card" data-open-order="ORD-00373" type="button">
+              <div class="spotlight-meta">
+                <strong>ORD-00373 · Thu trùng 2 lần qua VNPAY</strong>
+                <span>Mức ưu tiên P0 (Tiền khách hàng) · Bắt buộc duyệt 2 cấp</span>
+              </div>
+              <span class="badge badge-p0 num">-922.807đ →</span>
+            </button>
+          </div>`
         : "";
 
     return `
-      <div class="trust-ribbon">
-        <div class="trust-ribbon-left">
-          <span class="trust-pill">Lõi đối soát số nguyên VND: <strong>${ov ? ov.compute_ms : "—"} ms</strong> cho 2.400 đơn</span>
-          <span class="trust-pill">Tập luyện tập: <strong>${ov ? `${ov.practice_matched}/${ov.practice_total}` : "50/50"} khớp tuyệt đối</strong></span>
-          <span class="trust-pill">Đơn COD đã giao: <strong>${ov ? `${ov.cod_delivered_checked}/145` : "145/145"}</strong></span>
-          <span class="trust-pill">Phân loại: <strong>22/22 nhóm lỗi</strong></span>
+      <div class="status-strip">
+        <div class="status-strip-metrics">
+          <span class="status-metric"><span class="dot"></span>Lõi số nguyên VND: <strong>${ov ? ov.compute_ms : "—"} ms</strong> (2.400 đơn)</span>
+          <span class="status-metric">Tập luyện tập: <strong>${ov ? `${ov.practice_matched}/${ov.practice_total}` : "50/50"} chuẩn</strong></span>
+          <span class="status-metric">COD đã giao: <strong>${ov ? `${ov.cod_delivered_checked}/145` : "145/145"}</strong></span>
+          <span class="status-metric">Phân loại: <strong>22/22 nhóm lỗi</strong></span>
         </div>
-        <button class="btn btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);" id="ribbon-view-all-btn" type="button">Xem đủ ${k.total_orders} đơn →</button>
+        <button class="btn btn-sm btn-soft-brand" id="ribbon-view-all-btn" type="button">Toàn bộ ${k.total_orders} đơn →</button>
       </div>
-
-      ${heroBtns ? `<div class="hero-shortcuts"><strong>Đơn kiểm chứng tiêu biểu của ${esc(ws.merchant.merchant_name)}:</strong> ${heroBtns}</div>` : ""}
 
       <div class="kpi-grid">
-        <div class="kpi-card accent-brand">
-          <div class="kpi-label"><span>Tiền đúng hợp đồng</span><span class="badge badge-ok">${k.total_orders} đơn</span></div>
-          <div class="kpi-value num">${fmtVnd(k.expected_net_vnd)}</div>
-          <div class="kpi-sub">Tổng GMV: ${fmtVnd(k.gmv_vnd)} · ${esc(ws.merchant.industry_name)}</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon brand">${kpiIcon("wallet")}</div>
+            <span class="badge badge-ok">${k.total_orders} đơn</span>
+          </div>
+          <div>
+            <div class="kpi-label">Tiền đúng hợp đồng</div>
+            <div class="kpi-value num">${fmtVnd(k.expected_net_vnd)}</div>
+          </div>
+          <div class="kpi-sub"><span>GMV ${fmtVnd(k.gmv_vnd)}</span><span>${esc(ws.merchant.industry_name)}</span></div>
         </div>
-        <div class="kpi-card accent-info">
-          <div class="kpi-label"><span>Thực nhận trên sao kê / quỹ</span><span class="badge badge-p3">${esc(ws.merchant.bank_name)}</span></div>
-          <div class="kpi-value num">${fmtVnd(k.actual_received_vnd)}</div>
-          <div class="kpi-sub">Tài khoản ${esc(ws.merchant.account_masked)}</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon info">${kpiIcon("bank")}</div>
+            <span class="badge badge-p3">${esc(ws.merchant.bank_name)}</span>
+          </div>
+          <div>
+            <div class="kpi-label">Thực nhận sao kê & quỹ</div>
+            <div class="kpi-value num">${fmtVnd(k.actual_received_vnd)}</div>
+          </div>
+          <div class="kpi-sub"><span>Tài khoản ${esc(ws.merchant.account_masked)}</span></div>
         </div>
-        <div class="kpi-card accent-danger">
-          <div class="kpi-label"><span>Tổng lệch cần xử lý</span>${k.p0_count > 0 ? `<span class="badge badge-p0">${k.p0_count} ca P0</span>` : `<span class="badge badge-p1">${k.exception_orders} ngoại lệ</span>`}</div>
-          <div class="kpi-value num danger">${fmtVnd(k.open_exposure_abs_vnd)}</div>
-          <div class="kpi-sub">${k.pending_approvals} đề xuất đang chờ phê duyệt</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon danger">${kpiIcon("alert")}</div>
+            ${k.p0_count > 0 ? `<span class="badge badge-p0">${k.p0_count} ca P0</span>` : `<span class="badge badge-p1">${k.exception_orders} ngoại lệ</span>`}
+          </div>
+          <div>
+            <div class="kpi-label">Tổng lệch cần xử lý</div>
+            <div class="kpi-value num danger">${fmtVnd(k.open_exposure_abs_vnd)}</div>
+          </div>
+          <div class="kpi-sub"><span>${k.pending_approvals} hồ sơ chờ duyệt</span></div>
         </div>
-        <div class="kpi-card accent-warn">
-          <div class="kpi-label"><span>Tỷ lệ khớp lệnh</span><span class="badge ${ws.sme_lending.locked ? "badge-locked" : "badge-ok"}">${ws.sme_lending.locked ? "Vay SME: Đã khóa" : "Vay SME: Đã mở"}</span></div>
-          <div class="kpi-value num brand">${esc(k.match_rate_pct)}%</div>
-          <div class="kpi-sub">${k.matched_orders}/${k.total_orders} đơn khớp hoặc trong hạn</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon warn">${kpiIcon("check")}</div>
+            <span class="badge ${ws.sme_lending.locked ? "badge-locked" : "badge-ok"}">${ws.sme_lending.locked ? "Vay SME: Khóa" : "Vay SME: Mở"}</span>
+          </div>
+          <div>
+            <div class="kpi-label">Tỷ lệ khớp lệnh</div>
+            <div class="kpi-value num brand">${esc(k.match_rate_pct)}%</div>
+          </div>
+          <div class="kpi-sub"><span>${k.matched_orders}/${k.total_orders} đơn sạch / trong hạn</span></div>
         </div>
       </div>
+
+      ${spotlightCards}
 
       <div class="grid-2">
         <section class="card">
           <div class="card-header">
             <div class="card-title-wrap">
-              <h2>Doanh thu & Rò rỉ theo 6 kênh thanh toán</h2>
-              <p>Xanh lá: doanh thu thực khớp · Đỏ: giá trị lệch phát hiện (lọc riêng dòng tiền phi doanh thu)</p>
+              <h2>Cơ cấu doanh thu & rò rỉ theo 6 kênh</h2>
+              <p>Bấm vào từng kênh để lọc nhanh danh sách đơn · Đoạn đỏ biểu thị mức lệch cần xử lý</p>
             </div>
           </div>
           <div class="card-body">
-            ${renderChannelBars(ws.channels_6)}
+            ${renderChannelAnalytics(ws.channels_6, k.gmv_vnd, true)}
           </div>
         </section>
 
@@ -956,25 +1053,49 @@
 
     return `
       <div class="kpi-grid">
-        <div class="kpi-card accent-brand">
-          <div class="kpi-label"><span>Danh mục theo dõi</span><span class="badge badge-ok">${p.total_merchants} cửa hàng</span></div>
-          <div class="kpi-value num">${fmtShortVnd(p.total_gmv_vnd)}</div>
-          <div class="kpi-sub">${p.total_orders.toLocaleString("vi-VN")} đơn thật · Kỳ 01/09–02/12/2026</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon brand">${kpiIcon("bank")}</div>
+            <span class="badge badge-ok">${p.total_merchants} cửa hàng</span>
+          </div>
+          <div>
+            <div class="kpi-label">Tổng doanh thu danh mục</div>
+            <div class="kpi-value num">${fmtShortVnd(p.total_gmv_vnd)}</div>
+          </div>
+          <div class="kpi-sub"><span>${p.total_orders.toLocaleString("vi-VN")} đơn thật</span><span>01/09–02/12/2026</span></div>
         </div>
-        <div class="kpi-card accent-danger">
-          <div class="kpi-label"><span>Tổng rò rỉ cần thu hồi</span><span class="badge badge-p1">${p.total_exceptions} ngoại lệ</span></div>
-          <div class="kpi-value num danger">${fmtVnd(p.total_open_exposure_vnd)}</div>
-          <div class="kpi-sub">Cơ hội tư vấn gom kênh thu hộ VPBank</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon danger">${kpiIcon("alert")}</div>
+            <span class="badge badge-p1">${p.total_exceptions} ngoại lệ</span>
+          </div>
+          <div>
+            <div class="kpi-label">Tổng rò rỉ cần thu hồi</div>
+            <div class="kpi-value num danger">${fmtVnd(p.total_open_exposure_vnd)}</div>
+          </div>
+          <div class="kpi-sub"><span>Cơ hội tư vấn gom kênh VPBank</span></div>
         </div>
-        <div class="kpi-card accent-warn">
-          <div class="kpi-label"><span>Cảnh báo dòng tiền & AML</span><span class="badge badge-p0">${p.total_aml_alerts} tín hiệu</span></div>
-          <div class="kpi-value num">${p.total_aml_alerts} giao dịch</div>
-          <div class="kpi-sub">Nạp vốn & chuyển khoản cá nhân cần tách tài khoản</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon warn">${kpiIcon("shield")}</div>
+            <span class="badge badge-p0">${p.total_aml_alerts} tín hiệu</span>
+          </div>
+          <div>
+            <div class="kpi-label">Cảnh báo AML & Dòng tiền</div>
+            <div class="kpi-value num">${p.total_aml_alerts} giao dịch</div>
+          </div>
+          <div class="kpi-sub"><span>Nạp vốn & chuyển khoản cá nhân</span></div>
         </div>
-        <div class="kpi-card accent-info">
-          <div class="kpi-label"><span>Mở khóa Vay SME (Consent)</span><span class="badge ${p.unlocked_sme_count > 0 ? "badge-ok" : "badge-locked"}">${p.unlocked_sme_count}/${p.total_merchants} mở</span></div>
-          <div class="kpi-value num">${p.unlocked_sme_count} / ${p.total_merchants}</div>
-          <div class="kpi-sub">Chỉ mở khi Chủ cửa hàng bấm đồng ý</div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-icon info">${kpiIcon("lock")}</div>
+            <span class="badge ${p.unlocked_sme_count > 0 ? "badge-ok" : "badge-locked"}">${p.unlocked_sme_count}/${p.total_merchants} mở</span>
+          </div>
+          <div>
+            <div class="kpi-label">Mở khóa Vay SME</div>
+            <div class="kpi-value num">${p.unlocked_sme_count} / ${p.total_merchants}</div>
+          </div>
+          <div class="kpi-sub"><span>Chỉ mở khi Chủ shop đồng ý</span></div>
         </div>
       </div>
 
@@ -982,11 +1103,11 @@
         <div class="card-header">
           <div class="card-title-wrap">
             <h2>Cơ cấu doanh thu & rò rỉ theo 6 kênh (Toàn danh mục 40 cửa hàng)</h2>
-            <p>So sánh doanh thu khớp và mức rò rỉ phát hiện trên từng kênh thanh toán</p>
+            <p>So sánh tỷ trọng doanh thu và mức rò rỉ phát hiện trên từng kênh thanh toán</p>
           </div>
         </div>
         <div class="card-body">
-          ${renderChannelBars(p.channels_6)}
+          ${renderChannelAnalytics(p.channels_6, p.total_gmv_vnd, false)}
         </div>
       </section>
 
@@ -1452,6 +1573,16 @@
   }
 
   function bindViewEvents(root) {
+    // Channel bar click -> filter exceptions by channel
+    root.querySelectorAll("[data-filter-channel]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.orderChannel = el.dataset.filterChannel;
+        state.orderOnlyExc = false;
+        state.orderPriority = "ALL";
+        switchView("exceptions");
+      });
+    });
+
     // Open order drawer clicks
     root.querySelectorAll("[data-open-order]").forEach((el) => {
       el.addEventListener("click", (e) => {
@@ -1678,6 +1809,20 @@
 
   // ===== BOOTSTRAP =====
   async function init() {
+    // Theme toggle (Executive Light default / optional Obsidian Dark)
+    const savedTheme = localStorage.getItem("revguard_theme") || "light";
+    if (savedTheme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    document.getElementById("theme-toggle-btn")?.addEventListener("click", () => {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      if (isDark) {
+        document.documentElement.removeAttribute("data-theme");
+        localStorage.setItem("revguard_theme", "light");
+      } else {
+        document.documentElement.setAttribute("data-theme", "dark");
+        localStorage.setItem("revguard_theme", "dark");
+      }
+    });
+
     document.getElementById("open-role-modal-btn").addEventListener("click", openRoleModal);
     document.getElementById("close-role-modal-btn").addEventListener("click", closeRoleModal);
     document.getElementById("role-modal-backdrop").addEventListener("click", (e) => {
