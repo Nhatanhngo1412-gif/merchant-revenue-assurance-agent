@@ -346,6 +346,7 @@ def _enrich_approval_case(case: dict[str, Any], engine: OfficialDatasetEngine) -
 class V2InvestigateBody(BaseModel):
     create_proposal: bool = False
     actor: Optional[str] = None
+    question: str = ""
 
 
 class V2DecideBody(BaseModel):
@@ -674,6 +675,7 @@ def v2_merchant_workspace(
         "fraud_flags": summary["fraud_flags"],
         "vpbank_fit": summary["vpbank_fit"],
         "non_sales_lines": summary["non_sales_lines"],
+        "period_adjustments": summary.get("period_adjustments", []),
         "consents": consents,
         "approvals_count": len(approvals),
         "orders": filtered,
@@ -711,6 +713,67 @@ def v2_order_detail(
     return detail
 
 
+def _maybe_enhance_with_live_llm(inv: dict[str, Any], question: str) -> dict[str, Any]:
+    """Use live LLM (AI Gateway / OpenAI / Gemini) when configured, validated by post-LLM citation guard."""
+    import os
+    import httpx
+
+    if inv.get("abstained"):
+        return inv
+
+    gw_key = os.environ.get("AI_GATEWAY_API_KEY", "").strip()
+    oa_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    gm_key = os.environ.get("GEMINI_API_KEY", "").strip()
+
+    if gw_key:
+        url, key, model = "https://ai-gateway.vercel.sh/v1/chat/completions", gw_key, os.environ.get("REVGUARD_LLM_MODEL", "openai/gpt-4o-mini")
+    elif oa_key:
+        url, key, model = "https://api.openai.com/v1/chat/completions", oa_key, os.environ.get("REVGUARD_LLM_MODEL", "gpt-4o-mini")
+    elif gm_key:
+        url, key, model = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", gm_key, os.environ.get("REVGUARD_LLM_MODEL", "gemini-2.0-flash")
+    else:
+        return inv
+
+    allowed_ids = set(inv.get("cited_evidence_ids") or []) | {inv["order_id"]}
+    sys_prompt = (
+        "Bạn là trợ lý đối soát tiền hàng cho chủ cửa hàng Việt Nam. "
+        "Viết tiếng Việt đời thường, ngắn gọn (tối đa 4 câu), tuyệt đối không dùng thuật ngữ IT phức tạp. "
+        "CHỈ được dùng đúng các con số VND và mã chứng từ có sẵn trong dữ liệu cung cấp, cấm tự cộng trừ hay bịa mã mới."
+    )
+    user_prompt = (
+        f"Dữ liệu đã kiểm chứng (đã che thông tin cá nhân): đơn {inv['order_id']}, tình trạng '{inv['root_cause_name_vi']}', "
+        f"phải thu {inv['contractual_net_vnd']}đ, thực nhận {inv['actual_received_vnd']}đ, chênh lệch {inv['open_exposure_vnd']}đ, "
+        f"chứng từ hợp lệ: {', '.join(inv.get('cited_evidence_ids') or [])}. "
+        f"Ghi chú nền: {inv['explanation_vi']}\n"
+        f"Câu hỏi của chủ quán: {question or 'Giải thích dễ hiểu chuyện gì đang xảy ra và tôi nên làm gì tiếp theo?'}"
+    )
+    try:
+        resp = httpx.post(
+            url,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "temperature": 0.1,
+                "max_tokens": 280,
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+            timeout=7.0,
+        )
+        if resp.status_code == 200:
+            text = (resp.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+            # Post-LLM citation & anti-hallucination guard
+            if text and any(cid in text for cid in allowed_ids):
+                inv = dict(inv)
+                inv["explanation_vi"] = text
+                inv["ai_mode"] = "live_llm"
+    except Exception:
+        pass
+    return inv
+
+
 @router.post("/merchants/{merchant_id}/orders/{order_id}/investigate")
 def v2_investigate_order(
     merchant_id: str,
@@ -729,7 +792,10 @@ def v2_investigate_order(
     _enforce_tenant_scope(merchant_id, x_revguard_role, x_revguard_merchant, db_path, actor)
 
     try:
-        inv = engine.investigate_order_with_trace(merchant_id, order_id, actor=actor)
+        inv = engine.investigate_order_with_trace(
+            merchant_id, order_id, actor=actor, question=req.question
+        )
+        inv = _maybe_enhance_with_live_llm(inv, req.question)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except KeyError as exc:
