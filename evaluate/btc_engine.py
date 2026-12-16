@@ -745,6 +745,20 @@ class OfficialDatasetEngine:
         evidence_ids.extend(gl_ids[:2])
         evidence_ids = list(dict.fromkeys(evidence_ids))
 
+        vat_registered = int(self.merchants[mid]["vat_registered"]) == 1
+        vat_rate_bps = _as_int(order.get("vat_rate_bps"))
+        is_marketplace_ch = order["channel_code"] in {"SHOPEE", "TIKTOK", "LAZADA", "SFOOD", "GRAB"}
+        vat_base_calc = (
+            _as_int(order["seller_basis_vnd"])
+            if is_marketplace_ch
+            else _as_int(order["customer_payable_vnd"])
+        )
+        vat_calc_vnd = (
+            (vat_base_calc * vat_rate_bps) // (10000 + vat_rate_bps)
+            if (vat_registered and vat_rate_bps > 0)
+            else 0
+        )
+
         return {
             "order_id": oid,
             "merchant_id": mid,
@@ -764,6 +778,11 @@ class OfficialDatasetEngine:
             "contractual_net_vnd": contractual_net,
             "actual_received_vnd": actual_received,
             "open_exposure_vnd": open_exposure,
+            "vat_registered": vat_registered,
+            "vat_rate_bps": vat_rate_bps,
+            "vat_base_vnd": vat_base_calc if vat_registered else 0,
+            "vat_amount_vnd": vat_calc_vnd,
+            "einvoice_status": order.get("einvoice_status") or "not_required",
             "expected_payout_date": expected_payout_date.isoformat() if expected_payout_date else None,
             "grace_limit_date": grace_limit_date.isoformat() if grace_limit_date else None,
             "overdue_days": overdue_days,
@@ -787,6 +806,9 @@ class OfficialDatasetEngine:
             "transfer_candidates": transfer_candidates,
             "has_ops_ticket": len(tickets) > 0,
             "ops_ticket_status": tickets[0]["status"] if tickets else None,
+            "ops_ticket_id": tickets[0]["ticket_id"] if tickets else None,
+            "ops_ticket_note": tickets[0].get("latest_note") if tickets else None,
+            "ops_ticket_claimed_vnd": _as_int(tickets[0].get("amount_claimed_vnd")) if tickets else 0,
             "buyer_masked": {
                 "name": mask_name(order.get("customer_name") or "Khách lẻ"),
                 "phone": mask_phone(order.get("customer_phone_masked") or "0900000000"),
@@ -811,19 +833,48 @@ class OfficialDatasetEngine:
                 by_group[g]["exceptions"] += 1
                 by_group[g]["exposure"] += abs(o["open_exposure_vnd"])
 
+        # 0. Objective Market-First check for COD / Marketplace channels (per FOR_TEAMS.md item 5)
+        cod_g = by_group.get("cod", {})
+        mp_g = by_group.get("marketplace", {})
+        if cod_g.get("exceptions", 0) > 0 or mp_g.get("exceptions", 0) > 0 or mp_g.get("orders", 0) >= 8:
+            ext_orders = cod_g.get("orders", 0) + mp_g.get("orders", 0)
+            ext_exc = cod_g.get("exceptions", 0) + mp_g.get("exceptions", 0)
+            recs.append(
+                {
+                    "product": "Giữ kênh sàn / hãng giao hàng + nhận tiền về VPBank NEOBiz",
+                    "is_market_first": True,
+                    "market_best_vi": (
+                        f"Cách phù hợp nhất ({ext_orders} đơn sàn & giao hàng thu hộ, {ext_exc} đơn lệch): "
+                        "Giữ nguyên thu hộ trên sàn/hãng ship và bật đối chiếu tự động theo từng mã vận đơn, vì ngân hàng không thay thế trực tiếp ví tạm giữ của sàn hay shipper thu tiền mặt."
+                    ),
+                    "vpbank_closest_vi": (
+                        "Gói VPBank gần nhất: Đưa toàn bộ tiền sàn/hãng ship trả về một Tài khoản Kinh doanh VPBank NEOBiz riêng, "
+                        "kết hợp gửi mã VPBank MerchantQR cho khách đặt lẻ để giảm dần tỷ lệ thu tiền mặt khi giao hàng."
+                    ),
+                    "priority": "Cao" if ext_exc > 0 else "Trung bình",
+                    "fee_note": "Tham chiếu tóm tắt dịch vụ VPBank ngày 07/12/2026 (giả định minh họa việc tải file bảng kê tự động, không áp biểu phí giả lập)",
+                    "reason": (
+                        f"Quán có {ext_orders} đơn qua sàn/giao vận ({ext_exc} đơn lệch): nên giữ kênh thu hộ sẵn có của sàn/hãng ship để không mất khách, đồng thời gom đầu nhận tiền về tài khoản kinh doanh VPBank và chuyển khách lẻ sang quét mã QR."
+                    ),
+                }
+            )
+
         # 1. MerchantQR (VietQR / Transfer unmatched / Cash leakage)
         vt = by_group.get("vietqr_transfer", {})
         unmatched_cnt = sum(1 for o in orders if o["root_cause_code"] == "TRANSFER_UNMATCHED")
         if vt.get("orders", 0) > 0 or unmatched_cnt > 0:
             recs.append(
                 {
-                    "product": "VPBank MerchantQR / Soundbox",
+                    "product": "VPBank MerchantQR (Mã QR theo từng đơn)",
+                    "is_market_first": False,
+                    "market_best_vi": "So với dán mã QR cá nhân tĩnh dễ bị khách quên ghi mã đơn, dùng mã QR gắn sẵn số tiền và mã đơn là cách gọn nhất.",
+                    "vpbank_closest_vi": "VPBank MerchantQR hỗ trợ mã QR tĩnh/động nhận chuyển khoản VietQR, thẻ và một số mạng QR quốc tế, tiền về bằng VND.",
                     "priority": "Cao" if unmatched_cnt > 0 else "Trung bình",
-                    "fee_note": "Miễn phí thanh toán QR định danh theo biểu phí công bố 01/08/2026",
+                    "fee_note": "Tham chiếu tóm tắt dịch vụ VPBank ngày 07/12/2026 (giả định minh họa tính năng gắn mã đơn tự động, không nêu biểu phí cố định)",
                     "reason": (
-                        f"Phát hiện {unmatched_cnt} đơn chuyển khoản thiếu mã đơn; QR động định danh theo từng đơn tự động đối soát tức thì và loại bỏ nhầm lẫn tại quầy."
+                        f"Có {unmatched_cnt} khoản khách chuyển khoản quên ghi mã đơn; dùng mã QR tạo sẵn theo từng đơn giúp tiền vào khớp ngay không cần dò tay."
                         if unmatched_cnt > 0
-                        else f"Đang có {vt.get('orders', 0)} giao dịch VietQR/chuyển khoản; nâng cấp QR định danh giúp hạch toán tự động 100%."
+                        else f"Đang có {vt.get('orders', 0)} đơn chuyển khoản; dùng mã QR gắn sẵn mã đơn giúp tự động khớp 100%."
                     ),
                 }
             )
@@ -832,12 +883,21 @@ class OfficialDatasetEngine:
         card = by_group.get("card", {})
         cash = by_group.get("cash", {})
         if card.get("orders", 0) > 0 or cash.get("exceptions", 0) > 0:
+            use_softpos = card.get("orders", 0) <= 12
+            prod_name = "VPBank SoftPOS (chạm thẻ trên điện thoại)" if use_softpos else "VPBank POS & SmartPOS"
             recs.append(
                 {
-                    "product": "VPBank SmartPOS / SoftPOS",
+                    "product": prod_name,
+                    "is_market_first": False,
+                    "market_best_vi": (
+                        "Nếu số đơn quẹt thẻ tại quầy còn ít, biến điện thoại có NFC thành máy nhận thẻ tiết kiệm hơn thuê máy POS rời."
+                        if use_softpos
+                        else "Với quầy thu ngân bận rộn, dùng máy SmartPOS in hóa đơn và hiện mã QR trên cùng thiết bị giúp khóa sổ cuối ca chính xác."
+                    ),
+                    "vpbank_closest_vi": f"{prod_name} nhận thẻ không tiếp xúc và mã QR theo đơn ngay trên ứng dụng ngân hàng hoặc máy quẹt thẻ.",
                     "priority": "Cao" if card.get("exceptions", 0) > 0 else "Trung bình",
-                    "fee_note": "Biểu phí thẻ công bố 01/08/2026 (nội địa ưu đãi, tích hợp đối soát tập trung)",
-                    "reason": f"Có {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và {cash.get('exceptions', 0)} ca thiếu tiền mặt; dùng SmartPOS giúp chốt tiền tự động cuối ca.",
+                    "fee_note": "Tham chiếu tóm tắt dịch vụ VPBank ngày 07/12/2026 (không lấy biểu phí giả lập của bộ dữ liệu áp cho VPBank)",
+                    "reason": f"Có {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và {cash.get('exceptions', 0)} ca thiếu tiền mặt; chốt tiền tự động cuối ca giúp tránh nhầm lẫn.",
                 }
             )
 
@@ -846,22 +906,28 @@ class OfficialDatasetEngine:
         if ew.get("orders", 0) > 0:
             recs.append(
                 {
-                    "product": "VPBank EcomPay Gateway",
+                    "product": "Cổng thanh toán web VPBank EcomPay",
+                    "is_market_first": True,
+                    "market_best_vi": "Nếu khách quen trả bằng nhiều ví điện tử khác nhau, quán vẫn có thể giữ các ví phổ biến hoặc dùng cổng trung gian trên thị trường nếu cần nối sẵn với web bán hàng.",
+                    "vpbank_closest_vi": "Dịch vụ VPBank gần nhất: VPBank EcomPay Gateway nhận thẻ và ví điện tử trực tiếp cho website/ứng dụng, gom tiền về một đầu mối.",
                     "priority": "Cao" if ew.get("exceptions", 0) >= 2 else "Trung bình",
-                    "fee_note": "Cổng thanh toán tập trung, đối soát 1 bảng kê duy nhất (giả định gói SME)",
-                    "reason": f"Đang thu lẻ qua nhiều ví ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} đơn lệch phí hoặc trễ tiền); gom về một cổng giúp tiền về gọn hơn.",
+                    "fee_note": "Tham chiếu tóm tắt dịch vụ VPBank ngày 07/12/2026 (giả định minh họa việc gom bảng kê đối soát)",
+                    "reason": f"Đang thu lẻ qua nhiều ví ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} đơn lệch phí hoặc trễ tiền); gom về một cổng giúp dễ theo dõi lịch tiền về.",
                 }
             )
 
-        # 4. Separate VPBank Business Account for AML / Mixed Cashflow
+        # 4. Separate VPBank Business Account for Mixed Cashflow
         aml_hits = [n for n in non_sales if n["category"] in ("OWNER_TOPUP", "UNIDENTIFIED_TRANSFER")]
         if aml_hits:
             recs.append(
                 {
-                    "product": "Tài khoản Kinh doanh VPBank NEO Biz",
+                    "product": "Tài khoản Kinh doanh riêng VPBank NEOBiz",
+                    "is_market_first": False,
+                    "market_best_vi": "Mở một tài khoản riêng chỉ dùng nhận tiền bán hàng, tách hẳn khỏi tài khoản chi tiêu và nạp vốn cá nhân của chủ quán.",
+                    "vpbank_closest_vi": "Tài khoản kinh doanh trên VPBank NEOBiz giúp sao kê bán hàng sạch sẽ, dễ chứng minh doanh thu thật khi cần vay vốn.",
                     "priority": "Cao",
-                    "fee_note": "Tách bạch dòng tiền cá nhân & kinh doanh (tuân thủ quản trị rủi ro AML)",
-                    "reason": f"Phát hiện {len(aml_hits)} giao dịch bổ sung vốn hoặc chuyển khoản cá nhân lẫn trong tài khoản bán hàng; cần tách tài khoản để minh bạch hồ sơ vay SME.",
+                    "fee_note": "Khuyến nghị quản lý dòng tiền hộ kinh doanh (giả định minh họa quy trình tách sao kê)",
+                    "reason": f"Có {len(aml_hits)} khoản tiền cá nhân hoặc nạp vốn chuyển chung vào tài khoản bán hàng; tách riêng giúp không lệch số liệu lãi lỗ.",
                 }
             )
 
@@ -981,6 +1047,16 @@ class OfficialDatasetEngine:
             "p1_count": p1_count,
             "aml_alert_count": len(aml_alerts),
             "period_adjustments_vnd": sum(_as_int(a["amount_vnd"]) for a in adjustments),
+            "period_adjustments": [
+                {
+                    "line_id": a["line_id"],
+                    "settlement_id": a["settlement_id"],
+                    "provider_code": a["provider_code"],
+                    "amount_vnd": _as_int(a["amount_vnd"]),
+                    "description": a.get("description") or "Chi phí quảng cáo / phí kỳ của sàn",
+                }
+                for a in adjustments
+            ],
             "fraud_flags": fraud_flags,
             "channels_6": list(channels_6.values()),
             "vpbank_fit": vpbank_fit,
@@ -1178,10 +1254,13 @@ class OfficialDatasetEngine:
         merchant_id: str,
         order_id: str,
         actor: str = "agent:revguard",
+        question: str = "",
     ) -> dict[str, Any]:
         """Run 8 read-only tools with PII masking, verified citation check, and ABSTAIN guard."""
         detail = self.get_order_detail(merchant_id, order_id)
         rec = detail["summary"]
+        tickets = detail.get("ops_tickets") or []
+        cod = detail.get("cod_shipment")
 
         # Real 8-tool read-only execution trace
         tool_trace = [
@@ -1197,7 +1276,7 @@ class OfficialDatasetEngine:
                 "mode": "READ_ONLY",
                 "status": "ok",
                 "records": ["ND13-2023-PII"],
-                "summary": f"Đã che ẩn định danh người mua ({rec['buyer_masked']['name']} · {rec['buyer_masked']['phone']})",
+                "summary": f"Đã che thông tin cá nhân người mua ({rec['buyer_masked']['name']} · {rec['buyer_masked']['phone']})",
             },
             {
                 "tool": "get_merchant_contracts",
@@ -1205,10 +1284,10 @@ class OfficialDatasetEngine:
                 "status": "ok" if detail["contract"] else "warn",
                 "records": [rec["contract_id"]] if rec["contract_id"] else [],
                 "summary": (
-                    f"Hợp đồng {rec['contract_id']} · Tiền thực nhận đúng hợp đồng {_format_vnd(rec['contractual_net_vnd'])}"
-                    + (" (tạm tính biểu nội địa theo quy ước giả định)" if rec["assumed_card_rail"] else "")
+                    f"Hợp đồng {rec['contract_id']} · Tiền phải về {_format_vnd(rec['contractual_net_vnd'])}"
+                    + (" (tạm tính mức phí thẻ nội địa do chưa khớp hai biểu phí)" if rec["assumed_card_rail"] else "")
                     if detail["contract"]
-                    else "Không cần hợp đồng trả sau (giao dịch tiền mặt / không phí)"
+                    else "Giao dịch trực tiếp không qua hợp đồng trả sau"
                 ),
             },
             {
@@ -1216,57 +1295,105 @@ class OfficialDatasetEngine:
                 "mode": "READ_ONLY",
                 "status": "ok" if detail["payments"] else "warn",
                 "records": [p["payment_id"] for p in detail["payments"]],
-                "summary": f"Tra cứu {len(detail['payments'])} giao dịch từ {rec['provider_code']}",
+                "summary": f"Kiểm tra {len(detail['payments'])} lần ghi nhận thanh toán từ {rec['provider_code']}",
             },
             {
                 "tool": "get_settlement_and_cod",
                 "mode": "READ_ONLY",
-                "status": "ok" if (detail["settlements"] or detail["cod_shipment"]) else "warn",
+                "status": "ok" if (detail["settlements"] or cod) else "warn",
                 "records": [s["settlement_id"] for s in detail["settlements"]]
-                + ([detail["cod_shipment"]["shipment_id"]] if detail["cod_shipment"] else []),
-                "summary": f"{len(detail['settlements'])} bảng kê quyết toán · {len(detail['settlement_lines'])} dòng chi tiết",
+                + ([cod["shipment_id"]] if cod else []),
+                "summary": f"{len(detail['settlements'])} đợt trả tiền đối tác · {len(detail['settlement_lines'])} dòng chi tiết",
             },
             {
                 "tool": "get_bank_statement_lines",
                 "mode": "READ_ONLY",
                 "status": "ok" if detail["bank_lines"] else "warn",
                 "records": [b["statement_line_id"] for b in detail["bank_lines"]],
-                "summary": f"{len(detail['bank_lines'])} dòng sao kê đối chiếu · Thực nhận {_format_vnd(rec['actual_received_vnd'])}",
+                "summary": f"{len(detail['bank_lines'])} dòng sao kê ngân hàng · Đã nhận {_format_vnd(rec['actual_received_vnd'])}",
             },
             {
                 "tool": "get_ar_gl_ledger",
                 "mode": "READ_ONLY",
                 "status": "ok" if detail["gl_entries"] else "warn",
                 "records": sorted({g["journal_id"] for g in detail["gl_entries"]})[:2],
-                "summary": f"Sổ AR mở {_format_vnd(_as_int(detail['ar_subledger'].get('open_ar_vnd')))} · {len(detail['gl_entries'])} bút toán sổ cái",
+                "summary": f"Sổ theo dõi còn mở {_format_vnd(_as_int(detail['ar_subledger'].get('open_ar_vnd')))} · {len(detail['gl_entries'])} dòng ghi sổ",
             },
             {
                 "tool": "verify_citations_and_policy",
                 "mode": "READ_ONLY",
                 "status": "ok" if rec["evidence_ids"] else "abstain",
                 "records": rec["evidence_ids"][:6],
-                "summary": f"Xác thực {len(rec['evidence_ids'])} mã chứng từ thật · Chính sách duyệt {'2 cấp Maker-Checker' if rec['requires_two_approvers'] else '1 cấp'}",
+                "summary": f"Đã kiểm chứng {len(rec['evidence_ids'])} mã chứng từ gốc · Cần {'2 người duyệt độc lập' if rec['requires_two_approvers'] else '1 người phụ trách duyệt'}",
             },
         ]
 
         abstained = len(rec["evidence_ids"]) == 0
         cited_str = ", ".join(rec["evidence_ids"][:5]) if rec["evidence_ids"] else "Không có"
 
+        # Build ready-to-copy claim message or internal accounting note
+        claim_draft_vi = ""
+        if rec["is_exception"]:
+            ref_extra = ""
+            if cod and cod.get("tracking_no"):
+                ref_extra = f", mã vận đơn {cod['tracking_no']} ({cod['shipment_id']})"
+            elif detail["payments"]:
+                ref_extra = f", mã giao dịch {detail['payments'][0]['provider_txn_id']} ({detail['payments'][0]['payment_id']})"
+
+            if rec["open_exposure_vnd"] > 0:
+                due_txt = f", hạn thanh toán {rec['expected_payout_date']}" if rec["expected_payout_date"] else ""
+                claim_draft_vi = (
+                    f"Kính gửi bộ phận đối soát {rec['provider_code']},\n"
+                    f"Cửa hàng {rec['merchant_name']} đề nghị kiểm tra và thanh toán bổ sung cho đơn hàng {order_id} "
+                    f"(mã trên kênh: {rec['channel_order_ref']}{ref_extra}{due_txt}).\n"
+                    f"- Số tiền phải nhận theo thỏa thuận: {_format_vnd(rec['contractual_net_vnd'])}\n"
+                    f"- Số tiền thực tế đã nhận đến ngày 02/12/2026: {_format_vnd(rec['actual_received_vnd'])}\n"
+                    f"- Số tiền còn thiếu đề nghị thanh toán: {_format_vnd(rec['open_exposure_vnd'])} ({rec['root_cause_name_vi']}).\n"
+                    f"Chứng từ đối chiếu: {cited_str}. Xin cảm ơn!"
+                )
+            elif rec["open_exposure_vnd"] < 0:
+                claim_draft_vi = (
+                    f"[Phiếu đề nghị hoàn tiền / đối trừ — {rec['merchant_name']}]\n"
+                    f"- Đơn hàng: {order_id} (kênh {rec['provider_code']}{ref_extra})\n"
+                    f"- Tình trạng: {rec['root_cause_name_vi']} — đang giữ dư {_format_vnd(abs(rec['open_exposure_vnd']))}\n"
+                    f"- Đề xuất: Kiểm tra chứng từ ({cited_str}) và trình 2 người duyệt độc lập trước khi hoàn lại tiền cho khách."
+                )
+            else:
+                claim_draft_vi = (
+                    f"[Ghi chú điều chỉnh sổ nội bộ — {rec['merchant_name']}]\n"
+                    f"- Đơn hàng: {order_id} ({rec['provider_code']}) · Tiền vào ngân hàng đã khớp đủ {_format_vnd(rec['actual_received_vnd'])}\n"
+                    f"- Việc cần làm: {rec['default_action_vi']} ({rec['root_cause_name_vi']})\n"
+                    f"- Chứng từ căn cứ: {cited_str}."
+                )
+
+        ticket_note_vi = ""
+        if tickets:
+            tk = tickets[0]
+            claimed = _as_int(tk.get("amount_claimed_vnd"))
+            claim_txt = _format_vnd(claimed) if claimed > 0 else "chưa điền số tiền đòi"
+            st_vi = "đang mở theo dõi" if tk.get("status") == "open" else "đã đánh dấu đóng trên sổ tay"
+            ticket_note_vi = (
+                f" Phiếu theo dõi trước đó của nhân viên ({tk['ticket_id']}, {st_vi}, {claim_txt}): "
+                f"\"{tk.get('latest_note') or tk.get('symptom') or ''}\"."
+            )
+            if tk.get("status") == "closed" and rec["is_exception"]:
+                ticket_note_vi += " Lưu ý: phiếu cũ ghi đã đóng nhưng tiền thực tế vẫn chưa khớp, không được bỏ sót!"
+
         if abstained:
             explanation_vi = (
-                f"Hệ thống dừng kết luận (Chưa đủ chứng từ) cho đơn {order_id} vì không tìm thấy mã chứng từ gốc để đối chiếu. "
-                "Đề nghị kế toán cửa hàng kiểm tra trực tiếp bảng kê gốc trước khi mở xử lý."
+                f"Chưa thể kết luận cho đơn {order_id} vì thiếu chứng từ gốc để đối chiếu. "
+                "Kế toán cửa hàng cần kiểm tra lại hóa đơn hoặc bảng kê gốc trước khi xử lý."
             )
-            recommended_action_vi = "Tạm dừng mở đề xuất — bổ sung chứng từ gốc."
+            recommended_action_vi = "Tạm dừng xử lý — bổ sung chứng từ gốc."
         elif not rec["is_exception"]:
             explanation_vi = (
                 f"Đơn {order_id} của {rec['merchant_name']} ({rec['provider_code']}) "
                 + (
-                    f"đang nằm trong hạn quyết toán (hạn dự kiến {rec['expected_payout_date']}, ân hạn tới {rec['grace_limit_date']}), chưa phát sinh thất thoát. "
+                    f"đang trong thời gian chờ đối tác chuyển tiền theo đúng lịch (dự kiến ngày {rec['expected_payout_date']}, hạn chót {rec['grace_limit_date']}), không bị mất tiền. "
                     if rec["root_cause_code"] == "IN_TRANSIT"
-                    else f"đã đối khớp đầy đủ {_format_vnd(rec['actual_received_vnd'])} theo đúng hợp đồng {rec['contract_id'] or 'hiện hành'}. "
+                    else f"đã nhận đủ {_format_vnd(rec['actual_received_vnd'])} đúng thỏa thuận. "
                 )
-                + f"Chứng từ đối chiếu: {cited_str}."
+                + f"Mã đối chiếu: {cited_str}."
             )
             recommended_action_vi = rec["default_action_vi"]
         else:
@@ -1274,38 +1401,71 @@ class OfficialDatasetEngine:
                 f"đang thiếu {_format_vnd(rec['open_exposure_vnd'])}"
                 if rec["open_exposure_vnd"] > 0
                 else (
-                    f"đang giữ thừa {_format_vnd(abs(rec['open_exposure_vnd']))} (tiền cần xử lý trả lại)"
+                    f"đang thu dư {_format_vnd(abs(rec['open_exposure_vnd']))} cần trả lại hoặc cấn trừ"
                     if rec["open_exposure_vnd"] < 0
-                    else "không lệch dòng tiền thực tế nhưng đang sai lệch hạch toán sổ sách"
+                    else "tiền vào ngân hàng đã đủ nhưng sổ sách nội bộ ghi chưa khớp"
                 )
             )
             extra = ""
             if rec["root_cause_code"] == "TRANSFER_UNMATCHED" and rec["transfer_candidates"]:
                 top = rec["transfer_candidates"][0]
-                extra = f" Gợi ý khớp mờ cao nhất: sao kê {top['statement_line_id']} ngày {top['booking_date']} số tiền {_format_vnd(top['amount_vnd'])} (độ tin cậy {top['confidence_pct']}%)."
+                extra = f" Hệ thống tìm thấy khoản chuyển khoản {top['statement_line_id']} ngày {top['booking_date']} số tiền {_format_vnd(top['amount_vnd'])} rất khớp với đơn này ({top['confidence_pct']}%)."
             elif rec["root_cause_code"] == "ORDER_MAPPING_ERROR" and detail["mapping_issue"]:
                 mi = detail["mapping_issue"]
-                extra = f" Chứng từ cổng {mi['payment_id']} mang mã tham chiếu {mi['provider_order_ref']} thực chất thuộc đơn {mi['true_order_id']}, bị OMS gắn nhầm vào {mi['oms_order_id']}."
+                extra = f" Giao dịch {mi['payment_id']} phía cổng ghi mã {mi['provider_order_ref']} (thuộc đơn {mi['true_order_id']}), nhưng phần mềm bán hàng gắn nhầm sang đơn {mi['oms_order_id']}."
             elif rec["assumed_card_rail"]:
-                extra = " Lưu ý: phí thẻ không khớp hai biểu mẫu nên hệ thống tạm tính theo biểu thẻ nội địa (cần vận hành xác nhận lại)."
+                extra = " Vì phí thẻ không trùng khớp biểu nội địa lẫn quốc tế, hệ thống đang tạm tính theo mức phí thẻ nội địa để nhân viên kiểm tra lại."
 
             approval_note = (
-                " Bắt buộc duyệt 2 cấp độc lập (Maker-Checker) do vượt ngưỡng 1.000.000đ, liên quan tiền khách hàng (P0) hoặc điều chỉnh sổ kế toán."
+                " Khoản này cần 2 người duyệt độc lập (Kế toán và Chủ cửa hàng) để đảm bảo an toàn."
                 if rec["requires_two_approvers"]
-                else " Cần 1 cấp phụ trách xác nhận trước khi thực hiện."
+                else " Cần người phụ trách xác nhận trước khi thực hiện."
             )
             explanation_vi = (
-                f"Đơn {order_id} ({rec['merchant_name']} · {rec['provider_code']}) thuộc nhóm lỗi \"{rec['root_cause_name_vi']}\" (mức {rec['priority']}): "
-                f"tiền đúng hợp đồng là {_format_vnd(rec['contractual_net_vnd'])}, thực nhận {_format_vnd(rec['actual_received_vnd'])}, hiện {gap_desc}. "
-                f"{rec['root_cause_definition_vi']}{extra}{approval_note} "
-                f"Mã chứng từ đã kiểm chứng: {cited_str}."
+                f"Đơn {order_id} ({rec['merchant_name']} · kênh {rec['provider_code']}) gặp vấn đề \"{rec['root_cause_name_vi']}\": "
+                f"lẽ ra cửa hàng nhận về {_format_vnd(rec['contractual_net_vnd'])}, thực tế đã nhận {_format_vnd(rec['actual_received_vnd'])}, hiện {gap_desc}. "
+                f"{rec['root_cause_definition_vi']}{extra}{ticket_note_vi}{approval_note} "
+                f"Chứng từ đã đối chiếu: {cited_str}."
             )
             recommended_action_vi = f"[{rec['default_owner_vi']}] {rec['default_action_vi']}"
+
+        # Tailor response when the user asks a specific question
+        q_clean = (question or "").strip()
+        if q_clean and not abstained:
+            ql = q_clean.lower()
+            if any(k in ql for k in ("tin nhắn", "soạn", "email", "đòi", "khiếu nại", "nhắc")):
+                explanation_vi = (
+                    f"Tôi đã soạn sẵn nội dung làm việc cho đơn {order_id} dựa trên chứng từ {cited_str} ở khung bên dưới — bạn chỉ cần bấm \"Sao chép nội dung\" để gửi ngay. "
+                    + (claim_draft_vi.replace("\n", " ") if claim_draft_vi else "Đơn này đang ổn định nên chưa cần gửi khiếu nại.")
+                )
+            elif any(k in ql for k in ("2 người", "hai người", "duyệt", "phê duyệt")):
+                explanation_vi = (
+                    f"Đơn {order_id} {'BẮT BUỘC cần 2 người duyệt độc lập (Kế toán duyệt bước 1, Chủ cửa hàng chốt bước 2) vì liên quan tiền khách hàng, chỉnh sổ kế toán hoặc số tiền lệch trên 1.000.000đ' if rec['requires_two_approvers'] else 'chỉ cần 1 người phụ trách duyệt xác nhận trước khi xử lý'}. "
+                    f"Chứng từ kèm theo: {cited_str}."
+                )
+            elif any(k in ql for k in ("thuế", "vat", "hóa đơn")):
+                explanation_vi = (
+                    f"Về thuế GTGT của đơn {order_id}: "
+                    + (
+                        f"Cửa hàng có đăng ký xuất hóa đơn thuế (thuế suất {rec['vat_rate_bps'] // 100}%), phần thuế tách trong đơn là {_format_vnd(rec['vat_amount_vnd'])} trên giá tính thuế {_format_vnd(rec['vat_base_vnd'])}."
+                        if rec["vat_registered"]
+                        else "Cửa hàng là hộ kinh doanh không thuộc diện tách thuế GTGT trên từng đơn hàng trong bộ sổ này."
+                    )
+                    + f" Chứng từ: {cited_str}."
+                )
+            elif any(k in ql for k in ("phiếu", "ticket", "nhân viên", "cũ", "trước đó")):
+                explanation_vi = (
+                    ticket_note_vi.strip()
+                    if ticket_note_vi
+                    else f"Đơn {order_id} hiện chưa có phiếu ghi chú kiểm tra thủ công nào từ trước (chứng từ gốc: {cited_str})."
+                )
 
         return {
             "order_id": order_id,
             "merchant_id": merchant_id,
             "actor": actor,
+            "question": q_clean,
+            "ai_mode": "verified_builtin",
             "abstained": abstained,
             "pii_masked": True,
             "readonly_tools_used": len(tool_trace),
@@ -1317,13 +1477,17 @@ class OfficialDatasetEngine:
             "contractual_net_vnd": rec["contractual_net_vnd"],
             "actual_received_vnd": rec["actual_received_vnd"],
             "open_exposure_vnd": rec["open_exposure_vnd"],
+            "vat_registered": rec["vat_registered"],
+            "vat_amount_vnd": rec["vat_amount_vnd"],
             "requires_two_approvers": rec["requires_two_approvers"],
             "cited_evidence_ids": rec["evidence_ids"],
             "explanation_vi": explanation_vi,
             "recommended_action_vi": recommended_action_vi,
+            "claim_draft_vi": claim_draft_vi,
+            "ops_ticket_note_vi": ticket_note_vi.strip(),
             "tool_trace": tool_trace,
             "transfer_candidates": rec["transfer_candidates"],
-            "rule_version": "btc-v2.0-int-vnd",
+            "rule_version": "btc-v2.1-int-vnd",
         }
 
 

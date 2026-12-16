@@ -165,6 +165,37 @@ class TestSprint2PlatformV2(unittest.TestCase):
         self.assertEqual(cl_ok.status_code, 200)
         self.assertEqual(cl_ok.json()["approval"]["status"], "CLOSED")
 
+    def test_btc_full_coverage_vat_market_compare_tickets_and_claim_draft(self) -> None:
+        eng = get_official_engine()
+        # 1. Market-first vs closest VPBank comparison & 07/12/2026 source date
+        ws18 = self.client.get(
+            "/v2/merchants/MCH-018/workspace",
+            headers={"X-RevGuard-Role": "merchant_accountant", "X-RevGuard-Merchant": "MCH-018"},
+        ).json()
+        self.assertTrue(any(r.get("is_market_first") for r in ws18["vpbank_fit"]))
+        self.assertTrue(any("07/12/2026" in (r.get("fee_note") or "") for r in ws18["vpbank_fit"]))
+        self.assertIn("period_adjustments", ws18)
+
+        # 2. Integer VAT calculation on VAT-registered orders matches official formula
+        vat_orders = [o for o in eng.reconciled_by_oid.values() if o["vat_registered"] and o["vat_rate_bps"] > 0]
+        self.assertGreater(len(vat_orders), 0)
+        sample_vat = vat_orders[0]
+        expected_vat = (sample_vat["vat_base_vnd"] * sample_vat["vat_rate_bps"]) // (
+            10000 + sample_vat["vat_rate_bps"]
+        )
+        self.assertEqual(sample_vat["vat_amount_vnd"], expected_vat)
+
+        # 3. Ready-to-copy claim draft & question-aware AI response on ORD-00047
+        r_qa = self.client.post(
+            "/v2/merchants/MCH-018/orders/ORD-00047/investigate",
+            json={"create_proposal": False, "question": "Soạn giúp tôi tin nhắn đòi tiền cho đơn này"},
+            headers={"X-RevGuard-Role": "merchant_accountant", "X-RevGuard-Merchant": "MCH-018"},
+        )
+        self.assertEqual(r_qa.status_code, 200)
+        inv = r_qa.json()["investigation"]
+        self.assertIn("418.460đ", inv["claim_draft_vi"])
+        self.assertIn("ORD-00047", inv["claim_draft_vi"])
+
 
 if __name__ == "__main__":
     unittest.main()

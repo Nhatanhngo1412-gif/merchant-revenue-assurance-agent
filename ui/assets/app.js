@@ -614,8 +614,8 @@
         <section class="card">
           <div class="card-header">
             <div class="card-title-wrap">
-              <h2>Lưu ý cho cửa hàng & Gợi ý VPBank</h2>
-              <p>Phát hiện tự động từ sao kê và thói quen thu tiền của quán</p>
+              <h2>Lưu ý cho cửa hàng & Gợi ý kênh thu tiền</h2>
+              <p>So sánh khách quan cách xử lý phù hợp nhất và dịch vụ VPBank gần nhất</p>
             </div>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
@@ -635,6 +635,16 @@
                     .join("")
                 : '<div class="alert-box brand"><div><strong>Tài khoản an toàn:</strong> Không có giao dịch thẻ hay tiền ngoài bán hàng bất thường.</div></div>'
             }
+            ${
+              k.period_adjustments_vnd !== 0
+                ? `<div class="alert-box info">
+                    <div>
+                      <strong>Chi phí quảng cáo / phí kỳ sàn trừ riêng: ${fmtVnd(k.period_adjustments_vnd)}</strong>
+                      <div style="margin-top:2px;font-size:12px;">Đã tách riêng khỏi từng đơn bán hàng để không làm sai lệch tiền đơn lẻ.</div>
+                    </div>
+                  </div>`
+                : ""
+            }
             <div class="fit-list">
               ${ws.vpbank_fit
                 .slice(0, 2)
@@ -643,12 +653,20 @@
                 <div class="fit-item">
                   <div class="fit-item-head">
                     <strong>${esc(rec.product)}</strong>
-                    <span class="badge ${rec.priority === "Cao" ? "badge-ok" : "badge-neutral"}">Gợi ý ${esc(rec.priority.toLowerCase())}</span>
+                    <span class="badge ${rec.priority === "Cao" ? "badge-ok" : "badge-neutral"}">${rec.is_market_first ? "So sánh khách quan" : `Gợi ý ${esc(rec.priority.toLowerCase())}`}</span>
                   </div>
-                  <p>${esc(rec.reason)}</p>
+                  ${
+                    rec.is_market_first && rec.market_best_vi
+                      ? `<p style="margin:5px 0 4px;">${esc(rec.market_best_vi)}</p>
+                         <div class="fit-compare-line"><strong style="color:var(--brand);font-size:12px;">Phương án VPBank gần nhất:</strong> ${esc(rec.vpbank_closest_vi || rec.reason)}</div>`
+                      : `<p>${esc(rec.reason)}</p>`
+                  }
                 </div>`
                 )
                 .join("")}
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);line-height:1.4;">
+              Tham chiếu tóm tắt dịch vụ VPBank công bố ngày 07/12/2026 (không lấy biểu phí giả lập áp cho VPBank; các kết nối bảng kê tự động là giả định minh họa).
             </div>
           </div>
         </section>
@@ -752,8 +770,9 @@
         <div class="card-header">
           <div class="card-title-wrap">
             <h2>Danh sách đơn của ${esc(ws.merchant.merchant_name)} (${list.length} đơn)</h2>
-            <p>Lọc nhanh các đơn theo mức độ ưu tiên xử lý hoặc xem lại toàn bộ đơn bán hàng</p>
+            <p>Lọc nhanh các đơn theo mức độ ưu tiên xử lý hoặc xuất danh sách ra file Excel (.csv) để gửi đối tác</p>
           </div>
+          <button class="btn btn-sm btn-soft-brand" id="btn-export-csv" type="button">Xuất bảng Excel (.csv)</button>
         </div>
         <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
           <div class="toolbar">
@@ -880,6 +899,8 @@
 
     const topups = lines.filter((x) => x.category === "OWNER_TOPUP");
     const unid = lines.filter((x) => x.category === "UNIDENTIFIED_TRANSFER");
+    const periodAdjs = state.workspace?.period_adjustments || [];
+    const periodAdjSum = state.workspace?.kpis?.period_adjustments_vnd || 0;
 
     return `
       <div class="kpi-grid">
@@ -894,9 +915,9 @@
           <div class="kpi-sub"><span>Tổng ${fmtVnd(unid.reduce((a, b) => a + Number(b.amount_vnd || 0), 0))}</span></div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Lưu ý giao dịch thẻ / POS</div>
-          <div class="kpi-value num">${flags.length} lưu ý</div>
-          <div class="kpi-sub"><span>Cần đối chiếu hóa đơn máy quẹt thẻ</span></div>
+          <div class="kpi-label">Phí quảng cáo sàn trừ chung kỳ</div>
+          <div class="kpi-value num">${periodAdjs.length} khoản</div>
+          <div class="kpi-sub"><span>Tổng ${fmtVnd(periodAdjSum)} (không đổ vào đơn lẻ)</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Lời khuyên cho cửa hàng</div>
@@ -904,6 +925,44 @@
           <div class="kpi-sub"><span>Không dùng chung với tiền chi tiêu cá nhân</span></div>
         </div>
       </div>
+
+      ${
+        periodAdjs.length
+          ? `<section class="card">
+              <div class="card-header">
+                <div class="card-title-wrap">
+                  <h2>Chi phí quảng cáo / phí chung sàn trừ theo đợt (${periodAdjs.length} khoản)</h2>
+                  <p>Các khoản này không gắn với đơn hàng cụ thể nên đã được tách riêng, tránh báo thiếu tiền oan cho từng đơn</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mã đợt trả tiền</th>
+                      <th>Sàn / Đối tác</th>
+                      <th>Nội dung khấu trừ</th>
+                      <th class="right">Số tiền</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${periodAdjs
+                      .map(
+                        (a) => `
+                      <tr>
+                        <td class="mono">${esc(a.settlement_id)}</td>
+                        <td><strong>${esc(a.provider_code)}</strong></td>
+                        <td>${esc(a.description)}</td>
+                        <td class="right num" style="font-weight:700;color:var(--danger);">${fmtVnd(a.amount_vnd)}</td>
+                      </tr>`
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>`
+          : ""
+      }
 
       <section class="card">
         <div class="card-header">
@@ -1388,7 +1447,40 @@
           <div class="math-cell"><span>Tiền phải về túi</span><strong class="num" style="color:var(--brand);">${fmtVnd(s.contractual_net_vnd)}</strong></div>
           <div class="math-cell"><span>Thực tế đã nhận</span><strong class="num">${fmtVnd(s.actual_received_vnd)}</strong></div>
         </div>
+        ${
+          s.vat_registered && s.vat_amount_vnd > 0
+            ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+                Cửa hàng có đăng ký hóa đơn thuế · Phần thuế GTGT tách trong đơn (${Math.round((s.vat_rate_bps || 0) / 100)}%): <strong class="num">${fmtVnd(s.vat_amount_vnd)}</strong>
+              </div>`
+            : ""
+        }
+        ${
+          s.assumed_card_rail
+            ? `<div style="font-size:12px;color:var(--warn-ink);margin-top:2px;">
+                Lưu ý tạm tính: phí thẻ chưa khớp biểu nội địa hay quốc tế nên đang tạm tính theo mức thẻ nội địa để nhân viên kiểm tra lại.
+              </div>`
+            : ""
+        }
       </div>
+
+      ${
+        d.ops_tickets && d.ops_tickets.length
+          ? d.ops_tickets
+              .map((tk) => {
+                const isClosedMismatch = tk.status === "closed" && s.is_exception;
+                const claimed = Number(tk.amount_claimed_vnd || 0);
+                return `
+              <div class="alert-box ${isClosedMismatch ? "high" : "medium"}">
+                <div>
+                  <strong>Phiếu ghi chú cũ của nhân viên (${esc(tk.ticket_id)} · ${tk.status === "open" ? "Đang mở theo dõi" : "Ghi đã đóng trên sổ tay"}):</strong>
+                  <div style="margin-top:2px;">"${esc(tk.latest_note || tk.symptom || "")}" · Số tiền ghi trên phiếu: <strong>${claimed > 0 ? fmtVnd(claimed) : "Chưa điền số tiền đòi"}</strong>.</div>
+                  ${isClosedMismatch ? '<div style="margin-top:3px;font-weight:700;">Cảnh báo: Phiếu sổ tay ghi đã đóng nhưng tiền thực tế vẫn chưa khớp — cần mở xử lý lại!</div>' : ""}
+                </div>
+              </div>`;
+              })
+              .join("")
+          : ""
+      }
 
       <!-- 2. 5-Stage Money Flow Stepper -->
       <div>
@@ -1430,16 +1522,28 @@
           : ""
       }
 
-      <!-- 3. Friendly AI Helper Panel -->
+      <!-- 3. Friendly AI Helper Panel with Quick Q&A + Copyable Claim Message -->
       <div class="ai-panel">
         <div class="ai-panel-head">
           <div>
-            <strong style="font-size:14px;color:var(--text);">Trợ lý AI giải thích & hướng dẫn cách xử lý</strong>
-            <div style="font-size:12px;color:var(--text-secondary);">Tự động kiểm tra hợp đồng, sao kê ngân hàng và lịch trả tiền của đối tác</div>
+            <strong style="font-size:14px;color:var(--text);">Trợ lý AI giải thích & soạn nội dung đòi tiền</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">Kiểm tra tự động hợp đồng, sao kê ngân hàng và lịch trả tiền của đối tác</div>
           </div>
           <button class="btn btn-primary btn-sm" id="btn-run-ai-inv" type="button">
             ${inv ? "Kiểm tra lại" : "Nhờ AI giải thích ngay"}
           </button>
+        </div>
+
+        <div class="chip-bar">
+          <button class="chip" data-ai-q="Giải thích dễ hiểu chuyện gì đang xảy ra với đơn này?" type="button">Giải thích dễ hiểu</button>
+          <button class="chip" data-ai-q="Soạn giúp tôi tin nhắn đòi tiền / ghi chú xử lý cho đơn này" type="button">Soạn tin nhắn đòi tiền</button>
+          <button class="chip" data-ai-q="Vì sao đơn này cần 1 hay 2 người duyệt?" type="button">Quy định người duyệt</button>
+          <button class="chip" data-ai-q="Đơn này tính thuế và phiếu theo dõi cũ thế nào?" type="button">Kiểm tra thuế & phiếu cũ</button>
+        </div>
+
+        <div class="ai-qa-row">
+          <input class="input" id="ai-question-input" type="text" placeholder="Hỏi thêm trợ lý về đơn này (VD: Soạn nội dung gửi bên giao hàng)..." value="${esc(inv?.question || "")}" style="flex:1;min-width:210px;">
+          <button class="btn btn-soft-brand btn-sm" id="btn-ask-ai-q" type="button">Gửi câu hỏi</button>
         </div>
 
         ${
@@ -1448,8 +1552,20 @@
           <div class="ai-explanation">${esc(inv.explanation_vi)}</div>
           <div style="font-size:13px;color:var(--brand-ink);background:var(--surface);padding:10px 12px;border-radius:8px;border:1px solid var(--brand-border);">
             <strong>Việc nên làm tiếp theo:</strong> ${esc(inv.recommended_action_vi)}
-          </div>`
-            : `<div style="font-size:12.75px;color:var(--text-secondary);">Bấm nút <strong>"Nhờ AI giải thích ngay"</strong> ở bên phải để xem nguyên nhân cụ thể và hướng dẫn đòi tiền từng bước.</div>`
+          </div>
+          ${
+            inv.claim_draft_vi
+              ? `
+            <div class="claim-draft-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:12.5px;color:var(--text);">Nội dung soạn sẵn để gửi đối tác / ghi sổ:</strong>
+                <button class="btn btn-sm btn-soft-brand" id="btn-copy-claim-draft" type="button">Sao chép nội dung</button>
+              </div>
+              <pre class="claim-draft-pre" id="claim-draft-text">${esc(inv.claim_draft_vi)}</pre>
+            </div>`
+              : ""
+          }`
+            : `<div style="font-size:12.75px;color:var(--text-secondary);">Bấm <strong>"Nhờ AI giải thích ngay"</strong> hoặc chọn một câu hỏi gợi ý ở trên để xem lời giải thích và tin nhắn đòi tiền soạn sẵn.</div>`
         }
       </div>
 
@@ -1464,6 +1580,7 @@
             <span>Hợp đồng áp dụng: <strong class="mono">${esc(s.contract_id || "Tiền mặt")}</strong></span>
             <span>· Hạn thanh toán (+1 ngày ân hạn): <strong class="num">${esc(s.expected_payout_date || "Trong ngày")}${s.grace_limit_date ? ` (${esc(s.grace_limit_date)})` : ""}</strong></span>
             <span>· Trợ giá sàn: <strong class="num">${fmtVnd(b.discount_platform_vnd)}</strong></span>
+            <span>· Thuế GTGT: <strong class="num">${s.vat_registered ? fmtVnd(s.vat_amount_vnd) : "Không đăng ký VAT"}</strong></span>
           </div>
           <div>
             <div style="font-size:11.5px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Mã chứng từ đối chiếu:</div>
@@ -1509,14 +1626,16 @@
       </div>
     `;
 
-    document.getElementById("btn-run-ai-inv")?.addEventListener("click", async () => {
+    async function runAiWithQuestion(questionText = "") {
       const btn = document.getElementById("btn-run-ai-inv");
-      btn.disabled = true;
-      btn.textContent = "Đang kiểm tra...";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Đang kiểm tra...";
+      }
       try {
         const res = await apiFetch(
           `/v2/merchants/${encodeURIComponent(state.merchantId)}/orders/${encodeURIComponent(s.order_id)}/investigate`,
-          { method: "POST", body: { create_proposal: false } }
+          { method: "POST", body: { create_proposal: false, question: questionText } }
         );
         state.drawerInvestigation = res.investigation;
         await loadCurrentData();
@@ -1526,6 +1645,40 @@
       } catch (err) {
         showToast(err.message, "error");
         renderDrawer();
+      }
+    }
+
+    document.getElementById("btn-run-ai-inv")?.addEventListener("click", () => {
+      const q = document.getElementById("ai-question-input")?.value?.trim() || "";
+      runAiWithQuestion(q);
+    });
+
+    document.getElementById("btn-ask-ai-q")?.addEventListener("click", () => {
+      const q = document.getElementById("ai-question-input")?.value?.trim() || "";
+      runAiWithQuestion(q);
+    });
+
+    document.getElementById("ai-question-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runAiWithQuestion(e.currentTarget.value.trim());
+      }
+    });
+
+    bodyEl.querySelectorAll("[data-ai-q]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        runAiWithQuestion(chip.dataset.aiQ);
+      });
+    });
+
+    document.getElementById("btn-copy-claim-draft")?.addEventListener("click", async () => {
+      const txt = inv?.claim_draft_vi || "";
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast("Đã sao chép nội dung! Bạn có thể dán gửi ngay cho đối tác.");
+      } catch {
+        showToast("Đã chọn nội dung để sao chép.");
       }
     });
 
@@ -1641,6 +1794,56 @@
         state.orderPriority = btn.dataset.prio;
         renderView();
       });
+    });
+
+    root.querySelector("#btn-export-csv")?.addEventListener("click", () => {
+      const ws = state.workspace;
+      if (!ws) return;
+      let list = ws.orders;
+      if (state.orderOnlyExc) list = list.filter((o) => o.is_exception);
+      if (state.orderPriority !== "ALL") list = list.filter((o) => o.priority === state.orderPriority);
+      if (state.orderRootCause !== "ALL") list = list.filter((o) => o.root_cause_code === state.orderRootCause);
+      if (state.orderChannel !== "ALL") list = list.filter((o) => o.channel_group === state.orderChannel);
+      const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = [
+        "Mã đơn",
+        "Ngày đặt",
+        "Kênh thu",
+        "Đối tác",
+        "Tình trạng",
+        "Mức độ",
+        "Tiền phải thu (VND)",
+        "Thực tế đã nhận (VND)",
+        "Số tiền lệch (VND)",
+        "Thuế GTGT (VND)",
+        "Bộ phận xử lý",
+        "Việc cần làm",
+      ].join(",");
+      const lines = list.map((o) =>
+        [
+          csvCell(o.order_id),
+          csvCell(o.order_time.slice(0, 10)),
+          csvCell(o.channel_group_vi),
+          csvCell(o.provider_code),
+          csvCell(o.root_cause_name_vi),
+          csvCell((PRIORITY_PLAIN_VI[o.priority] || {}).label || o.priority),
+          o.contractual_net_vnd,
+          o.actual_received_vnd,
+          o.open_exposure_vnd,
+          o.vat_amount_vnd || 0,
+          csvCell(o.default_owner_vi),
+          csvCell(o.default_action_vi),
+        ].join(",")
+      );
+      const csvContent = "\uFEFF" + [header, ...lines].join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `DanhSachDon_${state.merchantId}_02-12-2026.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Đã tải file bảng tính (${list.length} đơn) mở trực tiếp bằng Excel.`);
     });
 
     // Approval decisions
