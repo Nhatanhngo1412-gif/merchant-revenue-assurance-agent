@@ -138,7 +138,11 @@ class OfficialDatasetEngine:
         self.practice_verification = evaluate_btc_practice_set(self.dataset_dir)
 
     def _load_and_reconcile(self) -> None:
-        conn = sqlite3.connect(self.db_path)
+        ro_uri = f"file:{self.db_path.resolve().as_posix()}?mode=ro"
+        try:
+            conn = sqlite3.connect(ro_uri, uri=True)
+        except sqlite3.OperationalError:
+            conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         try:
             self.root_causes: dict[str, dict[str, Any]] = {

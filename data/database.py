@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -12,8 +13,11 @@ DEFAULT_DB_URL = "sqlite:///./data/app.db"
 
 
 def resolve_db_path(database_url: Optional[str] = None) -> Path:
-    """Resolve sqlite:/// URL into a local filesystem Path."""
-    url = database_url or os.getenv("DATABASE_URL", DEFAULT_DB_URL)
+    """Resolve sqlite:/// URL into a local filesystem Path (uses /tmp on Vercel serverless)."""
+    explicit = database_url or os.getenv("DATABASE_URL")
+    if not explicit and os.getenv("VERCEL"):
+        return Path(tempfile.gettempdir()) / "revguard_app.db"
+    url = explicit or DEFAULT_DB_URL
     if url.startswith("sqlite:///"):
         raw = url[len("sqlite:///") :]
         return Path(raw)
