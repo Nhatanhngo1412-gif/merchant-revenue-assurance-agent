@@ -1,4 +1,4 @@
-"""Vercel build hook for RevGuard FastAPI deployment.
+﻿"""Vercel build hook for RevGuard FastAPI deployment.
 
 When deployed via Git integration, all repository files are already present and
 this script simply verifies the dataset and UI assets. When deployed via a
@@ -18,7 +18,7 @@ import urllib.request
 
 REPO_ARCHIVE_URL = os.environ.get(
     "REVGUARD_ARCHIVE_URL",
-    "https://codeload.github.com/Nhatanhngo1412-gif/merchant-revenue-assurance-agent/tar.gz/refs/heads/feat/sprint2-real-dataset-unified-platform",
+    "https://codeload.github.com/Nhatanhngo1412-gif/merchant-revenue-assurance-agent/tar.gz/refs/heads/production",
 )
 
 SKIP_TOP_DIRS = {"tests", "docs", "scripts", ".github"}
