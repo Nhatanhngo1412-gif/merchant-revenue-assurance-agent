@@ -41,6 +41,7 @@ from api.approval import (
 )
 from api.audit import list_audit_events, record_audit_event
 from api.consent import get_consents, is_consent_granted, set_consent
+from api.v2_routes import router as v2_router
 from data.adapters import FileUploadAdapter
 from data.database import get_connection, init_db, resolve_db_path
 from data.schemas import ConsentScope, ExceptionCode, PaymentChannel, Priority
@@ -113,6 +114,8 @@ app.add_middleware(
 
 if UI_DIR.is_dir():
     app.mount("/ui", StaticFiles(directory=str(UI_DIR), html=True), name="ui")
+
+app.include_router(v2_router)
 
 
 @app.get("/", include_in_schema=False)
