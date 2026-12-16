@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="RevGuard — Tổng quan sức khỏe cửa hàng, Tư vấn kênh VPBank, Phê duyệt / Từ chối (Approve / Reject) 2 cấp Maker-Checker và Nhật ký kiểm toán bất biến.">
-  <title>RevGuard — Hệ thống Đối soát & Đảm bảo Doanh thu Merchant</title>
+  <title>RevGuard — Trợ lý Đối soát Tiền hàng & Doanh thu</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -12,7 +12,6 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Refined Modern Banking Sidebar (No logo pill bar) -->
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="brand-mark" aria-hidden="true">
@@ -23,36 +22,38 @@
         </div>
         <div class="brand-title">
           <strong>RevGuard</strong>
-          <span>Revenue Assurance AI</span>
+          <span>Đối soát tiền hàng tự động</span>
         </div>
       </div>
 
       <div class="sidebar-portal-card" id="sidebar-portal-pill">
-        <div class="portal-kicker" id="portal-kicker">MERCHANT PORTAL</div>
+        <div class="portal-kicker" id="portal-kicker">CỬA HÀNG ĐANG XEM</div>
         <div class="portal-name" id="portal-name">Organic Góc Bếp</div>
-        <div class="portal-sub" id="portal-sub">Kế toán cửa hàng · MCH-018</div>
+        <div class="portal-sub" id="portal-sub">Kế toán cửa hàng</div>
       </div>
 
       <nav class="sidebar-nav" id="sidebar-nav" aria-label="Điều hướng chính"></nav>
 
       <div class="sidebar-footer">
-        <div class="engine-status-card">
-          <div class="engine-status-top">
+        <details class="tech-spec-box">
+          <summary class="engine-status-summary">
             <span class="status-pulse"></span>
-            <strong>Lõi đối soát sẵn sàng</strong>
+            <span>Dữ liệu đã đồng bộ</span>
+            <span class="spec-chevron">Chi tiết ▾</span>
+          </summary>
+          <div class="engine-spec-body" id="sidebar-engine-stat">
+            2.400 đơn · 40 cửa hàng · Khớp 50/50 payout mẫu · 145/145 COD · 22 nhóm nguyên nhân
           </div>
-          <span class="engine-status-meta" id="sidebar-engine-stat">2.400 đơn · 22 nhóm lỗi · 50/50 chuẩn</span>
-        </div>
+        </details>
       </div>
     </aside>
 
-    <!-- Main Workspace -->
     <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
           <div class="page-heading">
-            <h1 id="topbar-title">Tổng quan & Đối soát</h1>
-            <span class="page-subtitle" id="topbar-subtitle">Kỳ chốt 01/09/2026 – 02/12/2026 · Số nguyên VND</span>
+            <h1 id="topbar-title">Tổng quan tiền hàng</h1>
+            <span class="page-subtitle" id="topbar-subtitle">Organic Góc Bếp · Kỳ 01/09/2026 – 02/12/2026</span>
           </div>
         </div>
 
@@ -62,33 +63,33 @@
             <select id="merchant-select" aria-label="Chọn cửa hàng"></select>
           </div>
 
-          <button class="icon-btn" id="theme-toggle-btn" type="button" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng hoặc Tối">
+          <button class="icon-btn" id="theme-toggle-btn" type="button" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng hoặc Tối">
             <svg id="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
           </button>
 
-          <button class="role-pill-btn" id="open-role-modal-btn" type="button" title="Chuyển vai trò kiểm thử phân quyền">
+          <button class="role-pill-btn" id="open-role-modal-btn" type="button" title="Đổi người dùng / vai trò">
             <span class="role-avatar" id="role-avatar">KT</span>
             <span class="role-pill-text">
               <strong id="role-label">Kế toán cửa hàng</strong>
-              <span id="role-actor">Nguyễn Lan Anh · Đổi vai trò ▾</span>
+              <span id="role-actor">Nguyễn Lan Anh · Đổi ▾</span>
             </span>
           </button>
         </div>
       </header>
 
       <main class="content-wrap" id="app-content">
-        <div class="empty-state">Đang tải dữ liệu đối soát 2.400 đơn hàng...</div>
+        <div class="empty-state">Đang tải số liệu cửa hàng...</div>
       </main>
     </div>
   </div>
 
-  <!-- Slide-over Order Detail & AI Investigation Drawer -->
+  <!-- Slide-over Order Detail & AI Helper Drawer -->
   <div class="drawer-backdrop" id="order-drawer-backdrop" aria-hidden="true">
     <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-order-title">
       <div class="drawer-head">
         <div>
           <h3 id="drawer-order-title">Chi tiết đơn hàng</h3>
-          <p id="drawer-order-sub">Đối chiếu 5 chặng dòng tiền & AI Agent chỉ đọc</p>
+          <p id="drawer-order-sub">Kiểm tra đường đi của tiền & hướng xử lý</p>
         </div>
         <button class="btn btn-sm btn-ghost-dark" id="close-drawer-btn" type="button">Đóng ✕</button>
       </div>
@@ -102,8 +103,8 @@
     <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="role-modal-title">
       <div class="modal-head">
         <div>
-          <h3 id="role-modal-title">Chuyển vai trò vận hành (Phân quyền RBAC)</h3>
-          <span class="modal-sub">Mỗi vai trò có giao diện, phạm vi dữ liệu và quyền phê duyệt tách biệt ở cả UI lẫn API.</span>
+          <h3 id="role-modal-title">Chọn góc nhìn người dùng</h3>
+          <span class="modal-sub">Trải nghiệm giao diện dành riêng cho cửa hàng, ngân hàng VPBank hoặc bộ phận kiểm toán.</span>
         </div>
         <button class="btn btn-sm" id="close-role-modal-btn" type="button">Đóng ✕</button>
       </div>

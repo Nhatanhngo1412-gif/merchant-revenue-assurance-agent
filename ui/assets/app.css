@@ -311,22 +311,43 @@ body {
   border-top: 1px solid var(--border);
 }
 
-.engine-status-card {
+.tech-spec-box {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  padding: 8px 11px;
 }
 
-.engine-status-top {
+.engine-status-summary {
+  list-style: none;
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: var(--text);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.engine-status-summary::-webkit-details-marker {
+  display: none;
+}
+
+.spec-chevron {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.engine-spec-body {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 .status-pulse {
@@ -336,11 +357,6 @@ body {
   background: #10b981;
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
   flex-shrink: 0;
-}
-
-.engine-status-meta {
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 /* Main workspace column */
@@ -428,12 +444,15 @@ body {
   border: none;
   background: transparent;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12.75px;
   font-weight: 600;
   color: var(--text);
   outline: none;
   cursor: pointer;
-  max-width: 195px;
+  max-width: 245px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .icon-btn {
@@ -730,18 +749,18 @@ body {
   padding: 16px 18px;
 }
 
-/* Analytics Split: SVG Donut + Interactive 6-Channel Bars */
+/* Analytics Split: SVG Donut + Spacious 6-Channel Bars (zero right-edge clipping) */
 .analytics-split {
   display: grid;
-  grid-template-columns: 176px 1fr;
-  gap: 20px;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 18px;
   align-items: center;
 }
 
 .donut-box {
   position: relative;
-  width: 176px;
-  height: 176px;
+  width: 148px;
+  height: 148px;
   margin: 0 auto;
 }
 
@@ -801,8 +820,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
+  gap: 10px;
+  font-size: 12.75px;
+  min-width: 0;
 }
 
 .ch-name {
@@ -811,6 +831,8 @@ body {
   gap: 7px;
   font-weight: 600;
   color: var(--text);
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .ch-swatch {
@@ -823,9 +845,80 @@ body {
 .ch-metrics {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 10px;
   color: var(--text-secondary);
   font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Collapsible technical details block (Progressive Disclosure) */
+.tech-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.tech-details summary {
+  list-style: none;
+  padding: 11px 15px;
+  font-size: 12.75px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  user-select: none;
+}
+
+.tech-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.tech-details summary:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.tech-details-body {
+  padding: 13px 15px 15px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kpi-card.clickable {
+  cursor: pointer;
+}
+
+.kpi-card.clickable:hover {
+  border-color: var(--danger);
+}
+
+.plain-summary-hero {
+  border-radius: var(--radius-md);
+  padding: 15px 17px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plain-summary-hero.is-exc {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+
+.plain-summary-hero.is-ok {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
 }
 
 .ch-track {

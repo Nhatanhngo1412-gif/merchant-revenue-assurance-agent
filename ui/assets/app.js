@@ -1,4 +1,4 @@
-/* RevGuard Unified Banking Web App — Sprint 2 (Official 2,400-order / 22-root-cause platform) */
+/* RevGuard Unified Fintech Web App — Human-First Simplified UX (2,400-order / 22-root-cause platform) */
 (() => {
   "use strict";
 
@@ -37,45 +37,53 @@
     ops_auditor: "KA",
   };
 
+  const PRIORITY_PLAIN_VI = {
+    P0: { label: "Khẩn cấp", cls: "badge-p0", tip: "Mức P0 — Liên quan trực tiếp tiền của khách mua" },
+    P1: { label: "Ưu tiên cao", cls: "badge-p1", tip: "Mức P1 — Khoản tiền quá hạn hoặc chênh lệch lớn" },
+    P2: { label: "Cần xử lý", cls: "badge-p2", tip: "Mức P2 — Sai lệch phí hoặc khấu trừ đối tác" },
+    P3: { label: "Theo dõi", cls: "badge-p3", tip: "Mức P3 — Lệch bút toán sổ sách nội bộ" },
+    P4: { label: "Ổn định", cls: "badge-p4", tip: "Mức P4 — Đã khớp hoặc đang trong hạn chờ tiền về" },
+  };
+
   const AUDIT_ACTION_VI = {
-    ai_order_investigated: { label: "AI điều tra chứng từ (chỉ đọc)", badge: "badge-p3" },
-    order_investigated: { label: "AI điều tra đơn hàng", badge: "badge-p3" },
-    approval_created: { label: "Tạo đề xuất xử lý mới", badge: "badge-p2" },
-    approval_first_approved: { label: "Phê duyệt bước 1 (Maker)", badge: "badge-p3" },
-    approval_second_approved: { label: "Phê duyệt bước 2 (Checker)", badge: "badge-ok" },
-    approval_l1_approved: { label: "Phê duyệt bước 1 (Maker)", badge: "badge-p3" },
-    approval_l2_approved: { label: "Phê duyệt bước 2 (Checker)", badge: "badge-ok" },
-    approval_approved: { label: "Đã phê duyệt đề xuất", badge: "badge-ok" },
-    approval_rejected: { label: "Từ chối đề xuất", badge: "badge-p0" },
-    approval_closed: { label: "Đóng hồ sơ kèm chứng từ", badge: "badge-ok" },
-    consent_updated: { label: "Cập nhật quyền chia sẻ dữ liệu", badge: "badge-purple" },
-    consent_granted: { label: "Chủ cửa hàng cấp quyền chia sẻ", badge: "badge-ok" },
-    consent_revoked: { label: "Chủ cửa hàng thu hồi quyền", badge: "badge-p1" },
-    consent_modify_denied: { label: "Chặn đổi Consent trái quyền (403)", badge: "badge-p0" },
-    cross_tenant_blocked: { label: "Chặn truy cập chéo cửa hàng (403)", badge: "badge-p0" },
-    file_ingested: { label: "Nạp bảng kê CSV / Excel", badge: "badge-neutral" },
+    ai_order_investigated: { label: "AI kiểm tra đơn hàng", badge: "badge-p3" },
+    order_investigated: { label: "AI kiểm tra đơn hàng", badge: "badge-p3" },
+    approval_created: { label: "Tạo yêu cầu duyệt mới", badge: "badge-p2" },
+    approval_first_approved: { label: "Đã duyệt bước 1", badge: "badge-p3" },
+    approval_second_approved: { label: "Đã duyệt bước 2", badge: "badge-ok" },
+    approval_l1_approved: { label: "Đã duyệt bước 1", badge: "badge-p3" },
+    approval_l2_approved: { label: "Đã duyệt bước 2", badge: "badge-ok" },
+    approval_approved: { label: "Đã duyệt đề xuất", badge: "badge-ok" },
+    approval_rejected: { label: "Từ chối xử lý", badge: "badge-p0" },
+    approval_closed: { label: "Hoàn tất & lưu chứng từ", badge: "badge-ok" },
+    consent_updated: { label: "Đổi quyền chia sẻ dữ liệu", badge: "badge-purple" },
+    consent_granted: { label: "Chủ shop bật chia sẻ", badge: "badge-ok" },
+    consent_revoked: { label: "Chủ shop tắt chia sẻ", badge: "badge-p1" },
+    consent_modify_denied: { label: "Chặn đổi quyền trái phép", badge: "badge-p0" },
+    cross_tenant_blocked: { label: "Chặn xem trộm cửa hàng khác", badge: "badge-p0" },
+    file_ingested: { label: "Tải lên file bảng kê", badge: "badge-neutral" },
   };
 
   const APPROVAL_STATUS_VI = {
     PENDING: { label: "Chờ duyệt bước 1", cls: "badge-p2" },
-    AWAITING_SECOND_APPROVER: { label: "Chờ duyệt bước 2 (Độc lập)", cls: "badge-p1" },
-    APPROVED: { label: "Đã duyệt · Chờ mã chứng từ đóng", cls: "badge-p3" },
-    CLOSED: { label: "Đã đóng hồ sơ", cls: "badge-ok" },
+    AWAITING_SECOND_APPROVER: { label: "Chờ người thứ 2 duyệt", cls: "badge-p1" },
+    APPROVED: { label: "Đã duyệt · Chờ nhập mã chứng từ", cls: "badge-p3" },
+    CLOSED: { label: "Đã xử lý xong", cls: "badge-ok" },
     REJECTED: { label: "Đã từ chối", cls: "badge-p0" },
   };
 
   const CONSENT_META = {
     RECONCILIATION: {
-      title: "Đối soát giao dịch & sao kê",
-      desc: "Cho phép RevGuard tổng hợp dữ liệu bán hàng, thanh toán và sao kê để phát hiện thất thoát.",
+      title: "Tự động đối soát tiền hàng",
+      desc: "Cho phép hệ thống khớp đơn bán hàng với sao kê ngân hàng để tìm khoản bị hụt hoặc trễ hạn.",
     },
     VPBANK_PRODUCT_FIT: {
-      title: "Gợi ý gói thu hộ VPBank",
-      desc: "Phân tích rò rỉ theo 6 kênh để tư vấn gói MerchantQR, SmartPOS, SoftPOS hoặc EcomPay.",
+      title: "Nhận gợi ý gói thu hộ VPBank",
+      desc: "Gợi ý giải pháp QR, máy quẹt thẻ hoặc tài khoản kinh doanh phù hợp để giảm phí và bớt lỗi thu tiền.",
     },
     SME_LENDING_VERIFIED_REVENUE: {
-      title: "Chia sẻ doanh thu xác thực vay SME",
-      desc: "Luôn khóa mặc định. Chỉ mở khóa con số doanh thu đã đối soát cho VPBank RM khi Chủ cửa hàng đồng ý.",
+      title: "Chia sẻ doanh thu thật để xét vay vốn",
+      desc: "Mặc định luôn khóa. Chỉ khi Chủ cửa hàng bật nút này, chuyên viên VPBank mới xem được doanh thu đã đối soát để hỗ trợ vay vốn.",
     },
   };
 
@@ -98,7 +106,7 @@
     const n = Math.abs(Number(amount || 0));
     if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)} tỷ`;
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} tr`;
-    if (n >= 1_000) return `${Math.round(n / 1_000)} nghìn`;
+    if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
     return `${n}đ`;
   }
 
@@ -154,7 +162,7 @@
       data = { detail: text };
     }
     if (!resp.ok) {
-      const err = new Error(data.detail || `Lỗi máy chủ (${resp.status})`);
+      const err = new Error(data.detail || `Lỗi kết nối (${resp.status})`);
       err.status = resp.status;
       err.data = data;
       throw err;
@@ -173,37 +181,36 @@
 
     if (role === "bank_rm") {
       return [
-        { section: "Cổng QHKH VPBank" },
-        { id: "portfolio", label: "Danh mục 40 cửa hàng", badge: "40" },
-        { id: "aml", label: "Cảnh báo AML & Dòng tiền", badge: amlBadge, danger: true },
-        { section: "Hồ sơ cửa hàng đang xem" },
+        { section: "Ngân hàng VPBank" },
+        { id: "portfolio", label: "40 Cửa hàng", badge: "40" },
+        { id: "aml", label: "Cảnh báo dòng tiền", badge: amlBadge, danger: true },
+        { section: "Cửa hàng đang chọn" },
         { id: "command", label: "Tổng quan cửa hàng", badge: null },
-        { id: "exceptions", label: "Chi tiết đơn & Ngoại lệ", badge: excBadge },
-        { id: "governance", label: "Consent & Nhật ký kiểm toán", badge: null },
+        { id: "exceptions", label: "Đơn lệch tiền", badge: excBadge },
+        { id: "governance", label: "Quyền chia sẻ & Lịch sử", badge: null },
       ];
     }
     if (role === "ops_auditor") {
       return [
-        { section: "Kiểm toán & Giám sát" },
-        { id: "governance", label: "Nhật ký & Kiểm toán bất biến", badge: null },
-        { id: "approvals", label: "Giám sát Phê duyệt 2 cấp", badge: pendBadge },
-        { id: "portfolio", label: "Tổng quan 40 cửa hàng", badge: "40" },
-        { id: "aml", label: "Cảnh báo AML & Gian lận", badge: amlBadge, danger: true },
-        { section: "Kiểm tra đơn lẻ" },
-        { id: "exceptions", label: "Tra cứu 22 nhóm lỗi", badge: excBadge },
+        { section: "Kiểm tra & Giám sát" },
+        { id: "governance", label: "Lịch sử thao tác", badge: null },
+        { id: "approvals", label: "Hồ sơ chờ duyệt", badge: pendBadge },
+        { id: "portfolio", label: "40 Cửa hàng", badge: "40" },
+        { id: "aml", label: "Cảnh báo dòng tiền", badge: amlBadge, danger: true },
+        { section: "Tra cứu chi tiết" },
+        { id: "exceptions", label: "Danh sách đơn hàng", badge: excBadge },
       ];
     }
     // Merchant Accountant & Merchant Owner
     return [
-      { section: "Vận hành đối soát" },
-      { id: "command", label: "Tổng quan & Đối soát", badge: null },
-      { id: "exceptions", label: "Đơn hàng & 22 nhóm lỗi", badge: excBadge, danger: excBadge > 0 },
-      { id: "approvals", label: "Phê duyệt 2 cấp", badge: pendBadge, danger: pendBadge > 0 },
-      { section: "Rủi ro & Nạp dữ liệu" },
-      { id: "aml", label: "Dòng tiền phi doanh thu & AML", badge: amlBadge, danger: amlBadge > 0 },
-      { id: "upload", label: "Tải bảng kê CSV / Excel", badge: null },
-      { section: "Bảo mật & Kiểm toán" },
-      { id: "governance", label: "Consent vay SME & Kiểm toán", badge: null },
+      { section: "Theo dõi tiền hàng" },
+      { id: "command", label: "Tổng quan", badge: null },
+      { id: "exceptions", label: "Đơn lệch cần đòi", badge: excBadge, danger: excBadge > 0 },
+      { id: "approvals", label: "Chờ duyệt xử lý", badge: pendBadge, danger: pendBadge > 0 },
+      { section: "Tiện ích cửa hàng" },
+      { id: "aml", label: "Tiền ngoài bán hàng", badge: amlBadge, danger: amlBadge > 0 },
+      { id: "upload", label: "Tải lên bảng kê", badge: null },
+      { id: "governance", label: "Mở khóa vay & Lịch sử", badge: null },
     ];
   }
 
@@ -224,30 +231,30 @@
     const roleObj = currentRoleObj();
     const curMerchant = state.merchants.find((m) => m.merchant_id === state.merchantId);
 
-    // Portal pill in sidebar
     const kickerMap = {
-      merchant: "MERCHANT PORTAL",
-      bank_rm: "VPBANK RM PORTAL",
-      audit: "AUDIT & COMPLIANCE",
+      merchant: "CỬA HÀNG ĐANG XEM",
+      bank_rm: "NGÂN HÀNG VPBANK",
+      audit: "KIỂM TOÁN NỘI BỘ",
     };
-    document.getElementById("portal-kicker").textContent = kickerMap[roleObj.portal] || "REVGUARD";
+    document.getElementById("portal-kicker").textContent = kickerMap[roleObj.portal] || "CỬA HÀNG";
     document.getElementById("portal-name").textContent =
       roleObj.portal === "bank_rm"
-        ? "Danh mục 40 Cửa hàng"
+        ? "Quản lý 40 Cửa hàng"
         : (curMerchant ? curMerchant.merchant_name : state.merchantId);
     document.getElementById("portal-sub").textContent =
       roleObj.portal === "bank_rm"
-        ? `Đang chọn: ${curMerchant ? curMerchant.merchant_name : state.merchantId}`
-        : `${roleObj.label_vi} · ${state.merchantId}`;
+        ? `Đang mở: ${curMerchant ? curMerchant.merchant_name : state.merchantId}`
+        : roleObj.label_vi;
 
     // Role button in topbar
     document.getElementById("role-avatar").textContent = ROLE_AVATARS[state.role] || "RG";
     document.getElementById("role-label").textContent = roleObj.label_vi;
-    document.getElementById("role-actor").textContent = `${roleObj.actor_name.split("(")[0].trim()} · Đổi vai trò ▾`;
+    document.getElementById("role-actor").textContent = `${roleObj.actor_name.split("(")[0].trim()} · Đổi ▾`;
 
     if (state.overview) {
+      const ov = state.overview;
       document.getElementById("sidebar-engine-stat").textContent =
-        `${state.overview.total_orders.toLocaleString("vi-VN")} đơn · ${state.overview.active_root_causes}/${state.overview.total_root_causes} mã · ${state.overview.practice_matched}/${state.overview.practice_total} chuẩn`;
+        `Đã đối soát ${ov.total_orders.toLocaleString("vi-VN")} đơn (${ov.compute_ms} ms) · Khớp ${ov.practice_matched}/${ov.practice_total} mẫu chuẩn · ${ov.cod_delivered_checked}/145 đơn COD · Đủ ${ov.active_root_causes}/${ov.total_root_causes} nhóm nguyên nhân (100% số nguyên VND).`;
     }
 
     // Sidebar nav items
@@ -273,21 +280,20 @@
       });
     });
 
-    // Update topbar title per view (concise so it never clips on 1024-1440px viewports)
+    const shopLabel = curMerchant ? curMerchant.merchant_name : state.merchantId;
     const titles = {
-      command: ["Tổng quan & Đối soát", `${curMerchant ? curMerchant.merchant_name : state.merchantId} · Kỳ 01/09/2026 – 02/12/2026`],
-      exceptions: ["Đơn hàng & 22 Nhóm Lỗi", "Lõi tính toán số nguyên VND · Bấm từng đơn để AI điều tra chứng từ"],
-      approvals: ["Phê duyệt 2 cấp (Maker-Checker)", "Bắt buộc 2 người duyệt độc lập khi lệch > 1 triệu, lỗi P0 hoặc sửa sổ"],
-      aml: ["Dòng tiền phi doanh thu & AML", "Phân loại riêng tiền nạp vốn, chuyển khoản thiếu mã và rủi ro thẻ"],
-      upload: ["Tải bảng kê CSV / Excel", "Chuẩn hóa khóa nối, ước tính phí hợp đồng tức thì và lưu kiểm toán"],
-      portfolio: ["Danh mục 40 Cửa hàng", "Phân tích rò rỉ 6 kênh, tư vấn gói VPBank và mở khóa vay SME"],
-      governance: ["Consent & Nhật ký Kiểm toán", "Nghị định 13/2023/NĐ-CP · Nhật ký chỉ ghi thêm khóa ở mức CSDL"],
+      command: ["Tổng quan tiền hàng", `${shopLabel} · Kỳ 01/09/2026 – 02/12/2026`],
+      exceptions: ["Đơn hàng cần kiểm tra", `${shopLabel} · Bấm vào đơn bất kỳ để xem nguyên nhân và cách đòi tiền`],
+      approvals: ["Hồ sơ chờ duyệt xử lý", "Khoản lệch lớn hoặc hoàn tiền khách cần 2 người duyệt độc lập"],
+      aml: ["Khoản tiền ngoài bán hàng", "Tiền chủ shop tự nạp vốn hoặc chuyển khoản cá nhân được tách riêng khỏi doanh thu"],
+      upload: ["Tải lên bảng kê bán hàng", "Dành cho cửa hàng xuất file Excel / CSV từ phần mềm bán hàng"],
+      portfolio: ["Danh mục 40 Cửa hàng", "Theo dõi dòng tiền, gợi ý giải pháp thu hộ VPBank và hỗ trợ vay vốn"],
+      governance: ["Mở khóa vay vốn & Lịch sử", `${shopLabel} · Chủ cửa hàng toàn quyền bật hoặc tắt chia sẻ doanh thu`],
     };
     const [h1, sub] = titles[state.activeView] || titles.command;
     document.getElementById("topbar-title").textContent = h1;
     document.getElementById("topbar-subtitle").textContent = sub;
 
-    // Hide single-merchant selector on 40-merchant portfolio view for clean topbar spacing
     const msWrap = document.getElementById("merchant-selector-wrap");
     if (msWrap) {
       msWrap.style.display = state.activeView === "portfolio" ? "none" : "flex";
@@ -299,12 +305,18 @@
     sel.innerHTML = state.merchants
       .map(
         (m) =>
-          `<option value="${esc(m.merchant_id)}" ${m.merchant_id === state.merchantId ? "selected" : ""}>${esc(m.merchant_id)} — ${esc(m.merchant_name)} (${m.exception_orders} lỗi)</option>`
+          `<option value="${esc(m.merchant_id)}" ${m.merchant_id === state.merchantId ? "selected" : ""}>${esc(m.merchant_name)} (${m.exception_orders} đơn lệch)</option>`
       )
       .join("");
   }
 
   function renderRoleModal() {
+    const friendlyDesc = {
+      merchant_accountant: "Xem tiền về, tìm đơn bị hụt tiền, tạo đề xuất xử lý và duyệt bước 1.",
+      merchant_owner: "Xem toàn bộ tiền cửa hàng, duyệt chốt bước 2 và quyết định bật/tắt chia sẻ doanh thu để vay vốn.",
+      bank_rm: "Xem tổng quan 40 cửa hàng để tư vấn gói thu hộ VPBank (chỉ xem được doanh thu vay vốn khi Chủ shop đồng ý).",
+      ops_auditor: "Kiểm tra lịch sử mọi thao tác và đảm bảo không ai tự ý sửa xóa số liệu.",
+    };
     const box = document.getElementById("role-cards");
     box.innerHTML = state.roles
       .map(
@@ -312,10 +324,10 @@
       <button class="role-card ${r.role === state.role ? "selected" : ""}" data-role="${esc(r.role)}" type="button">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <strong>${esc(r.label_vi)}</strong>
-          ${r.role === state.role ? '<span class="badge badge-ok">Đang dùng</span>' : ""}
+          ${r.role === state.role ? '<span class="badge badge-ok">Đang chọn</span>' : ""}
         </div>
         <div class="role-actor">${esc(r.actor_name)}</div>
-        <p>${esc(r.scope_desc)}</p>
+        <p>${esc(friendlyDesc[r.role] || r.scope_desc)}</p>
       </button>`
       )
       .join("");
@@ -383,7 +395,7 @@
       await loadCurrentData();
       renderChrome();
       renderView();
-      showToast(`Đã chuyển sang vai trò: ${currentRoleObj().label_vi}`);
+      showToast(`Đã chuyển sang góc nhìn: ${currentRoleObj().label_vi}`);
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -408,7 +420,7 @@
   function renderChannelAnalytics(channels, totalGmv, clickable = false) {
     const maxVal = Math.max(1, ...channels.map((c) => Number(c.gmv_vnd || 0)));
     const sumGmv = Math.max(1, Number(totalGmv || channels.reduce((a, b) => a + Number(b.gmv_vnd || 0), 0)));
-    const r = 64;
+    const r = 56;
     const circ = 2 * Math.PI * r;
     let offset = 0;
 
@@ -418,7 +430,7 @@
         const val = Number(c.gmv_vnd || 0);
         const len = (val / sumGmv) * circ;
         const color = CHANNEL_COLORS[c.key] || "#008744";
-        const seg = `<circle cx="88" cy="88" r="${r}" fill="none" stroke="${color}" stroke-width="18" stroke-dasharray="${Math.max(2, len - 2).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"/>`;
+        const seg = `<circle cx="74" cy="74" r="${r}" fill="none" stroke="${color}" stroke-width="15" stroke-dasharray="${Math.max(2, len - 2).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"/>`;
         offset += len;
         return seg;
       })
@@ -432,14 +444,18 @@
         const totalPct = Math.max(gmv > 0 ? 4 : 0, Math.round((gmv / maxVal) * 100));
         const leakPct = gmv > 0 ? Math.min(totalPct, Math.round((leak / maxVal) * 100)) : 0;
         const revPct = Math.max(0, totalPct - leakPct);
-        const attr = clickable && gmv > 0 ? `data-filter-channel="${esc(c.key)}" title="Bấm để lọc đơn theo kênh ${esc(c.label)}"` : "";
+        const attr = clickable && gmv > 0 ? `data-filter-channel="${esc(c.key)}" title="Bấm để xem các đơn kênh ${esc(c.label)}"` : "";
         return `
         <div class="ch-row" ${attr}>
           <div class="ch-row-top">
-            <span class="ch-name"><span class="ch-swatch" style="background:${color};"></span>${esc(c.label)} <span style="color:var(--text-muted);font-weight:400;">(${c.orders} đơn)</span></span>
+            <span class="ch-name"><span class="ch-swatch" style="background:${color};"></span>${esc(c.label)} <span style="color:var(--text-muted);font-weight:400;">(${c.orders})</span></span>
             <div class="ch-metrics num">
-              <span><strong>${fmtVnd(gmv)}</strong></span>
-              <span style="color:${leak > 0 ? "var(--danger)" : "var(--text-muted)"};">${leak > 0 ? `Lệch <strong>${fmtVnd(leak)}</strong>` : "Khớp 100%"}</span>
+              <strong style="color:var(--text);">${fmtVnd(gmv)}</strong>
+              ${
+                leak > 0
+                  ? `<span class="badge badge-p0" style="padding:1px 7px;font-size:10.5px;">Lệch ${fmtShortVnd(leak)}</span>`
+                  : `<span style="color:var(--brand);font-weight:600;font-size:11.5px;">Khớp đủ</span>`
+              }
             </div>
           </div>
           <div class="ch-track">
@@ -453,12 +469,12 @@
     return `
       <div class="analytics-split">
         <div class="donut-box">
-          <svg viewBox="0 0 176 176" aria-label="Biểu đồ tỷ trọng doanh thu 6 kênh">
-            <circle cx="88" cy="88" r="${r}" fill="none" stroke="var(--surface-hover)" stroke-width="18"/>
+          <svg viewBox="0 0 148 148" aria-label="Tỷ trọng tiền bán hàng theo 6 kênh">
+            <circle cx="74" cy="74" r="${r}" fill="none" stroke="var(--surface-hover)" stroke-width="15"/>
             ${slices}
           </svg>
           <div class="donut-center">
-            <span>Doanh thu</span>
+            <span>Tổng bán</span>
             <strong class="num">${fmtShortVnd(sumGmv)}</strong>
           </div>
         </div>
@@ -479,48 +495,41 @@
   }
 
   function priorityBadge(p) {
-    const cls = {
-      P0: "badge-p0",
-      P1: "badge-p1",
-      P2: "badge-p2",
-      P3: "badge-p3",
-      P4: "badge-p4",
-    }[p] || "badge-neutral";
-    return `<span class="badge ${cls}">${esc(p)}</span>`;
+    const meta = PRIORITY_PLAIN_VI[p] || { label: p, cls: "badge-neutral", tip: p };
+    return `<span class="badge ${meta.cls}" title="${esc(meta.tip)}">${esc(meta.label)}</span>`;
   }
 
   function exposureSpan(amt) {
     const n = Number(amt || 0);
-    if (n > 0) return `<span class="num money-pos">+${fmtVnd(n)}</span>`;
-    if (n < 0) return `<span class="num money-neg">${fmtVnd(n)}</span>`;
-    return `<span class="num money-zero">0đ</span>`;
+    if (n > 0) return `<span class="num money-pos">Thiếu ${fmtVnd(n)}</span>`;
+    if (n < 0) return `<span class="num money-neg">Thu dư ${fmtVnd(Math.abs(n))}</span>`;
+    return `<span class="num money-zero">Khớp đủ</span>`;
   }
 
-  // ===== VIEW 1: COMMAND CENTER =====
+  // ===== VIEW 1: CLEAN OVERVIEW (HUMAN-FIRST) =====
   function renderCommandView() {
     const ws = state.workspace;
-    if (!ws) return '<div class="empty-state">Đang tải dữ liệu...</div>';
+    if (!ws) return '<div class="empty-state">Đang tải số liệu cửa hàng...</div>';
     const k = ws.kpis;
-    const ov = state.overview;
-    const topExceptions = ws.orders.filter((o) => o.is_exception).slice(0, 8);
+    const topExceptions = ws.orders.filter((o) => o.is_exception).slice(0, 6);
 
-    const spotlightCards =
+    const quickExamples =
       state.merchantId === "MCH-018"
         ? `
           <div class="spotlight-row">
             <button class="spotlight-card" data-open-order="ORD-00047" type="button">
               <div class="spotlight-meta">
-                <strong>ORD-00047 · COD quá hạn chưa nộp về</strong>
-                <span>Đặt lễ 02/09 · J&T · Bấm mở Ngăn điều tra AI 8 công cụ</span>
+                <strong>Đơn J&T thu hộ đã giao nhưng quá hạn chưa trả tiền</strong>
+                <span>Mã đơn ORD-00047 · Bấm để xem chi tiết & đòi tiền</span>
               </div>
-              <span class="badge badge-p1 num">+418.460đ →</span>
+              <span class="badge badge-p0 num">Thiếu 418.460đ →</span>
             </button>
             <button class="spotlight-card" data-open-order="ORD-02186" type="button">
               <div class="spotlight-meta">
-                <strong>ORD-02186 · Tiền đang về trong hạn ân hạn</strong>
-                <span>Đặt Thứ 7 · GHTK · Không báo lỗi giả (0đ chênh lệch)</span>
+                <strong>Đơn GHTK cuối tuần đang chờ tiền về đúng lịch</strong>
+                <span>Mã đơn ORD-02186 · Hệ thống tự hiểu còn trong hạn, không báo lỗi nhầm</span>
               </div>
-              <span class="badge badge-p4">0đ · Trong hạn →</span>
+              <span class="badge badge-ok">Đang về đúng hạn →</span>
             </button>
           </div>`
         : state.merchantId === "MCH-011"
@@ -528,80 +537,73 @@
           <div class="spotlight-row">
             <button class="spotlight-card" data-open-order="ORD-00373" type="button">
               <div class="spotlight-meta">
-                <strong>ORD-00373 · Thu trùng 2 lần qua VNPAY</strong>
-                <span>Mức ưu tiên P0 (Tiền khách hàng) · Bắt buộc duyệt 2 cấp</span>
+                <strong>Khách bị trừ tiền 2 lần qua cổng VNPAY</strong>
+                <span>Mã đơn ORD-00373 · Cần hoàn lại tiền dư cho khách (2 người duyệt)</span>
               </div>
-              <span class="badge badge-p0 num">-922.807đ →</span>
+              <span class="badge badge-p0 num">Thu dư 922.807đ →</span>
             </button>
           </div>`
         : "";
 
     return `
-      <div class="status-strip">
-        <div class="status-strip-metrics">
-          <span class="status-metric"><span class="dot"></span>Lõi số nguyên VND: <strong>${ov ? ov.compute_ms : "—"} ms</strong> (2.400 đơn)</span>
-          <span class="status-metric">Tập luyện tập: <strong>${ov ? `${ov.practice_matched}/${ov.practice_total}` : "50/50"} chuẩn</strong></span>
-          <span class="status-metric">COD đã giao: <strong>${ov ? `${ov.cod_delivered_checked}/145` : "145/145"}</strong></span>
-          <span class="status-metric">Phân loại: <strong>22/22 nhóm lỗi</strong></span>
-        </div>
-        <button class="btn btn-sm btn-soft-brand" id="ribbon-view-all-btn" type="button">Toàn bộ ${k.total_orders} đơn →</button>
-      </div>
-
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon brand">${kpiIcon("wallet")}</div>
-            <span class="badge badge-ok">${k.total_orders} đơn</span>
+            <span class="badge badge-ok">${k.total_orders} đơn bán</span>
           </div>
           <div>
-            <div class="kpi-label">Tiền đúng hợp đồng</div>
+            <div class="kpi-label">Tiền phải thu về</div>
             <div class="kpi-value num">${fmtVnd(k.expected_net_vnd)}</div>
           </div>
-          <div class="kpi-sub"><span>GMV ${fmtVnd(k.gmv_vnd)}</span><span>${esc(ws.merchant.industry_name)}</span></div>
+          <div class="kpi-sub"><span>Đã trừ phí đối tác</span><span>${esc(ws.merchant.industry_name)}</span></div>
         </div>
+
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon info">${kpiIcon("bank")}</div>
             <span class="badge badge-p3">${esc(ws.merchant.bank_name)}</span>
           </div>
           <div>
-            <div class="kpi-label">Thực nhận sao kê & quỹ</div>
+            <div class="kpi-label">Đã vào tài khoản</div>
             <div class="kpi-value num">${fmtVnd(k.actual_received_vnd)}</div>
           </div>
-          <div class="kpi-sub"><span>Tài khoản ${esc(ws.merchant.account_masked)}</span></div>
+          <div class="kpi-sub"><span>Số TK ${esc(ws.merchant.account_masked)}</span></div>
         </div>
-        <div class="kpi-card">
+
+        <div class="kpi-card clickable" id="kpi-jump-exceptions" title="Bấm để xem danh sách các đơn đang bị lệch tiền">
           <div class="kpi-top">
             <div class="kpi-icon danger">${kpiIcon("alert")}</div>
-            ${k.p0_count > 0 ? `<span class="badge badge-p0">${k.p0_count} ca P0</span>` : `<span class="badge badge-p1">${k.exception_orders} ngoại lệ</span>`}
+            <span class="badge badge-p0">${k.exception_orders} đơn cần xem</span>
           </div>
           <div>
-            <div class="kpi-label">Tổng lệch cần xử lý</div>
+            <div class="kpi-label">Đang thiếu / lệch</div>
             <div class="kpi-value num danger">${fmtVnd(k.open_exposure_abs_vnd)}</div>
           </div>
-          <div class="kpi-sub"><span>${k.pending_approvals} hồ sơ chờ duyệt</span></div>
+          <div class="kpi-sub"><span>${k.pending_approvals} yêu cầu chờ duyệt</span><span style="color:var(--brand);font-weight:600;">Xem ngay →</span></div>
         </div>
+
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon warn">${kpiIcon("check")}</div>
-            <span class="badge ${ws.sme_lending.locked ? "badge-locked" : "badge-ok"}">${ws.sme_lending.locked ? "Vay SME: Khóa" : "Vay SME: Mở"}</span>
+            <span class="badge ${ws.sme_lending.locked ? "badge-neutral" : "badge-ok"}">${ws.sme_lending.locked ? "Vay vốn: Đang tắt" : "Vay vốn: Đang bật"}</span>
           </div>
           <div>
-            <div class="kpi-label">Tỷ lệ khớp lệnh</div>
+            <div class="kpi-label">Đơn về đúng hẹn</div>
             <div class="kpi-value num brand">${esc(k.match_rate_pct)}%</div>
           </div>
-          <div class="kpi-sub"><span>${k.matched_orders}/${k.total_orders} đơn sạch / trong hạn</span></div>
+          <div class="kpi-sub"><span>${k.matched_orders} / ${k.total_orders} đơn ổn định</span></div>
         </div>
       </div>
 
-      ${spotlightCards}
+      ${quickExamples}
 
       <div class="grid-2">
         <section class="card">
           <div class="card-header">
             <div class="card-title-wrap">
-              <h2>Cơ cấu doanh thu & rò rỉ theo 6 kênh</h2>
-              <p>Bấm vào từng kênh để lọc nhanh danh sách đơn · Đoạn đỏ biểu thị mức lệch cần xử lý</p>
+              <h2>Tiền bán hàng theo 6 kênh</h2>
+              <p>Bấm vào từng kênh để lọc đơn · Nhãn đỏ báo kênh đang bị hụt hoặc trễ tiền</p>
             </div>
           </div>
           <div class="card-body">
@@ -612,37 +614,38 @@
         <section class="card">
           <div class="card-header">
             <div class="card-title-wrap">
-              <h2>Cảnh báo Rủi ro & Tư vấn gói VPBank</h2>
-              <p>Biểu phí tham chiếu 01/08/2026 & tín hiệu rủi ro ngân hàng</p>
+              <h2>Lưu ý cho cửa hàng & Gợi ý VPBank</h2>
+              <p>Phát hiện tự động từ sao kê và thói quen thu tiền của quán</p>
             </div>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
             ${
               ws.fraud_flags.length
                 ? ws.fraud_flags
+                    .slice(0, 2)
                     .map(
                       (f) => `
                   <div class="alert-box ${esc(f.severity)}">
                     <div>
                       <strong>${esc(f.title)}</strong>
-                      <div style="margin-top:2px;font-size:12.5px;">${esc(f.detail)}</div>
+                      <div style="margin-top:2px;font-size:12.25px;">${esc(f.detail)}</div>
                     </div>
                   </div>`
                     )
                     .join("")
-                : '<div class="alert-box brand"><div><strong>Chưa phát hiện dấu hiệu AML hay rủi ro gian lận thẻ bất thường.</strong></div></div>'
+                : '<div class="alert-box brand"><div><strong>Tài khoản an toàn:</strong> Không có giao dịch thẻ hay tiền ngoài bán hàng bất thường.</div></div>'
             }
             <div class="fit-list">
               ${ws.vpbank_fit
+                .slice(0, 2)
                 .map(
                   (rec) => `
                 <div class="fit-item">
                   <div class="fit-item-head">
                     <strong>${esc(rec.product)}</strong>
-                    <span class="badge ${rec.priority === "Cao" ? "badge-ok" : "badge-neutral"}">Ưu tiên ${esc(rec.priority)}</span>
+                    <span class="badge ${rec.priority === "Cao" ? "badge-ok" : "badge-neutral"}">Gợi ý ${esc(rec.priority.toLowerCase())}</span>
                   </div>
                   <p>${esc(rec.reason)}</p>
-                  <small>${esc(rec.fee_note)}</small>
                 </div>`
                 )
                 .join("")}
@@ -654,10 +657,10 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Hàng đợi ngoại lệ cần xử lý ưu tiên (${topExceptions.length}/${k.exception_orders} đơn)</h2>
-            <p>Xếp theo thứ tự P0 (tiền khách hàng) → P1 → P2 → P3 · Bấm vào bất kỳ đơn nào để mở Ngăn điều tra AI</p>
+            <h2>Đơn hàng đang thiếu hoặc lệch tiền (${topExceptions.length}/${k.exception_orders} đơn)</h2>
+            <p>Ưu tiên xếp các đơn liên quan tiền khách hàng và số tiền lớn lên trước</p>
           </div>
-          <button class="btn btn-sm" id="goto-exceptions-btn" type="button">Xem toàn bộ danh sách →</button>
+          <button class="btn btn-sm btn-soft-brand" id="goto-exceptions-btn" type="button">Xem tất cả đơn →</button>
         </div>
         <div class="table-wrap">
           ${renderOrderTableHtml(topExceptions)}
@@ -668,21 +671,19 @@
 
   function renderOrderTableHtml(orders) {
     if (!orders.length) {
-      return '<div class="empty-state">Không có đơn hàng nào khớp bộ lọc hiện tại.</div>';
+      return '<div class="empty-state">Không có đơn hàng nào trong mục này.</div>';
     }
     return `
       <table class="data-table">
         <thead>
           <tr>
-            <th>Mã đơn</th>
-            <th>Kênh & Đối tác</th>
-            <th>Nguyên nhân phân loại</th>
-            <th>Mức</th>
-            <th class="right">Đúng hợp đồng</th>
-            <th class="right">Thực nhận</th>
-            <th class="right">Chênh lệch</th>
-            <th>Phụ trách</th>
-            <th class="right">Thao tác</th>
+            <th>Đơn hàng</th>
+            <th>Kênh thu</th>
+            <th>Tình trạng</th>
+            <th>Mức độ</th>
+            <th class="right">Phải thu về</th>
+            <th class="right">Số tiền lệch</th>
+            <th class="right">Chi tiết</th>
           </tr>
         </thead>
         <tbody>
@@ -691,24 +692,28 @@
               (o) => `
             <tr class="row-click" data-open-order="${esc(o.order_id)}">
               <td>
-                <div class="mono" style="font-weight:700;color:#0f172a;">${esc(o.order_id)}</div>
-                <div style="font-size:11.5px;color:#64748b;">${esc(o.order_time.slice(0, 10))}</div>
+                <div class="mono" style="font-weight:700;color:var(--text);">${esc(o.order_id)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">${esc(o.order_time.slice(0, 10))}</div>
               </td>
               <td>
-                <div style="font-weight:600;">${esc(o.provider_code)}</div>
-                <div style="font-size:11.5px;color:#64748b;">${esc(o.channel_group_vi)}</div>
+                <div style="font-weight:600;color:var(--text);">${esc(o.provider_code)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">${esc(o.channel_group_vi)}</div>
               </td>
               <td>
-                <div style="font-weight:600;color:${o.is_exception ? "#0f172a" : "#166534"};">${esc(o.root_cause_name_vi)}</div>
-                <div style="font-size:11.5px;color:#64748b;">${o.requires_two_approvers && o.is_exception ? "Bắt buộc duyệt 2 cấp" : (o.overdue_days > 0 ? `Quá hạn ${o.overdue_days} ngày` : "Trong chuẩn kiểm soát")}</div>
+                <div style="font-weight:600;color:${o.is_exception ? "var(--text)" : "var(--brand)"};">${esc(o.root_cause_name_vi)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">${
+                  o.requires_two_approvers && o.is_exception
+                    ? "Cần 2 người duyệt · " + esc(o.default_owner_vi)
+                    : o.overdue_days > 0
+                    ? `Trễ ${o.overdue_days} ngày · ${esc(o.default_owner_vi)}`
+                    : esc(o.default_owner_vi)
+                }</div>
               </td>
               <td>${priorityBadge(o.priority)}</td>
               <td class="right num">${fmtVnd(o.contractual_net_vnd)}</td>
-              <td class="right num">${fmtVnd(o.actual_received_vnd)}</td>
               <td class="right">${exposureSpan(o.open_exposure_vnd)}</td>
-              <td><span style="font-size:12.5px;color:#334155;">${esc(o.default_owner_vi)}</span></td>
               <td class="right">
-                <button class="btn btn-sm ${o.is_exception ? "btn-soft-brand" : ""}" data-open-order="${esc(o.order_id)}" type="button">AI Điều tra</button>
+                <button class="btn btn-sm ${o.is_exception ? "btn-soft-brand" : ""}" data-open-order="${esc(o.order_id)}" type="button">${o.is_exception ? "Xem & xử lý" : "Xem"}</button>
               </td>
             </tr>`
             )
@@ -717,7 +722,7 @@
       </table>`;
   }
 
-  // ===== VIEW 2: FULL ORDERS & 22 ROOT CAUSES =====
+  // ===== VIEW 2: ORDERS & EXCEPTIONS LIST =====
   function renderExceptionsView() {
     const ws = state.workspace;
     if (!ws) return '<div class="empty-state">Đang tải...</div>';
@@ -746,19 +751,19 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Danh sách đơn hàng của ${esc(ws.merchant.merchant_name)} (${list.length} đơn hiển thị)</h2>
-            <p>Lọc theo mức ưu tiên P0–P4, nhóm nguyên nhân hoặc kênh thanh toán; bấm vào đơn để xem timeline 5 chặng và AI điều tra</p>
+            <h2>Danh sách đơn của ${esc(ws.merchant.merchant_name)} (${list.length} đơn)</h2>
+            <p>Lọc nhanh các đơn đang bị thiếu tiền, trễ hạn hoặc xem lại toàn bộ đơn bán hàng</p>
           </div>
         </div>
         <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
           <div class="toolbar">
-            <input class="input" id="order-search-input" type="search" placeholder="Tìm mã đơn, mã sàn, đối tác..." value="${esc(state.orderQuery)}" style="min-width:230px;">
+            <input class="input" id="order-search-input" type="search" placeholder="Tìm mã đơn, đơn vị giao hàng, cổng thu..." value="${esc(state.orderQuery)}" style="min-width:240px;">
             <select class="select" id="order-rc-select">
-              <option value="ALL">Tất cả nguyên nhân (${ws.kpis.exception_orders} lỗi)</option>
+              <option value="ALL">Tất cả vấn đề (${ws.kpis.exception_orders} đơn lệch)</option>
               ${rcOptions}
             </select>
             <select class="select" id="order-ch-select">
-              <option value="ALL">Tất cả 6 kênh</option>
+              <option value="ALL">Tất cả 6 kênh bán</option>
               ${ws.channels_6
                 .map((c) => `<option value="${esc(c.key)}" ${state.orderChannel === c.key ? "selected" : ""}>${esc(c.label)} (${c.orders})</option>`)
                 .join("")}
@@ -766,11 +771,12 @@
           </div>
 
           <div class="chip-bar" id="priority-chip-bar">
-            <button class="chip ${state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="1" data-prio="ALL" type="button">Chỉ ngoại lệ (${ws.kpis.exception_orders})</button>
+            <button class="chip ${state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="1" data-prio="ALL" type="button">Đơn đang lệch (${ws.kpis.exception_orders})</button>
             <button class="chip ${!state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="0" data-prio="ALL" type="button">Tất cả đơn (${ws.kpis.total_orders})</button>
-            ${["P0", "P1", "P2", "P3", "P4"]
-              .map((p) => `<button class="chip ${state.orderPriority === p ? "active" : ""}" data-exc="${p === "P4" ? "0" : "1"}" data-prio="${p}" type="button">Mức ${p}</button>`)
-              .join("")}
+            <button class="chip ${state.orderPriority === "P0" ? "active" : ""}" data-exc="1" data-prio="P0" type="button">Khẩn cấp — Tiền khách</button>
+            <button class="chip ${state.orderPriority === "P1" ? "active" : ""}" data-exc="1" data-prio="P1" type="button">Ưu tiên cao</button>
+            <button class="chip ${state.orderPriority === "P2" ? "active" : ""}" data-exc="1" data-prio="P2" type="button">Cần xử lý</button>
+            <button class="chip ${state.orderPriority === "P4" ? "active" : ""}" data-exc="0" data-prio="P4" type="button">Đơn ổn định</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -780,7 +786,7 @@
     `;
   }
 
-  // ===== VIEW 3: MAKER-CHECKER APPROVALS =====
+  // ===== VIEW 3: TWO-PERSON APPROVALS =====
   function renderApprovalsView() {
     const roleObj = currentRoleObj();
     const canDecide = state.role === "merchant_accountant" || state.role === "merchant_owner";
@@ -789,19 +795,19 @@
     return `
       <div class="alert-box ${canDecide ? "brand" : "info"}">
         <div>
-          <strong>Chính sách kiểm soát 2 cấp (Maker-Checker):</strong>
-          Đề xuất vượt 1.000.000đ, liên quan tiền khách hàng (P0) hoặc sửa sổ kế toán yêu cầu <strong>2 người khác nhau duyệt độc lập</strong>.
+          <strong>Nguyên tắc an toàn tiền bạc:</strong>
+          Khoản tiền trên 1.000.000đ, hoàn tiền cho khách hoặc chỉnh sổ kế toán phải có <strong>2 người duyệt độc lập</strong> (ví dụ Kế toán duyệt bước 1 → Chủ cửa hàng duyệt bước 2).
           ${
             canDecide
-              ? `Bạn đang đăng nhập với tư cách <strong>${esc(roleObj.actor_name)}</strong>. Để kiểm chứng chặn tự duyệt bước 2, hãy bấm duyệt bước 1 rồi thử bấm duyệt bước 2 cùng tài khoản — hoặc đổi sang <strong>Chủ cửa hàng</strong> để duyệt hợp lệ.`
-              : `Vai trò <strong>${esc(roleObj.label_vi)}</strong> chỉ có quyền giám sát hàng đợi phê duyệt, không thể tự phê duyệt chi tiền/sửa sổ hộ cửa hàng.`
+              ? ` Bạn đang thao tác với tên <strong>${esc(roleObj.actor_name)}</strong>.`
+              : ` Góc nhìn <strong>${esc(roleObj.label_vi)}</strong> chỉ xem tiến độ, không duyệt thay cửa hàng.`
           }
         </div>
       </div>
 
       ${
         !cases.length
-          ? '<div class="card"><div class="empty-state">Chưa có đề xuất phê duyệt nào cho cửa hàng này. Hãy mở một đơn ngoại lệ và bấm "Chạy AI Điều tra → Tạo đề xuất duyệt".</div></div>'
+          ? '<div class="card"><div class="empty-state">Hiện không có hồ sơ nào chờ duyệt. Khi kiểm tra một đơn bị lệch, bấm "Tạo yêu cầu xử lý" để đưa vào đây.</div></div>'
           : `<div style="display:flex;flex-direction:column;gap:14px;">
               ${cases.map((c) => renderApprovalCard(c, canDecide)).join("")}
             </div>`
@@ -814,8 +820,8 @@
     const prop = c.proposal || {};
     const stepText =
       c.required_approvers === 2
-        ? `Cần 2 cấp duyệt · Bước 1: ${c.approver_1 || "Chưa duyệt"} · Bước 2: ${c.approver_2 || "Chưa duyệt"}`
-        : `Cần 1 cấp duyệt · Người duyệt: ${c.approver_1 || "Chưa duyệt"}`;
+        ? `Duyệt 2 người · Người 1: ${c.approver_1 || "Chưa duyệt"} · Người 2: ${c.approver_2 || "Chưa duyệt"}`
+        : `Duyệt 1 người · Người duyệt: ${c.approver_1 || "Chưa duyệt"}`;
 
     let actionControls = "";
     if (canDecide) {
@@ -823,18 +829,18 @@
         const isL2 = c.status === "AWAITING_SECOND_APPROVER";
         actionControls = `
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">
-            <input class="input" id="note-${esc(c.approval_id)}" type="text" placeholder="Ghi chú duyệt hoặc lý do từ chối..." style="flex:1;min-width:220px;">
-            <button class="btn btn-primary btn-sm" data-decide="approve" data-aid="${esc(c.approval_id)}" type="button">${isL2 ? "Duyệt độc lập bước 2" : "Phê duyệt bước 1"}</button>
+            <input class="input" id="note-${esc(c.approval_id)}" type="text" placeholder="Ghi chú thêm (hoặc ghi lý do nếu từ chối)..." style="flex:1;min-width:220px;">
+            <button class="btn btn-primary btn-sm" data-decide="approve" data-aid="${esc(c.approval_id)}" type="button">${isL2 ? "Duyệt bước 2 (Chốt)" : "Đồng ý duyệt bước 1"}</button>
             <button class="btn btn-soft-danger btn-sm" data-decide="reject" data-aid="${esc(c.approval_id)}" type="button">Từ chối</button>
           </div>`;
       } else if (c.status === "APPROVED") {
         actionControls = `
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">
-            <input class="input mono" id="proof-${esc(c.approval_id)}" type="text" placeholder="Nhập mã chứng từ thực hiện (VD: UNC-VPB-2026-0047)" style="flex:1;min-width:240px;">
-            <button class="btn btn-primary btn-sm" data-close-aid="${esc(c.approval_id)}" type="button">Xác nhận đóng hồ sơ</button>
+            <input class="input mono" id="proof-${esc(c.approval_id)}" type="text" placeholder="Nhập mã giao dịch / chứng từ đã xử lý (VD: UNC-2026-0047)" style="flex:1;min-width:240px;">
+            <button class="btn btn-primary btn-sm" data-close-aid="${esc(c.approval_id)}" type="button">Lưu mã & Hoàn tất</button>
           </div>`;
       } else if (c.status === "CLOSED") {
-        actionControls = `<div style="margin-top:8px;font-size:12.5px;color:#166534;"><strong>Đã đóng hoàn tất</strong> · Mã chứng từ: <span class="mono">${esc(c.closure_proof_ref)}</span></div>`;
+        actionControls = `<div style="margin-top:8px;font-size:12.5px;color:var(--brand);"><strong>Đã xử lý xong</strong> · Mã chứng từ: <span class="mono">${esc(c.closure_proof_ref)}</span></div>`;
       }
     }
 
@@ -844,27 +850,26 @@
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             ${priorityBadge(prop.priority || "P2")}
             <strong class="mono">${esc(c.order_id)}</strong>
-            <span style="font-weight:700;">${esc(c.root_cause_name_vi || prop.root_cause_summary || "Đề xuất xử lý")}</span>
+            <span style="font-weight:700;">${esc(c.root_cause_name_vi || prop.root_cause_summary || "Yêu cầu xử lý")}</span>
             <span class="badge ${st.cls}">${esc(st.label)}</span>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
             <strong class="num" style="font-size:15px;">${fmtVnd(prop.amount_at_stake_vnd ?? Math.abs(c.open_exposure_vnd || 0))}</strong>
-            <button class="btn btn-sm" data-open-order="${esc(c.order_id)}" type="button">Xem chứng từ</button>
+            <button class="btn btn-sm" data-open-order="${esc(c.order_id)}" type="button">Xem đơn</button>
           </div>
         </div>
         <div class="card-body">
-          <div style="font-size:13px;color:#334155;">${esc(prop.draft_text || prop.recommended_action || "")}</div>
-          <div style="margin-top:8px;font-size:12px;color:#64748b;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-            <span><strong>Quy trình:</strong> ${esc(stepText)}</span>
-            <span><strong>Bộ phận phụ trách:</strong> ${esc(c.default_owner_vi || prop.accountable_owner || "Kế toán")}</span>
-            <span class="mono">Mã hồ sơ: ${esc(c.approval_id)}</span>
+          <div style="font-size:13px;color:var(--text-secondary);">${esc(prop.draft_text || prop.recommended_action || "")}</div>
+          <div style="margin-top:8px;font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+            <span>${esc(stepText)}</span>
+            <span>Phụ trách: <strong>${esc(c.default_owner_vi || prop.accountable_owner || "Kế toán")}</strong></span>
           </div>
           ${actionControls}
         </div>
       </article>`;
   }
 
-  // ===== VIEW 4: AML, NON-SALES & ACQUIRER RISK =====
+  // ===== VIEW 4: NON-SALES MONEY & RISK =====
   function renderAmlView() {
     const isPortfolioScope = state.role === "bank_rm" || state.role === "ops_auditor";
     const lines = isPortfolioScope && state.portfolio
@@ -877,58 +882,45 @@
 
     return `
       <div class="kpi-grid">
-        <div class="kpi-card accent-danger">
-          <div class="kpi-label"><span>Bổ sung vốn / Tín hiệu AML</span><span class="badge badge-p0">Phân loại riêng</span></div>
-          <div class="kpi-value num danger">${topups.length} giao dịch</div>
-          <div class="kpi-sub">Tổng ${fmtVnd(topups.reduce((a, b) => a + Number(b.amount_vnd || 0), 0))} (không cộng vào doanh thu)</div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tiền chủ shop tự nạp vốn</div>
+          <div class="kpi-value num danger">${topups.length} khoản</div>
+          <div class="kpi-sub"><span>Tổng ${fmtVnd(topups.reduce((a, b) => a + Number(b.amount_vnd || 0), 0))} (đã tách riêng)</span></div>
         </div>
-        <div class="kpi-card accent-warn">
-          <div class="kpi-label"><span>Chuyển khoản thiếu mã đơn</span><span class="badge badge-p2">Khớp mờ</span></div>
-          <div class="kpi-value num">${unid.length} giao dịch</div>
-          <div class="kpi-sub">Tổng ${fmtVnd(unid.reduce((a, b) => a + Number(b.amount_vnd || 0), 0))}</div>
+        <div class="kpi-card">
+          <div class="kpi-label">Chuyển khoản quên ghi mã đơn</div>
+          <div class="kpi-value num">${unid.length} khoản</div>
+          <div class="kpi-sub"><span>Tổng ${fmtVnd(unid.reduce((a, b) => a + Number(b.amount_vnd || 0), 0))}</span></div>
         </div>
-        <div class="kpi-card accent-info">
-          <div class="kpi-label"><span>Cảnh báo gian lận thẻ / hoàn tiền</span><span class="badge badge-p3">Acquirer Risk</span></div>
-          <div class="kpi-value num">${flags.length} cảnh báo</div>
-          <div class="kpi-sub">Đối chiếu theo thời hạn tranh chấp NHNN</div>
+        <div class="kpi-card">
+          <div class="kpi-label">Lưu ý giao dịch thẻ / POS</div>
+          <div class="kpi-value num">${flags.length} lưu ý</div>
+          <div class="kpi-sub"><span>Cần đối chiếu hóa đơn máy quẹt thẻ</span></div>
         </div>
-        <div class="kpi-card accent-brand">
-          <div class="kpi-label"><span>Tư vấn tách tài khoản VPBank</span><span class="badge badge-ok">NEO Biz</span></div>
-          <div class="kpi-value" style="font-size:18px;">Tài khoản kinh doanh riêng</div>
-          <div class="kpi-sub">Tách bạch dòng tiền cá nhân giúp minh bạch hồ sơ vay SME</div>
+        <div class="kpi-card">
+          <div class="kpi-label">Lời khuyên cho cửa hàng</div>
+          <div class="kpi-value" style="font-size:17px;">Tách tài khoản bán hàng</div>
+          <div class="kpi-sub"><span>Không dùng chung với tiền chi tiêu cá nhân</span></div>
         </div>
       </div>
-
-      ${
-        flags.length
-          ? `<div style="display:flex;flex-direction:column;gap:8px;">
-              ${flags
-                .map(
-                  (f) => `<div class="alert-box ${esc(f.severity)}"><div><strong>${esc(f.title)}:</strong> ${esc(f.detail)}</div></div>`
-                )
-                .join("")}
-            </div>`
-          : ""
-      }
 
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Danh sách dòng sao kê phi doanh thu & tín hiệu AML (${lines.length} dòng)</h2>
-            <p>${isPortfolioScope ? "Tổng hợp toàn danh mục 40 cửa hàng" : `Phạm vi cửa hàng ${esc(state.workspace?.merchant?.merchant_name || state.merchantId)}`} · Đã tách khỏi doanh thu bán hàng nhưng vẫn lưu phân loại đầy đủ</p>
+            <h2>Các khoản tiền vào tài khoản nhưng không phải tiền bán hàng (${lines.length} dòng)</h2>
+            <p>Hệ thống tự động nhận diện để không cộng nhầm vào doanh thu của quán</p>
           </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Mã sao kê</th>
+                <th>Ngày nhận</th>
                 <th>Cửa hàng</th>
-                <th>Ngày ghi có</th>
-                <th>Phân loại</th>
+                <th>Loại giao dịch</th>
                 <th class="right">Số tiền</th>
-                <th>Nội dung sao kê</th>
-                <th>Khuyến nghị xử lý</th>
+                <th>Nội dung chuyển khoản</th>
+                <th>Gợi ý</th>
               </tr>
             </thead>
             <tbody>
@@ -938,17 +930,16 @@
                       .map(
                         (n) => `
                     <tr>
-                      <td class="mono">${esc(n.statement_line_id)}</td>
-                      <td><strong>${esc(n.merchant_name)}</strong><div class="mono" style="font-size:11px;color:#64748b;">${esc(n.merchant_id)}</div></td>
                       <td class="num">${esc(n.booking_date)}</td>
+                      <td><strong>${esc(n.merchant_name)}</strong></td>
                       <td><span class="badge ${n.aml_risk === "high" ? "badge-p0" : n.aml_risk === "medium" ? "badge-p2" : "badge-neutral"}">${esc(n.category_vi)}</span></td>
                       <td class="right num" style="font-weight:700;">${fmtVnd(n.amount_vnd)}</td>
                       <td style="font-size:12.5px;">${esc(n.description)}</td>
-                      <td style="font-size:12px;color:#475569;max-width:280px;">${esc(n.advisory_vi)}</td>
+                      <td style="font-size:12px;color:var(--text-secondary);max-width:280px;">${esc(n.advisory_vi)}</td>
                     </tr>`
                       )
                       .join("")
-                  : '<tr><td colspan="7"><div class="empty-state">Không có dòng sao kê phi doanh thu bất thường.</div></td></tr>'
+                  : '<tr><td colspan="6"><div class="empty-state">Không phát hiện khoản tiền cá nhân nào trộn lẫn trong tài khoản bán hàng.</div></td></tr>'
               }
             </tbody>
           </table>
@@ -964,18 +955,18 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Nạp bảng kê đơn hàng (.csv / .xlsx) cho ${esc(state.workspace?.merchant?.merchant_name || state.merchantId)}</h2>
-            <p>Dành cho hộ kinh doanh chưa kết nối API trực tiếp — hệ thống tự làm sạch mã đơn, tính phí dự kiến bằng số nguyên VND và ghi vết kiểm toán</p>
+            <h2>Tải file bảng kê bán hàng (.csv hoặc .xlsx)</h2>
+            <p>Dành cho cửa hàng xuất file từ phần mềm bán hàng — hệ thống tự tính phí và kiểm tra số tiền thực nhận</p>
           </div>
         </div>
         <div class="card-body">
           <div class="upload-zone">
-            <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Chọn tệp CSV hoặc Excel bảng kê bán hàng</div>
-            <div style="font-size:12.5px;color:#64748b;margin-bottom:16px;">Cột hỗ trợ: <span class="mono">ma_don, kenh, nha_cung_cap, ngay_don, so_tien, phi_ship</span></div>
+            <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Chọn file Excel hoặc CSV từ máy tính của bạn</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:16px;">Hoặc bấm <strong>"Dùng thử file mẫu"</strong> để xem hệ thống chạy thử ngay 3 đơn hàng</div>
             <div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;">
               <input id="csv-file-input" type="file" accept=".csv,.xlsx,.xlsm" class="input" style="max-width:290px;">
-              <button class="btn btn-primary" id="btn-upload-submit" type="button">Tải lên & Đối soát ngay</button>
-              <button class="btn btn-soft-brand" id="btn-upload-sample" type="button">Nạp nhanh file mẫu (3 đơn)</button>
+              <button class="btn btn-primary" id="btn-upload-submit" type="button">Tải lên & Kiểm tra</button>
+              <button class="btn btn-soft-brand" id="btn-upload-sample" type="button">Dùng thử file mẫu (3 đơn)</button>
             </div>
           </div>
 
@@ -985,9 +976,9 @@
             <div style="margin-top:18px;">
               <div class="alert-box brand" style="margin-bottom:12px;">
                 <div>
-                  <strong>Đã nạp thành công tệp ${esc(res.filename)} (${res.ingested_count} đơn)</strong> ·
-                  Tổng giá trị: <strong>${fmtVnd(res.total_value_vnd)}</strong> ·
-                  Thực nhận ước tính sau phí: <strong>${fmtVnd(res.total_estimated_net_vnd)}</strong> (đã lưu Nhật ký kiểm toán).
+                  <strong>Đã đọc xong ${res.ingested_count} đơn từ file ${esc(res.filename)}</strong> ·
+                  Tổng tiền bán: <strong>${fmtVnd(res.total_value_vnd)}</strong> ·
+                  Dự kiến thu về sau phí: <strong>${fmtVnd(res.total_estimated_net_vnd)}</strong>.
                 </div>
               </div>
               <div class="table-wrap">
@@ -995,13 +986,12 @@
                   <thead>
                     <tr>
                       <th>Mã đơn</th>
-                      <th>Kênh</th>
+                      <th>Kênh bán</th>
                       <th>Đối tác</th>
-                      <th>Thời gian</th>
-                      <th class="right">Giá trị đơn</th>
+                      <th>Ngày giờ</th>
+                      <th class="right">Tiền đơn hàng</th>
                       <th class="right">Phí dự kiến</th>
-                      <th class="right">Thực nhận dự kiến</th>
-                      <th>Trạng thái</th>
+                      <th class="right">Tiền thực về</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1014,9 +1004,8 @@
                         <td>${esc(r.provider_name)}</td>
                         <td class="num">${esc(r.order_timestamp)}</td>
                         <td class="right num">${fmtVnd(r.order_value_vnd)}</td>
-                        <td class="right num">${fmtVnd(r.estimated_fee_vnd)} (${r.estimated_fee_bps} bps)</td>
-                        <td class="right num" style="font-weight:700;color:#008744;">${fmtVnd(r.estimated_net_vnd)}</td>
-                        <td><span class="badge badge-ok">${esc(r.status)}</span></td>
+                        <td class="right num">${fmtVnd(r.estimated_fee_vnd)}</td>
+                        <td class="right num" style="font-weight:700;color:var(--brand);">${fmtVnd(r.estimated_net_vnd)}</td>
                       </tr>`
                       )
                       .join("")}
@@ -1034,7 +1023,7 @@
   // ===== VIEW 6: BANK RM 40-MERCHANT PORTFOLIO =====
   function renderPortfolioView() {
     const p = state.portfolio;
-    if (!p) return '<div class="empty-state">Đang tải danh mục 40 cửa hàng...</div>';
+    if (!p) return '<div class="empty-state">Đang tải danh sách 40 cửa hàng...</div>';
 
     let rows = p.merchants;
     if (state.portfolioFilter === "AML") rows = rows.filter((m) => m.aml_alert_count > 0);
@@ -1059,51 +1048,50 @@
             <span class="badge badge-ok">${p.total_merchants} cửa hàng</span>
           </div>
           <div>
-            <div class="kpi-label">Tổng doanh thu danh mục</div>
+            <div class="kpi-label">Tổng doanh số 40 cửa hàng</div>
             <div class="kpi-value num">${fmtShortVnd(p.total_gmv_vnd)}</div>
           </div>
-          <div class="kpi-sub"><span>${p.total_orders.toLocaleString("vi-VN")} đơn thật</span><span>01/09–02/12/2026</span></div>
+          <div class="kpi-sub"><span>${p.total_orders.toLocaleString("vi-VN")} đơn hàng</span><span>01/09 – 02/12/2026</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon danger">${kpiIcon("alert")}</div>
-            <span class="badge badge-p1">${p.total_exceptions} ngoại lệ</span>
+            <span class="badge badge-p1">${p.total_exceptions} đơn lệch</span>
           </div>
           <div>
-            <div class="kpi-label">Tổng rò rỉ cần thu hồi</div>
+            <div class="kpi-label">Tổng tiền đang lệch</div>
             <div class="kpi-value num danger">${fmtVnd(p.total_open_exposure_vnd)}</div>
           </div>
-          <div class="kpi-sub"><span>Cơ hội tư vấn gom kênh VPBank</span></div>
+          <div class="kpi-sub"><span>Cơ hội tư vấn gói thu hộ VPBank</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon warn">${kpiIcon("shield")}</div>
-            <span class="badge badge-p0">${p.total_aml_alerts} tín hiệu</span>
+            <span class="badge badge-p0">${p.total_aml_alerts} khoản</span>
           </div>
           <div>
-            <div class="kpi-label">Cảnh báo AML & Dòng tiền</div>
+            <div class="kpi-label">Trộn tiền cá nhân / nạp vốn</div>
             <div class="kpi-value num">${p.total_aml_alerts} giao dịch</div>
           </div>
-          <div class="kpi-sub"><span>Nạp vốn & chuyển khoản cá nhân</span></div>
+          <div class="kpi-sub"><span>Tư vấn mở TK kinh doanh riêng</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-top">
             <div class="kpi-icon info">${kpiIcon("lock")}</div>
-            <span class="badge ${p.unlocked_sme_count > 0 ? "badge-ok" : "badge-locked"}">${p.unlocked_sme_count}/${p.total_merchants} mở</span>
+            <span class="badge ${p.unlocked_sme_count > 0 ? "badge-ok" : "badge-neutral"}">${p.unlocked_sme_count}/${p.total_merchants} đồng ý</span>
           </div>
           <div>
-            <div class="kpi-label">Mở khóa Vay SME</div>
+            <div class="kpi-label">Đã mở chia sẻ vay vốn</div>
             <div class="kpi-value num">${p.unlocked_sme_count} / ${p.total_merchants}</div>
           </div>
-          <div class="kpi-sub"><span>Chỉ mở khi Chủ shop đồng ý</span></div>
+          <div class="kpi-sub"><span>Chỉ mở khi Chủ shop cho phép</span></div>
         </div>
       </div>
 
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Cơ cấu doanh thu & rò rỉ theo 6 kênh (Toàn danh mục 40 cửa hàng)</h2>
-            <p>So sánh tỷ trọng doanh thu và mức rò rỉ phát hiện trên từng kênh thanh toán</p>
+            <h2>Doanh số & tiền lệch theo 6 kênh (Toàn bộ 40 cửa hàng)</h2>
           </div>
         </div>
         <div class="card-body">
@@ -1114,16 +1102,16 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Danh mục 40 Cửa hàng & Gợi ý sản phẩm VPBank (${rows.length} cửa hàng)</h2>
-            <p>Doanh thu xác thực vay SME luôn bị khóa mặc định cho tới khi Chủ cửa hàng cấp quyền ở Merchant Portal</p>
+            <h2>Danh sách 40 Cửa hàng (${rows.length} hiển thị)</h2>
+            <p>Số liệu doanh thu phục vụ vay vốn luôn được bảo mật cho tới khi Chủ cửa hàng bật chia sẻ</p>
           </div>
           <div class="toolbar">
-            <input class="input" id="portfolio-search-input" type="search" placeholder="Tìm cửa hàng, ngành, thành phố..." value="${esc(state.portfolioQuery)}" style="min-width:220px;">
+            <input class="input" id="portfolio-search-input" type="search" placeholder="Tìm tên quán, ngành, tỉnh thành..." value="${esc(state.portfolioQuery)}" style="min-width:220px;">
             <div class="chip-bar" id="portfolio-filter-bar">
               <button class="chip ${state.portfolioFilter === "ALL" ? "active" : ""}" data-pf="ALL" type="button">Tất cả (40)</button>
-              <button class="chip ${state.portfolioFilter === "P0" ? "active" : ""}" data-pf="P0" type="button">Có lỗi P0</button>
-              <button class="chip ${state.portfolioFilter === "AML" ? "active" : ""}" data-pf="AML" type="button">Có cảnh báo AML</button>
-              <button class="chip ${state.portfolioFilter === "UNLOCKED" ? "active" : ""}" data-pf="UNLOCKED" type="button">Đã mở SME</button>
+              <button class="chip ${state.portfolioFilter === "P0" ? "active" : ""}" data-pf="P0" type="button">Có đơn khẩn cấp</button>
+              <button class="chip ${state.portfolioFilter === "AML" ? "active" : ""}" data-pf="AML" type="button">Trộn tiền cá nhân</button>
+              <button class="chip ${state.portfolioFilter === "UNLOCKED" ? "active" : ""}" data-pf="UNLOCKED" type="button">Đã mở vay vốn</button>
             </div>
           </div>
         </div>
@@ -1133,11 +1121,11 @@
               <tr>
                 <th>Cửa hàng</th>
                 <th>Ngành & Khu vực</th>
-                <th class="right">Tỷ lệ khớp</th>
-                <th class="right">Lệch cần xử lý</th>
-                <th>Gợi ý VPBank Fit</th>
-                <th>Doanh thu xét vay SME</th>
-                <th class="right">Chi tiết</th>
+                <th class="right">Đơn đúng hẹn</th>
+                <th class="right">Tiền đang lệch</th>
+                <th>Gói VPBank phù hợp</th>
+                <th>Doanh thu xét vay</th>
+                <th class="right">Xem</th>
               </tr>
             </thead>
             <tbody>
@@ -1147,14 +1135,14 @@
                 <tr>
                   <td>
                     <div style="font-weight:700;">${esc(m.merchant_name)}</div>
-                    <div class="mono" style="font-size:11px;color:#64748b;">${esc(m.merchant_id)} · ${m.total_orders} đơn${m.aml_alert_count > 0 ? ' · <span style="color:#dc2626;font-weight:700;">AML</span>' : ""}</div>
+                    <div style="font-size:11.5px;color:var(--text-muted);">${m.total_orders} đơn${m.aml_alert_count > 0 ? ' · <span style="color:var(--danger);font-weight:600;">Có tiền cá nhân</span>' : ""}</div>
                   </td>
                   <td>
                     <div>${esc(m.industry_name)}</div>
-                    <div style="font-size:11.5px;color:#64748b;">${esc(m.city)} · ${esc(m.business_type_vi)}</div>
+                    <div style="font-size:11.5px;color:var(--text-muted);">${esc(m.city)}</div>
                   </td>
-                  <td class="right num" style="font-weight:700;color:${Number(m.match_rate_pct) >= 88 ? "#008744" : "#d97706"};">${esc(m.match_rate_pct)}%</td>
-                  <td class="right num" style="font-weight:700;color:${m.open_exposure_abs_vnd > 0 ? "#dc2626" : "#64748b"};">${fmtVnd(m.open_exposure_abs_vnd)}</td>
+                  <td class="right num" style="font-weight:700;color:${Number(m.match_rate_pct) >= 88 ? "var(--brand)" : "var(--warn)"};">${esc(m.match_rate_pct)}%</td>
+                  <td class="right num" style="font-weight:700;color:${m.open_exposure_abs_vnd > 0 ? "var(--danger)" : "var(--text-muted)"};">${fmtVnd(m.open_exposure_abs_vnd)}</td>
                   <td>
                     ${(m.vpbank_fit || [])
                       .slice(0, 2)
@@ -1164,12 +1152,12 @@
                   <td>
                     ${
                       m.sme_lending_locked
-                        ? '<span class="badge badge-locked">Đã khóa · Chờ Consent</span>'
+                        ? '<span class="badge badge-neutral">Đang khóa · Chờ chủ shop mở</span>'
                         : `<span class="badge badge-ok">Đã mở: ${fmtVnd(m.verified_revenue_for_lending_vnd)}</span>`
                     }
                   </td>
                   <td class="right">
-                    <button class="btn btn-sm btn-soft-brand" data-rm-inspect="${esc(m.merchant_id)}" type="button">Mở hồ sơ</button>
+                    <button class="btn btn-sm btn-soft-brand" data-rm-inspect="${esc(m.merchant_id)}" type="button">Xem quán</button>
                   </td>
                 </tr>`
                 )
@@ -1181,7 +1169,7 @@
     `;
   }
 
-  // ===== VIEW 7: CONSENT, RBAC SECURITY & AUDIT TRAIL =====
+  // ===== VIEW 7: LOAN SHARING CONSENT & ACTIVITY HISTORY =====
   function renderGovernanceView() {
     const ws = state.workspace;
     if (!ws) return '<div class="empty-state">Đang tải...</div>';
@@ -1197,18 +1185,13 @@
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Quản lý Đồng ý chia sẻ dữ liệu (Consent — ${esc(ws.merchant.merchant_name)})</h2>
+            <h2>Quyền chia sẻ dữ liệu của ${esc(ws.merchant.merchant_name)}</h2>
             <p>${
               isOwner
-                ? "Bạn đang ở vai trò Chủ cửa hàng — có toàn quyền bật hoặc thu hồi chia sẻ doanh thu xác thực vay SME."
-                : "Chế độ chỉ xem: chỉ Chủ cửa hàng mới có quyền bật/tắt Consent. Mọi thao tác từ vai trò khác đều bị API chặn HTTP 403."
+                ? "Bạn đang là Chủ cửa hàng — có thể bật hoặc tắt chia sẻ doanh thu xét vay bất cứ lúc nào."
+                : "Chỉ Chủ cửa hàng mới bấm đổi được các nút này (đổi góc nhìn ở góc phải trên sang Chủ cửa hàng để bật thử)."
             }</p>
           </div>
-          ${
-            !isOwner
-              ? `<button class="btn btn-sm btn-soft-danger" id="btn-test-consent-403" type="button">Kiểm chứng chặn bật Consent (403)</button>`
-              : ""
-          }
         </div>
         <div class="card-body">
           <div class="grid-3">
@@ -1220,13 +1203,12 @@
                 <div class="consent-card ${granted ? "granted" : "locked"}">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                     <strong>${esc(meta.title)}</strong>
-                    <span class="badge ${granted ? "badge-ok" : "badge-locked"}">${granted ? "Đang bật" : "Đang khóa"}</span>
+                    <span class="badge ${granted ? "badge-ok" : "badge-neutral"}">${granted ? "Đang bật" : "Đang tắt"}</span>
                   </div>
-                  <p style="margin:0;font-size:12.5px;color:#475569;">${esc(meta.desc)}</p>
-                  <div style="font-size:11.5px;color:#64748b;">Cập nhật bởi: <strong>${esc(c.granted_by)}</strong> · ${fmtDateTime(c.updated_at)}</div>
-                  <div style="margin-top:auto;">
+                  <p style="margin:0;font-size:12.5px;color:var(--text-secondary);">${esc(meta.desc)}</p>
+                  <div style="margin-top:auto;padding-top:4px;">
                     <button class="btn btn-sm ${granted ? "" : "btn-primary"}" data-consent-scope="${esc(c.scope)}" data-consent-next="${granted ? "0" : "1"}" ${isOwner ? "" : "disabled"} type="button">
-                      ${isOwner ? (granted ? "Thu hồi quyền chia sẻ" : "Cấp quyền chia sẻ") : "Chỉ Chủ cửa hàng được chỉnh"}
+                      ${isOwner ? (granted ? "Tắt chia sẻ" : "Bật chia sẻ") : "Chỉ Chủ cửa hàng được bật"}
                     </button>
                   </div>
                 </div>`;
@@ -1236,29 +1218,15 @@
         </div>
       </section>
 
-      ${
-        isMerchantRole
-          ? `
-        <div class="alert-box info">
-          <div>
-            <strong>Kiểm chứng cô lập dữ liệu từng cửa hàng (Tenant Isolation):</strong>
-            Phiên hiện tại bị khóa cứng trong phạm vi <strong>${esc(state.merchantId)} (${esc(ws.merchant.merchant_name)})</strong>.
-            Bấm nút bên cạnh để thử truy vấn chéo sang cửa hàng <strong>${esc(otherMerchant)}</strong> — máy chủ sẽ trả HTTP 403 và ghi thẳng vào Nhật ký kiểm toán.
-          </div>
-          <button class="btn btn-sm btn-soft-danger" id="btn-test-cross-tenant" data-target-mid="${esc(otherMerchant)}" type="button">Thử truy cập chéo ${esc(otherMerchant)} (403)</button>
-        </div>`
-          : ""
-      }
-
       <section class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2>Nhật ký Kiểm toán Bất biến (${filteredEvents.length} sự kiện)</h2>
-            <p>Khóa chỉ ghi thêm ở mức cơ sở dữ liệu (cấm UPDATE/DELETE) · Diễn giải rõ ràng thay cho JSON thô</p>
+            <h2>Lịch sử thao tác trên hệ thống (${filteredEvents.length} dòng)</h2>
+            <p>Mọi thao tác kiểm tra, duyệt đơn và bật/tắt chia sẻ đều được lưu cố định, không ai sửa xóa được</p>
           </div>
           <div class="toolbar">
-            <input class="input" id="audit-order-filter" type="search" placeholder="Lọc theo mã đơn (VD: ORD-00047)" value="${esc(state.auditOrderFilter)}" style="min-width:210px;">
-            <button class="btn btn-sm btn-soft-brand" id="btn-export-evpack" type="button">Tải Gói Chứng Từ (JSON)</button>
+            <input class="input" id="audit-order-filter" type="search" placeholder="Tìm theo mã đơn (VD: ORD-00047)" value="${esc(state.auditOrderFilter)}" style="min-width:210px;">
+            <button class="btn btn-sm btn-soft-brand" id="btn-export-evpack" type="button">Tải hồ sơ chứng từ</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -1266,10 +1234,10 @@
             <thead>
               <tr>
                 <th>Thời gian</th>
-                <th>Hành động</th>
+                <th>Hoạt động</th>
                 <th>Người thực hiện</th>
-                <th>Mã đơn</th>
-                <th>Tóm tắt nghiệp vụ & Chứng từ</th>
+                <th>Đơn hàng</th>
+                <th>Chi tiết</th>
               </tr>
             </thead>
             <tbody>
@@ -1283,47 +1251,76 @@
                         <td class="num" style="white-space:nowrap;">${fmtDateTime(ev.created_at)}</td>
                         <td><span class="badge ${m.badge}">${esc(m.label)}</span></td>
                         <td style="font-weight:600;">${esc(ev.actor)}</td>
-                        <td class="mono">${ev.order_id ? `<a href="#" data-open-order="${esc(ev.order_id)}" style="color:#008744;font-weight:700;text-decoration:none;">${esc(ev.order_id)}</a>` : "—"}</td>
-                        <td style="font-size:12.5px;color:#334155;">${formatAuditSummary(ev)}</td>
+                        <td class="mono">${ev.order_id ? `<a href="#" data-open-order="${esc(ev.order_id)}" style="color:var(--brand);font-weight:700;text-decoration:none;">${esc(ev.order_id)}</a>` : "—"}</td>
+                        <td style="font-size:12.5px;color:var(--text-secondary);">${formatAuditSummary(ev)}</td>
                       </tr>`;
                       })
                       .join("")
-                  : '<tr><td colspan="5"><div class="empty-state">Chưa có sự kiện kiểm toán nào. Hãy chạy AI điều tra hoặc thay đổi Consent để thấy nhật ký cập nhật tức thì.</div></td></tr>'
+                  : '<tr><td colspan="5"><div class="empty-state">Chưa có thao tác mới nào được ghi nhận trong phiên này.</div></td></tr>'
               }
             </tbody>
           </table>
         </div>
       </section>
+
+      ${
+        !isOwner || isMerchantRole
+          ? `
+        <details class="tech-details">
+          <summary>
+            <span>Công cụ kiểm thử bảo mật phân quyền (dành cho giám khảo kỹ thuật)</span>
+            <span style="color:var(--text-muted);font-size:11.5px;">Mở xem ▾</span>
+          </summary>
+          <div class="tech-details-body">
+            <div style="font-size:12.5px;color:var(--text-secondary);">
+              Bấm các nút dưới đây để kiểm chứng máy chủ tự động chặn truy cập trái quyền bằng lỗi <strong>HTTP 403</strong> và lưu vết vào Lịch sử thao tác:
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              ${
+                !isOwner
+                  ? `<button class="btn btn-sm btn-soft-danger" id="btn-test-consent-403" type="button">Thử bật chia sẻ vay vốn trái quyền (Chặn 403)</button>`
+                  : ""
+              }
+              ${
+                isMerchantRole
+                  ? `<button class="btn btn-sm btn-soft-danger" id="btn-test-cross-tenant" data-target-mid="${esc(otherMerchant)}" type="button">Thử xem dữ liệu cửa hàng khác ${esc(otherMerchant)} (Chặn 403)</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        </details>`
+          : ""
+      }
     `;
   }
 
   function formatAuditSummary(ev) {
     const p = ev.payload || {};
     if (ev.action === "ai_order_investigated") {
-      return `Phân loại <strong>${esc(p.root_cause_name_vi || p.root_cause_code)}</strong> (${esc(p.priority)}) · Lệch ${fmtVnd(p.open_exposure_vnd)} · ${p.readonly_tools_used || 8} công cụ chỉ đọc, PII đã che ẩn.`;
+      return `Kiểm tra đơn: <strong>${esc(p.root_cause_name_vi || p.root_cause_code)}</strong> · ${p.open_exposure_vnd > 0 ? `Thiếu ${fmtVnd(p.open_exposure_vnd)}` : p.open_exposure_vnd < 0 ? `Thu dư ${fmtVnd(Math.abs(p.open_exposure_vnd))}` : "Khớp đủ"}.`;
     }
     if (ev.action === "cross_tenant_blocked") {
-      return `Đã chặn yêu cầu đọc chéo từ cửa hàng <strong>${esc(p.scoped_merchant_id)}</strong> sang <strong>${esc(p.attempted_merchant_id)}</strong> (HTTP 403).`;
+      return `Đã chặn yêu cầu xem chéo từ cửa hàng <strong>${esc(p.scoped_merchant_id)}</strong> sang <strong>${esc(p.attempted_merchant_id)}</strong>.`;
     }
     if (ev.action === "consent_modify_denied") {
-      return `Chặn vai trò <strong>${esc(p.role)}</strong> sửa quyền <strong>${esc(p.scope)}</strong> (chỉ Chủ cửa hàng được phép).`;
+      return `Đã chặn quyền <strong>${esc(p.role)}</strong> tự ý bật chia sẻ dữ liệu của Chủ cửa hàng.`;
     }
     if (ev.action === "file_ingested") {
-      return `Đã nạp tệp <strong>${esc(p.filename)}</strong> gồm ${esc(p.ingested_count)} đơn hàng${p.total_value_vnd ? ` (tổng ${fmtVnd(p.total_value_vnd)})` : ""}.`;
+      return `Tải lên file <strong>${esc(p.filename)}</strong> (${esc(p.ingested_count)} đơn hàng).`;
     }
     if (p.proof_ref) {
-      return `Đóng hồ sơ với mã chứng từ thực hiện <span class="mono">${esc(p.proof_ref)}</span>.`;
+      return `Hoàn tất hồ sơ với mã chứng từ <span class="mono">${esc(p.proof_ref)}</span>.`;
     }
     if (p.scope !== undefined) {
       const meta = CONSENT_META[p.scope]?.title || p.scope;
-      return `Phạm vi <strong>${esc(meta)}</strong> → ${p.granted ? "Đã bật chia sẻ" : "Đã khóa"}.`;
+      return `<strong>${esc(meta)}</strong> → ${p.granted ? "Đã bật" : "Đã tắt"}.`;
     }
     if (p.note) return esc(p.note);
     const ids = (ev.source_record_ids || []).slice(0, 4).join(", ");
-    return ids ? `Chứng từ liên quan: <span class="mono">${esc(ids)}</span>` : "Đã ghi nhận tuân thủ kiểm toán.";
+    return ids ? `Mã chứng từ: <span class="mono">${esc(ids)}</span>` : "Đã lưu lịch sử.";
   }
 
-  // ===== ORDER & AI INVESTIGATION DRAWER =====
+  // ===== ORDER & AI HELPER DRAWER (PROGRESSIVE DISCLOSURE) =====
   async function openOrderDrawer(orderId) {
     state.drawerOrderId = orderId;
     state.drawerDetail = null;
@@ -1332,8 +1329,8 @@
     backdrop.classList.add("open");
     backdrop.setAttribute("aria-hidden", "false");
     document.getElementById("drawer-order-title").textContent = `Đơn hàng ${orderId}`;
-    document.getElementById("drawer-order-sub").textContent = "Đang tải 5 chặng dòng tiền và chứng từ đối chiếu...";
-    document.getElementById("drawer-body").innerHTML = '<div class="empty-state">Đang truy xuất dữ liệu gốc...</div>';
+    document.getElementById("drawer-order-sub").textContent = "Đang kiểm tra đường đi của tiền...";
+    document.getElementById("drawer-body").innerHTML = '<div class="empty-state">Đang tải thông tin đơn hàng...</div>';
     document.getElementById("drawer-foot").innerHTML = "";
 
     try {
@@ -1341,7 +1338,7 @@
       state.drawerDetail = detail;
       renderDrawer();
     } catch (err) {
-      document.getElementById("drawer-body").innerHTML = `<div class="alert-box high"><div><strong>Lỗi tải chi tiết đơn:</strong> ${esc(err.message)}</div></div>`;
+      document.getElementById("drawer-body").innerHTML = `<div class="alert-box high"><div><strong>Không tải được đơn hàng:</strong> ${esc(err.message)}</div></div>`;
     }
   }
 
@@ -1358,17 +1355,43 @@
     const b = s.breakdown;
     const inv = state.drawerInvestigation;
     const canPropose = state.role === "merchant_accountant" || state.role === "merchant_owner";
+    const totalFees = Number(b.processing_fee_vnd || 0) + Number(b.commission_vnd || 0) + Number(b.withholding_vnd || 0) + Number(b.shipping_Fee_merchant_vnd || 0);
 
     document.getElementById("drawer-order-title").innerHTML =
-      `${esc(s.order_id)} · ${esc(s.root_cause_name_vi)} ${priorityBadge(s.priority)}`;
+      `Đơn ${esc(s.order_id)} · ${esc(s.root_cause_name_vi)} ${priorityBadge(s.priority)}`;
     document.getElementById("drawer-order-sub").textContent =
-      `${s.merchant_name} (${s.merchant_id}) · ${s.provider_code} · Khách hàng: ${s.buyer_masked.name} (${s.buyer_masked.phone} — PII đã che ẩn)`;
+      `${s.merchant_name} · Kênh ${s.provider_code} · Người mua: ${s.buyer_masked.name} (${s.buyer_masked.phone})`;
+
+    const diffHeadline =
+      s.open_exposure_vnd > 0
+        ? `Đang thiếu <strong>${fmtVnd(s.open_exposure_vnd)}</strong> chưa về tài khoản`
+        : s.open_exposure_vnd < 0
+        ? `Đang thu dư <strong>${fmtVnd(Math.abs(s.open_exposure_vnd))}</strong> cần hoàn hoặc đối trừ`
+        : s.is_exception
+        ? `Tiền thực nhận đã đủ nhưng <strong>sổ kế toán ghi nhận chưa khớp</strong>`
+        : `Đơn hàng bình thường — <strong>không bị thiếu tiền</strong>`;
 
     const bodyEl = document.getElementById("drawer-body");
     bodyEl.innerHTML = `
-      <!-- 5-Stage Money Flow Stepper -->
+      <!-- 1. 3-Second Plain-Vietnamese Summary Card -->
+      <div class="plain-summary-hero ${s.is_exception ? "is-exc" : "is-ok"}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:14.5px;color:var(--text);">${diffHeadline}</div>
+          <span class="badge ${s.requires_two_approvers && s.is_exception ? "badge-p0" : "badge-neutral"}">
+            ${s.requires_two_approvers && s.is_exception ? "Cần 2 người duyệt xử lý" : `Phụ trách: ${esc(s.default_owner_vi)}`}
+          </span>
+        </div>
+        <div class="math-grid" style="margin-top:4px;">
+          <div class="math-cell"><span>Khách thanh toán</span><strong class="num">${fmtVnd(b.customer_payable_vnd)}</strong></div>
+          <div class="math-cell"><span>Phí đối tác / sàn</span><strong class="num">-${fmtVnd(totalFees)}</strong></div>
+          <div class="math-cell"><span>Tiền phải về túi</span><strong class="num" style="color:var(--brand);">${fmtVnd(s.contractual_net_vnd)}</strong></div>
+          <div class="math-cell"><span>Thực tế đã nhận</span><strong class="num">${fmtVnd(s.actual_received_vnd)}</strong></div>
+        </div>
+      </div>
+
+      <!-- 2. 5-Stage Money Flow Stepper -->
       <div>
-        <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:8px;">Dòng tiền 5 chặng (Đơn hàng → Sổ kế toán)</div>
+        <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:8px;">Đường đi của tiền qua 5 bước</div>
         <div class="money-stepper">
           ${d.money_timeline
             .map(
@@ -1384,38 +1407,21 @@
         </div>
       </div>
 
-      <!-- Contract Math Transparency -->
-      <div>
-        <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:8px;">
-          Phép tính hợp đồng minh bạch (100% số nguyên VND · ${s.contract_id ? `HĐ ${esc(s.contract_id)}` : "Không qua cổng"})
-        </div>
-        <div class="math-grid">
-          <div class="math-cell"><span>Khách phải trả</span><strong class="num">${fmtVnd(b.customer_payable_vnd)}</strong></div>
-          <div class="math-cell"><span>Trợ giá sàn</span><strong class="num">${fmtVnd(b.discount_platform_vnd)}</strong></div>
-          <div class="math-cell"><span>Phí xử lý</span><strong class="num">-${fmtVnd(b.processing_fee_vnd)}</strong></div>
-          <div class="math-cell"><span>Hoa hồng & Khấu trừ</span><strong class="num">-${fmtVnd(b.commission_vnd + b.withholding_vnd)}</strong></div>
-          <div class="math-cell"><span>Đúng hợp đồng</span><strong class="num" style="color:#008744;">${fmtVnd(s.contractual_net_vnd)}</strong></div>
-          <div class="math-cell"><span>Thực nhận</span><strong class="num">${fmtVnd(s.actual_received_vnd)}</strong></div>
-          <div class="math-cell"><span>Chênh lệch mở</span><strong>${exposureSpan(s.open_exposure_vnd)}</strong></div>
-          <div class="math-cell"><span>Hạn trả (+1 ngày ân hạn)</span><strong class="num">${esc(s.expected_payout_date || "Tiền mặt")}${s.grace_limit_date ? ` (${esc(s.grace_limit_date)})` : ""}</strong></div>
-        </div>
-      </div>
-
       <!-- Fuzzy Transfer Candidates if TRANSFER_UNMATCHED -->
       ${
         s.transfer_candidates && s.transfer_candidates.length
           ? `
         <div class="alert-box info" style="flex-direction:column;gap:8px;">
-          <strong>Gợi ý khớp mờ báo có chuyển khoản thiếu mã đơn (${s.transfer_candidates.length} ứng viên):</strong>
+          <strong>Tìm thấy ${s.transfer_candidates.length} khoản chuyển khoản vào ngân hàng có số tiền rất giống đơn này:</strong>
           ${s.transfer_candidates
             .map(
               (tc) => `
-            <div style="width:100%;background:#fff;border:1px solid #bae6fd;border-radius:8px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div style="width:100%;background:var(--surface);border:1px solid var(--info-border);border-radius:8px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div>
-                <span class="mono" style="font-weight:700;">${esc(tc.statement_line_id)}</span> · Ngày ${esc(tc.booking_date)} · <strong>${fmtVnd(tc.amount_vnd)}</strong> · Người chuyển: ${esc(tc.counterparty_masked)}
-                <div style="font-size:11.5px;color:#475569;">${esc(tc.match_reasons.join(" · "))}</div>
+                Ngày ${esc(tc.booking_date)} · <strong>${fmtVnd(tc.amount_vnd)}</strong> · Người chuyển: ${esc(tc.counterparty_masked)}
+                <div style="font-size:11.5px;color:var(--text-secondary);">${esc(tc.match_reasons.join(" · "))}</div>
               </div>
-              <span class="badge badge-ok">Độ khớp ${tc.confidence_pct}%</span>
+              <span class="badge badge-ok">Giống ${tc.confidence_pct}%</span>
             </div>`
             )
             .join("")}
@@ -1423,81 +1429,89 @@
           : ""
       }
 
-      <!-- AI Agent Investigation Panel -->
+      <!-- 3. Friendly AI Helper Panel -->
       <div class="ai-panel">
         <div class="ai-panel-head">
           <div>
-            <strong style="font-size:14px;color:#064e3b;">Trợ lý AI Điều tra Chứng từ (8 công cụ chỉ đọc)</strong>
-            <div style="font-size:12px;color:#047857;">AI không tự cộng trừ tiền, không tự chi tiền/sửa sổ · Bắt buộc dẫn mã chứng từ gốc</div>
+            <strong style="font-size:14px;color:var(--text);">Trợ lý AI giải thích & hướng dẫn cách xử lý</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">Tự động kiểm tra hợp đồng, sao kê ngân hàng và lịch trả tiền của đối tác</div>
           </div>
           <button class="btn btn-primary btn-sm" id="btn-run-ai-inv" type="button">
-            ${inv ? "Chạy lại AI Điều tra" : "Chạy AI Điều tra ngay"}
+            ${inv ? "Kiểm tra lại" : "Nhờ AI giải thích ngay"}
           </button>
         </div>
 
         ${
           inv
             ? `
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="badge badge-ok">PII Đã Che Ẩn (NĐ 13/2023)</span>
-            <span class="badge badge-p3">${inv.readonly_tools_used} công cụ chỉ đọc</span>
-            <span class="badge ${inv.requires_two_approvers ? "badge-p0" : "badge-neutral"}">${inv.requires_two_approvers ? "Bắt buộc duyệt 2 cấp Maker-Checker" : "Duyệt 1 cấp"}</span>
-          </div>
           <div class="ai-explanation">${esc(inv.explanation_vi)}</div>
-          <div style="font-size:12.5px;color:#065f46;"><strong>Đề xuất hành động:</strong> ${esc(inv.recommended_action_vi)}</div>
-          <div>
-            <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:5px;">Mã chứng từ đã đối chiếu thật (${inv.cited_evidence_ids.length}):</div>
-            <div class="evidence-chips">
-              ${inv.cited_evidence_ids.map((id) => `<span class="ev-chip">${esc(id)}</span>`).join("")}
-            </div>
-          </div>
-          <div>
-            <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:5px;">Nhật ký thực thi 8 công cụ chỉ đọc (Tool Trace):</div>
-            <div class="tool-trace-list">
-              ${inv.tool_trace
-                .map(
-                  (t) => `
-                <div class="tool-trace-item">
-                  <div class="tool-name"><span>${esc(t.tool)}</span><span style="color:#64748b;font-weight:500;">${esc(t.mode)}</span></div>
-                  <div style="color:#334155;">${esc(t.summary)}</div>
-                </div>`
-                )
-                .join("")}
-            </div>
+          <div style="font-size:13px;color:var(--brand-ink);background:var(--surface);padding:10px 12px;border-radius:8px;border:1px solid var(--brand-border);">
+            <strong>Việc nên làm tiếp theo:</strong> ${esc(inv.recommended_action_vi)}
           </div>`
-            : `<div style="font-size:13px;color:#475569;">Bấm <strong>"Chạy AI Điều tra ngay"</strong> để trợ lý thực thi 8 công cụ tra cứu chỉ đọc, che ẩn PII người mua, trích dẫn mã chứng từ gốc và tạo lập luận nghiệp vụ.</div>`
+            : `<div style="font-size:12.75px;color:var(--text-secondary);">Bấm nút <strong>"Nhờ AI giải thích ngay"</strong> ở bên phải để xem nguyên nhân cụ thể và hướng dẫn đòi tiền từng bước.</div>`
         }
       </div>
 
-      <!-- Linked Source Records Summary -->
-      <div>
-        <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Chứng từ gốc liên kết (${s.evidence_ids.length} mã)</div>
-        <div class="evidence-chips">
-          ${s.evidence_ids.length ? s.evidence_ids.map((id) => `<span class="ev-chip">${esc(id)}</span>`).join("") : '<span style="color:#64748b;font-size:12.5px;">Chưa có chứng từ đối chiếu</span>'}
+      <!-- 4. Progressive Disclosure: Collapsible Technical Proof & 8-Tool Trace for Auditors/Judges -->
+      <details class="tech-details">
+        <summary>
+          <span>Xem chi tiết chứng từ gốc & nhật ký kiểm tra kỹ thuật (${s.evidence_ids.length} mã chứng từ)</span>
+          <span style="color:var(--text-muted);font-size:11.5px;">Mở xem ▾</span>
+        </summary>
+        <div class="tech-details-body">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);">
+            <span>Hợp đồng áp dụng: <strong class="mono">${esc(s.contract_id || "Tiền mặt")}</strong></span>
+            <span>· Hạn thanh toán (+1 ngày ân hạn): <strong class="num">${esc(s.expected_payout_date || "Trong ngày")}${s.grace_limit_date ? ` (${esc(s.grace_limit_date)})` : ""}</strong></span>
+            <span>· Trợ giá sàn: <strong class="num">${fmtVnd(b.discount_platform_vnd)}</strong></span>
+          </div>
+          <div>
+            <div style="font-size:11.5px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Mã chứng từ đối chiếu:</div>
+            <div class="evidence-chips">
+              ${s.evidence_ids.length ? s.evidence_ids.map((id) => `<span class="ev-chip">${esc(id)}</span>`).join("") : '<span style="color:var(--text-muted);font-size:12px;">Chưa có mã chứng từ</span>'}
+            </div>
+          </div>
+          ${
+            inv
+              ? `
+            <div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Nhật ký 8 bước tra cứu chỉ đọc của AI (đã che thông tin cá nhân theo NĐ 13/2023):</div>
+              <div class="tool-trace-list">
+                ${inv.tool_trace
+                  .map(
+                    (t) => `
+                  <div class="tool-trace-item">
+                    <div class="tool-name"><span>${esc(t.tool)}</span><span style="color:var(--text-muted);font-weight:500;">${esc(t.mode)}</span></div>
+                    <div style="color:var(--text-secondary);">${esc(t.summary)}</div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+              : ""
+          }
         </div>
-      </div>
+      </details>
     `;
 
     const footEl = document.getElementById("drawer-foot");
     const hasOpenApp = (d.existing_approvals || []).some((a) => a.status !== "REJECTED" && a.status !== "CLOSED");
     footEl.innerHTML = `
-      <button class="btn btn-sm" id="btn-drawer-download-ev" type="button">Tải Gói Chứng Từ (JSON)</button>
+      <button class="btn btn-sm" id="btn-drawer-download-ev" type="button">Tải file bằng chứng</button>
       <div style="display:flex;align-items:center;gap:8px;">
         ${
           s.is_exception && canPropose
-            ? `<button class="btn btn-primary btn-sm" id="btn-drawer-create-proposal" type="button">${hasOpenApp ? "Mở hồ sơ trong Hàng đợi duyệt →" : "Tạo đề xuất & Đẩy hàng đợi duyệt"}</button>`
+            ? `<button class="btn btn-primary btn-sm" id="btn-drawer-create-proposal" type="button">${hasOpenApp ? "Xem trong mục Chờ duyệt →" : "Tạo yêu cầu xử lý & Duyệt"}</button>`
             : !canPropose && s.is_exception
-            ? `<span style="font-size:12px;color:#64748b;">Vai trò ${esc(currentRoleObj().label_vi)} chỉ xem — không tạo đề xuất chi tiền hộ cửa hàng.</span>`
-            : '<span class="badge badge-ok">Đơn sạch · Không cần mở hồ sơ xử lý</span>'
+            ? `<span style="font-size:12px;color:var(--text-muted);">Góc nhìn ${esc(currentRoleObj().label_vi)} chỉ xem — không tạo yêu cầu hộ cửa hàng.</span>`
+            : '<span class="badge badge-ok">Đơn ổn định · Không cần xử lý</span>'
         }
       </div>
     `;
 
-    // Wire drawer buttons
     document.getElementById("btn-run-ai-inv")?.addEventListener("click", async () => {
       const btn = document.getElementById("btn-run-ai-inv");
       btn.disabled = true;
-      btn.textContent = "Đang gọi 8 công cụ chỉ đọc...";
+      btn.textContent = "Đang kiểm tra...";
       try {
         const res = await apiFetch(
           `/v2/merchants/${encodeURIComponent(state.merchantId)}/orders/${encodeURIComponent(s.order_id)}/investigate`,
@@ -1507,7 +1521,7 @@
         await loadCurrentData();
         renderChrome();
         renderDrawer();
-        showToast(`AI đã hoàn tất điều tra đơn ${s.order_id} với ${res.investigation.cited_evidence_ids.length} mã chứng từ.`);
+        showToast(`Đã kiểm tra xong đơn ${s.order_id}.`);
       } catch (err) {
         showToast(err.message, "error");
         renderDrawer();
@@ -1530,7 +1544,7 @@
         renderChrome();
         closeOrderDrawer();
         switchView("approvals");
-        showToast(`Đã tạo đề xuất ${res.approval.approval_id} cho đơn ${s.order_id} và đưa vào hàng đợi duyệt.`);
+        showToast(`Đã đưa đơn ${s.order_id} vào mục Chờ duyệt xử lý.`);
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -1550,10 +1564,10 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `RevGuard_EvidencePack_${state.merchantId}_${orderId}.json`;
+      a.download = `RevGuard_HoSoChungTu_${state.merchantId}_${orderId}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast(`Đã xuất gói chứng từ JSON cho đơn ${orderId}.`);
+      showToast(`Đã tải hồ sơ chứng từ đơn ${orderId}.`);
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1573,7 +1587,6 @@
   }
 
   function bindViewEvents(root) {
-    // Channel bar click -> filter exceptions by channel
     root.querySelectorAll("[data-filter-channel]").forEach((el) => {
       el.addEventListener("click", () => {
         state.orderChannel = el.dataset.filterChannel;
@@ -1583,7 +1596,6 @@
       });
     });
 
-    // Open order drawer clicks
     root.querySelectorAll("[data-open-order]").forEach((el) => {
       el.addEventListener("click", (e) => {
         e.preventDefault();
@@ -1592,12 +1604,12 @@
       });
     });
 
-    // Shortcuts to exceptions view
-    root.querySelector("#ribbon-view-all-btn")?.addEventListener("click", () => {
-      state.orderOnlyExc = false;
+    root.querySelector("#kpi-jump-exceptions")?.addEventListener("click", () => {
+      state.orderOnlyExc = true;
       state.orderPriority = "ALL";
       switchView("exceptions");
     });
+
     root.querySelector("#goto-exceptions-btn")?.addEventListener("click", () => {
       state.orderOnlyExc = true;
       state.orderPriority = "ALL";
@@ -1645,7 +1657,7 @@
           renderChrome();
           renderView();
           const stLabel = APPROVAL_STATUS_VI[res.approval.status]?.label || res.approval.status;
-          showToast(`Cập nhật hồ sơ ${aid}: ${stLabel}.`);
+          showToast(`Đã cập nhật: ${stLabel}.`);
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -1664,7 +1676,7 @@
           await loadCurrentData();
           renderChrome();
           renderView();
-          showToast(`Đã đóng hồ sơ ${aid} kèm mã chứng từ ${proof_ref}.`);
+          showToast(`Đã hoàn tất hồ sơ với mã chứng từ ${proof_ref}.`);
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -1675,7 +1687,7 @@
     root.querySelector("#btn-upload-submit")?.addEventListener("click", async () => {
       const inp = document.getElementById("csv-file-input");
       if (!inp?.files?.length) {
-        showToast("Vui lòng chọn file .csv hoặc .xlsx trước khi tải lên.", "warn");
+        showToast("Bạn hãy chọn một file .csv hoặc .xlsx trước nhé.", "warn");
         return;
       }
       const fd = new FormData();
@@ -1689,7 +1701,7 @@
         await loadCurrentData();
         renderChrome();
         renderView();
-        showToast(`Đã nạp ${res.ingested_count} đơn từ ${res.filename}.`);
+        showToast(`Đã đọc xong ${res.ingested_count} đơn từ file ${res.filename}.`);
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -1713,7 +1725,7 @@
         await loadCurrentData();
         renderChrome();
         renderView();
-        showToast(`Đã nạp nhanh 3 đơn mẫu vào cửa hàng ${state.merchantId}.`);
+        showToast("Đã nạp thử thành công 3 đơn hàng mẫu.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -1757,7 +1769,7 @@
           await loadCurrentData();
           renderChrome();
           renderView();
-          showToast(`Đã ${granted ? "bật" : "thu hồi"} quyền chia sẻ thành công (đã lưu Nhật ký kiểm toán).`);
+          showToast(`Đã ${granted ? "bật" : "tắt"} chia sẻ dữ liệu thành công.`);
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -1773,7 +1785,7 @@
       } catch (err) {
         await loadCurrentData();
         renderView();
-        showToast(`Kiểm chứng thành công: ${err.message}`, "warn");
+        showToast(`Đã chặn đúng quy định: ${err.message}`, "warn");
       }
     });
 
@@ -1784,7 +1796,7 @@
       } catch (err) {
         await loadCurrentData();
         renderView();
-        showToast(`Kiểm chứng bảo mật thành công: ${err.message}`, "warn");
+        showToast(`Đã chặn xem chéo cửa hàng khác: ${err.message}`, "warn");
       }
     });
 
@@ -1809,7 +1821,6 @@
 
   // ===== BOOTSTRAP =====
   async function init() {
-    // Theme toggle (Executive Light default / optional Obsidian Dark)
     const savedTheme = localStorage.getItem("revguard_theme") || "light";
     if (savedTheme === "dark") document.documentElement.setAttribute("data-theme", "dark");
     document.getElementById("theme-toggle-btn")?.addEventListener("click", () => {
@@ -1847,7 +1858,6 @@
       }
     });
 
-    // Respect hash redirects from legacy links
     const hash = (location.hash || "").replace("#", "");
     if (["command", "exceptions", "approvals", "aml", "upload", "portfolio", "governance"].includes(hash)) {
       state.activeView = hash;
@@ -1869,7 +1879,7 @@
       document.getElementById("app-content").innerHTML = `
         <div class="alert-box high">
           <div>
-            <strong>Không thể kết nối máy chủ RevGuard.</strong> Hãy đảm bảo đã khởi chạy <span class="mono">uvicorn api.main:app --reload</span>. (${esc(err.message)})
+            <strong>Chưa kết nối được dữ liệu.</strong> Vui lòng tải lại trang hoặc kiểm tra máy chủ (${esc(err.message)}).
           </div>
         </div>`;
     }
