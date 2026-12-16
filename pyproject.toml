@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "api.main:app"
+entrypoint = "app:app"
 
 [tool.vercel.scripts]
 build = "python vercel_build.py"

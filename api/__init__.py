@@ -15,7 +15,14 @@ from api.approval import (
 )
 from api.audit import list_audit_events, record_audit_event
 from api.consent import get_consents, is_consent_granted, set_consent
-from api.main import app
+
+
+def __getattr__(name: str):
+    if name == "app":
+        from api.main import app as _app
+
+        return _app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "ApprovalNotFoundError",
