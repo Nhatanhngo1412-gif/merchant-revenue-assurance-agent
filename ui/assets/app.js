@@ -38,11 +38,11 @@
   };
 
   const PRIORITY_PLAIN_VI = {
-    P0: { label: "Báo động", cls: "badge-p0", tip: "Liên quan trực tiếp tiền của khách mua (thu trùng, chưa hoàn tiền)" },
-    P1: { label: "Nghiêm trọng", cls: "badge-p1", tip: "Tiền hàng quá hạn chưa về hoặc chênh lệch tiền thực nhận" },
+    P0: { label: "Khẩn cấp", cls: "badge-p0", tip: "Liên quan trực tiếp tiền của khách mua (thu trùng, chưa hoàn tiền)" },
+    P1: { label: "Ưu tiên cao", cls: "badge-p1", tip: "Tiền hàng quá hạn chưa về hoặc chênh lệch tiền thực nhận" },
     P2: { label: "Cảnh báo", cls: "badge-p2", tip: "Đối tác trừ sai phí, phạt nhầm hoặc chuyển khoản thiếu mã đơn" },
     P3: { label: "Nhắc sổ sách", cls: "badge-p3", tip: "Tiền đã về đủ, chỉ còn sổ sách nội bộ chưa ghi nhận phí/hoa hồng" },
-    P4: { label: "Bình thường", cls: "badge-p4", tip: "Đã khớp đủ hoặc đang chờ tiền về đúng lịch hẹn" },
+    P4: { label: "Đơn ổn định", cls: "badge-p4", tip: "Đã khớp đủ hoặc đang chờ tiền về đúng lịch hẹn" },
   };
 
   const AUDIT_ACTION_VI = {
@@ -743,11 +743,6 @@
       );
     }
 
-    const cnt = { P0: 0, P1: 0, P2: 0, P3: 0, P4: 0 };
-    ws.orders.forEach((o) => {
-      if (cnt[o.priority] !== undefined) cnt[o.priority] += 1;
-    });
-
     const rcOptions = ws.root_cause_breakdown
       .map((r) => `<option value="${esc(r.code)}" ${state.orderRootCause === r.code ? "selected" : ""}>${esc(r.name_vi)} (${r.count})</option>`)
       .join("");
@@ -757,7 +752,7 @@
         <div class="card-header">
           <div class="card-title-wrap">
             <h2>Danh sách đơn của ${esc(ws.merchant.merchant_name)} (${list.length} đơn)</h2>
-            <p>Chọn mức độ bên dưới để xem ngay các đơn Báo động, Nghiêm trọng, Cảnh báo hoặc Bình thường</p>
+            <p>Lọc nhanh các đơn theo mức độ ưu tiên xử lý hoặc xem lại toàn bộ đơn bán hàng</p>
           </div>
         </div>
         <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
@@ -776,13 +771,13 @@
           </div>
 
           <div class="chip-bar" id="priority-chip-bar">
-            <button class="chip ${state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="1" data-prio="ALL" type="button">Đơn có vấn đề (${ws.kpis.exception_orders})</button>
+            <button class="chip ${state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="1" data-prio="ALL" type="button">Đơn đang lệch (${ws.kpis.exception_orders})</button>
             <button class="chip ${!state.orderOnlyExc && state.orderPriority === "ALL" ? "active" : ""}" data-exc="0" data-prio="ALL" type="button">Tất cả đơn (${ws.kpis.total_orders})</button>
-            <button class="chip ${state.orderPriority === "P0" ? "active" : ""}" data-exc="1" data-prio="P0" type="button">Báo động (${cnt.P0})</button>
-            <button class="chip ${state.orderPriority === "P1" ? "active" : ""}" data-exc="1" data-prio="P1" type="button">Nghiêm trọng (${cnt.P1})</button>
-            <button class="chip ${state.orderPriority === "P2" ? "active" : ""}" data-exc="1" data-prio="P2" type="button">Cảnh báo (${cnt.P2})</button>
-            <button class="chip ${state.orderPriority === "P3" ? "active" : ""}" data-exc="1" data-prio="P3" type="button">Nhắc sổ sách (${cnt.P3})</button>
-            <button class="chip ${state.orderPriority === "P4" ? "active" : ""}" data-exc="0" data-prio="P4" type="button">Bình thường (${cnt.P4})</button>
+            <button class="chip ${state.orderPriority === "P0" ? "active" : ""}" data-exc="1" data-prio="P0" type="button">Khẩn cấp</button>
+            <button class="chip ${state.orderPriority === "P1" ? "active" : ""}" data-exc="1" data-prio="P1" type="button">Ưu tiên cao</button>
+            <button class="chip ${state.orderPriority === "P2" ? "active" : ""}" data-exc="1" data-prio="P2" type="button">Cảnh báo</button>
+            <button class="chip ${state.orderPriority === "P3" ? "active" : ""}" data-exc="1" data-prio="P3" type="button">Nhắc sổ sách</button>
+            <button class="chip ${state.orderPriority === "P4" ? "active" : ""}" data-exc="0" data-prio="P4" type="button">Đơn ổn định</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -1115,7 +1110,7 @@
             <input class="input" id="portfolio-search-input" type="search" placeholder="Tìm tên quán, ngành, tỉnh thành..." value="${esc(state.portfolioQuery)}" style="min-width:220px;">
             <div class="chip-bar" id="portfolio-filter-bar">
               <button class="chip ${state.portfolioFilter === "ALL" ? "active" : ""}" data-pf="ALL" type="button">Tất cả (40)</button>
-              <button class="chip ${state.portfolioFilter === "P0" ? "active" : ""}" data-pf="P0" type="button">Có đơn Báo động</button>
+              <button class="chip ${state.portfolioFilter === "P0" ? "active" : ""}" data-pf="P0" type="button">Có đơn khẩn cấp</button>
               <button class="chip ${state.portfolioFilter === "AML" ? "active" : ""}" data-pf="AML" type="button">Trộn tiền cá nhân</button>
               <button class="chip ${state.portfolioFilter === "UNLOCKED" ? "active" : ""}" data-pf="UNLOCKED" type="button">Đã mở vay vốn</button>
             </div>
