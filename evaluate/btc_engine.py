@@ -314,8 +314,8 @@ class OfficialDatasetEngine:
                 cat, risk, label_vi, advice = (
                     "OWNER_TOPUP",
                     "high",
-                    "Chủ hộ bổ sung vốn lưu động (AML)",
-                    "Ghi nhận nguồn vốn góp chủ sở hữu (không phải doanh thu); RM tư vấn tách tài khoản kinh doanh riêng và kiểm tra nguồn tiền.",
+                    "Chủ cửa hàng tự nạp thêm vốn",
+                    "Khoản tiền chủ quán tự bỏ thêm vốn (không phải tiền bán hàng); nên dùng riêng một tài khoản kinh doanh để dễ theo dõi lãi lỗ.",
                 )
             else:
                 cat, risk, label_vi, advice = (
@@ -837,7 +837,7 @@ class OfficialDatasetEngine:
                     "product": "VPBank SmartPOS / SoftPOS",
                     "priority": "Cao" if card.get("exceptions", 0) > 0 else "Trung bình",
                     "fee_note": "Biểu phí thẻ công bố 01/08/2026 (nội địa ưu đãi, tích hợp đối soát tập trung)",
-                    "reason": f"Ghi nhận {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} ngoại lệ) và {cash.get('exceptions', 0)} ca hụt két tiền mặt; chuyển về SmartPOS giúp chốt sổ tự động theo ca.",
+                    "reason": f"Có {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và {cash.get('exceptions', 0)} ca thiếu tiền mặt; dùng SmartPOS giúp chốt tiền tự động cuối ca.",
                 }
             )
 
@@ -849,7 +849,7 @@ class OfficialDatasetEngine:
                     "product": "VPBank EcomPay Gateway",
                     "priority": "Cao" if ew.get("exceptions", 0) >= 2 else "Trung bình",
                     "fee_note": "Cổng thanh toán tập trung, đối soát 1 bảng kê duy nhất (giả định gói SME)",
-                    "reason": f"Đang phân tán qua nhiều ví/cổng ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} ngoại lệ phí/chậm payout); gom về EcomPay rút gọn lịch trả tiền.",
+                    "reason": f"Đang thu lẻ qua nhiều ví ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} đơn lệch phí hoặc trễ tiền); gom về một cổng giúp tiền về gọn hơn.",
                 }
             )
 
@@ -909,8 +909,8 @@ class OfficialDatasetEngine:
                 {
                     "code": "HIGH_REFUND_DISPUTE",
                     "severity": "high",
-                    "title": "Tỷ lệ hoàn tiền / tranh chấp cao",
-                    "detail": f"{refund_count} đơn hoàn tiền/hủy/chargeback ({refund_rate_dec}% tổng đơn) — cần rà soát rủi ro tranh chấp thẻ theo thời hạn NHNN.",
+                    "title": "Nhiều đơn hoàn tiền hoặc hủy đơn",
+                    "detail": f"Có {refund_count} đơn hoàn tiền hoặc khiếu nại ({refund_rate_dec}% tổng đơn) — cần kiểm tra lại để tránh thất thoát.",
                 }
             )
         if card_anomalies >= 1:
@@ -918,8 +918,8 @@ class OfficialDatasetEngine:
                 {
                     "code": "ACQUIRER_CARD_MISMATCH",
                     "severity": "medium",
-                    "title": "Bất thường đối khớp thẻ / POS",
-                    "detail": f"Phát hiện {card_anomalies} đơn báo thành công giả, gắn nhầm mã hoặc chargeback cần kiểm tra log thiết bị thanh toán.",
+                    "title": "Lưu ý giao dịch quẹt thẻ / POS",
+                    "detail": f"Có {card_anomalies} đơn máy quẹt thẻ báo lỗi hoặc sai mã đơn — nên kiểm tra lại hóa đơn in từ máy POS.",
                 }
             )
         if aml_alerts:
@@ -928,8 +928,8 @@ class OfficialDatasetEngine:
                 {
                     "code": "MIXED_CASHFLOW_AML",
                     "severity": "high" if topup_sum > 0 else "medium",
-                    "title": "Dấu hiệu trộn dòng tiền cá nhân / AML",
-                    "detail": f"Có {len(aml_alerts)} dòng tiền nạp vốn hoặc chuyển khoản không rõ mã đơn (tổng {_format_vnd(sum(a['amount_vnd'] for a in aml_alerts))}); đã phân loại riêng ngoài doanh thu.",
+                    "title": "Có tiền cá nhân chuyển chung vào tài khoản bán hàng",
+                    "detail": f"Phát hiện {len(aml_alerts)} khoản nạp vốn hoặc chuyển khoản thiếu mã đơn ({_format_vnd(sum(a['amount_vnd'] for a in aml_alerts))}) — đã tách riêng để không tính nhầm vào doanh thu.",
                 }
             )
 
