@@ -1,0 +1,17 @@
+[project]
+name = "merchant-revenue-assurance-agent"
+version = "0.2.0"
+description = "RevGuard — AI Merchant Revenue Assurance Agent (VPBank Hack4Biz 2026)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pydantic>=2.8.0",
+    "python-dotenv>=1.0.1",
+    "openpyxl>=3.1.2",
+    "openai>=1.40.0",
+    "httpx>=0.27.0",
+]
+
+[tool.vercel]
+entrypoint = "api.main:app"
