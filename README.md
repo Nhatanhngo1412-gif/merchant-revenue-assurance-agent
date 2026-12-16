@@ -74,13 +74,13 @@ uvicorn api.main:app --reload
 
 Mở trình duyệt vào: **`http://127.0.0.1:8000/`** (tự chuyển hướng sang `/ui/`).
 
-### Checklist bấm test nhanh 5 tab trên Web
+### Checklist bấm test nhanh Hệ thống RevGuard thống nhất (4 vai trò · 2.400 đơn thật)
 
-1. **Tab `Bank RM`:** Chọn `MCH-018` (`Tạp hóa Minh Anh`), kiểm tra khối `SME Lending (Verified Revenue)` mặc định hiển thị **`Đã khóa`**.
-2. **Tab `Consent & Audit`:** Bật công tắc `SME_LENDING_VERIFIED_REVENUE` cho `MCH-018` → quay lại `Bank RM` xác nhận khối SME Lending mở khóa ngay; bấm `Export Evidence Pack (JSON)` cho `ORD-00047`.
-3. **Tab `Upload CSV`:** Bấm `Nạp file mẫu (sample_upload.csv)` → kiểm tra nạp đơn thành công và ghi thêm sự kiện vào Audit Log.
-4. **Tab `Sức khỏe & Command`:** Kiểm tra phân tích theo `channel_code`, gợi ý `VPBank Fit` (`MCH-018 → MerchantQR + SoftPOS`, `MCH-011 → EcomPay`) và nút `Kiểm tra Dashboard API`.
-5. **Tab `Phê duyệt / Từ chối`:** Trong `Hàng đợi ngoại lệ`, tạo đề xuất cho `ORD-00047` hoặc `ORD-00373` → bấm **Approve lần 1** (chuyển trạng thái `Chờ người duyệt 2`) → đổi tên `Người duyệt` ở góc trên phải rồi bấm **Approve lần 2** → nhập mã chứng từ đóng ca → kiểm tra toàn bộ lịch sử ghi vào bảng `Nhật ký kiểm toán`.
+1. **Tổng quan & Đối soát (`Kế toán cửa hàng` — `MCH-018 Organic Góc Bếp`):** Xem KPI thực (`13.799.085đ` hợp đồng, `86,44%` khớp), biểu đồ cột ngang 6 kênh, cảnh báo AML (`80.000.000đ` nạp vốn), gợi ý VPBank Fit và hàng đợi ngoại lệ 22 nhóm nguyên nhân.
+2. **Ngăn điều tra AI Agent 8 công cụ (`ORD-00047` / `ORD-00373` / `ORD-02186`):** Bấm trực tiếp một đơn lệch → xem dòng tiền 5 chặng & phép tính hợp đồng số nguyên VND → bấm **`Chạy AI Điều tra ngay`** → kiểm tra 8 công cụ chỉ đọc, nhãn che ẩn PII (Nghị định 13/2023), mã chứng từ gốc và tạo đề xuất duyệt.
+3. **Phê duyệt 2 cấp (`Maker-Checker`):** Vào **`Phê duyệt 2 cấp`** → bấm **Phê duyệt bước 1** bằng tài khoản Kế toán → thử bấm duyệt bước 2 cùng tài khoản để xác nhận chặn tự duyệt (`HTTP 409`) → đổi vai trò sang **`Chủ cửa hàng`** (góc trên phải) để duyệt độc lập bước 2 → nhập mã chứng từ thực hiện đóng hồ sơ.
+4. **Cổng QHKH VPBank (`Chuyên viên QHKH VPBank`):** Đổi vai trò ở góc trên phải → mở **`Danh mục 40 cửa hàng`** (2.400 đơn thật, tổng GMV `1,57 tỷ`, rò rỉ `79,97 triệu`, 29 cảnh báo AML), kiểm tra khối **`Doanh thu xét vay SME`** mặc định **`Đã khóa`** và xác nhận Bank RM bị chặn **`HTTP 403`** nếu thử tự bật Consent.
+5. **Chủ cửa hàng bật Consent & Kiểm thử chặn đọc chéo (`403`):** Đổi sang **`Chủ cửa hàng`** → vào **`Consent vay SME & Kiểm toán`** → bật **`Chia sẻ doanh thu xác thực vay SME`** → quay lại `Bank RM` thấy doanh thu xác thực mở khóa tức thì; bấm **`Thử truy cập chéo MCH-011 (403)`** và kiểm tra toàn bộ vết thao tác tiếng Việt trong **Nhật ký Kiểm toán bất biến** + tải `Evidence Pack (JSON)`.
 
 ## 4. Biến môi trường
 
@@ -107,8 +107,8 @@ python -m unittest discover -s tests -v
 pytest -v
 ~~~
 
-- **Tổng hợp kiểm thử:** `53/53` test PASS (`test_schemas`, `test_data_layer`, `test_identity_graph`, `test_security_isolation`, `test_forecast_evaluate`, `test_agent_api`, `test_us09_merchant_health`, `test_us10_approval_audit`, `test_gates_e2e`), gồm kiểm định **`50/50` tập `dataset/practice_set/practice_t2_payouts.csv`** của BTC và `0` rò rỉ PII / chéo merchant.
-- **UI tích hợp (5 tab):** `uvicorn api.main:app --reload` → mở `http://127.0.0.1:8000/` (`Bank RM`, `Consent & Audit`, `Upload CSV`, `Sức khỏe & Command Center`, `Phê duyệt / Từ chối`).
+- **Tổng hợp kiểm thử:** `57/57` test PASS (`53` test nền tảng Sprint 1 + `4` test Sprint 2 trong `test_v2_platform.py` kiểm định đủ **2.400 đơn thật**, **22/22 nhóm lỗi**, **`50/50` tập luyện tập**, **`145/145` COD**, RBAC `403` chặn đọc chéo/chặn Bank RM tự sửa Consent, và Maker-Checker `409` chặn tự duyệt bước 2).
+- **Hệ thống Web thống nhất (4 vai trò RBAC):** `uvicorn api.main:app --reload` → mở `http://127.0.0.1:8000/` (Merchant Portal, Phê duyệt 2 cấp Maker-Checker, Cảnh báo AML & Dòng tiền, Upload CSV/Excel, Cổng Bank RM 40 cửa hàng, Consent & Nhật ký Kiểm toán bất biến).
 
 Kết quả trên 5 đơn sandbox (`SANDBOX_AS_OF_DATE = 2026-12-02`):
 

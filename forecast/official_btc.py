@@ -126,7 +126,11 @@ def evaluate_btc_practice_set(dataset_dir: Path | str) -> dict[str, Any]:
     practice_oids = [row["order_id"] for row in practice_rows]
     oid_placeholders = ",".join("?" for _ in practice_oids)
 
-    conn = sqlite3.connect(db_path)
+    ro_uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(ro_uri, uri=True)
+    except sqlite3.OperationalError:
+        conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
         orders = {
