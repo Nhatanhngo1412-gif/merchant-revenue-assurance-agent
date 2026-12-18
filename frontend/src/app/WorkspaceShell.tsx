@@ -3,7 +3,6 @@ import {
   CheckSquare,
   Cpu,
   FileSpreadsheet,
-  Globe,
   Moon,
   Scale,
   Shield,
@@ -20,6 +19,18 @@ import { useTheme } from "../providers/ThemeProvider";
 import { UserRoleKey } from "../shared/storage/tokenStore";
 import { BrandLogo } from "../shared/ui/BrandLogo";
 import { CustomSelect, SelectOption } from "../shared/ui/CustomSelect";
+
+function getInitials(actorName: string): string {
+  const clean = actorName.split("(")[0].trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "RG";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[parts.length - 2][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+}
+
+function getShortActorName(actorName: string): string {
+  return actorName.split("(")[0].trim() || actorName;
+}
 
 export function WorkspaceShell() {
   const { theme, toggleTheme } = useTheme();
@@ -61,6 +72,9 @@ export function WorkspaceShell() {
       })),
     [locale],
   );
+
+  const shortActor = getShortActorName(session.actorName);
+  const initials = getInitials(session.actorName);
 
   return (
     <div className="app-shell">
@@ -158,39 +172,57 @@ export function WorkspaceShell() {
                 <Cpu size={15} className="nav-item-icon" aria-hidden="true" />
                 <span>{t("tabAgentSettings")}</span>
               </span>
+              <span
+                className={`nav-engine-tag${isLiveConfigured ? " is-live" : ""}`}
+                translate="no"
+              >
+                {isLiveConfigured ? (
+                  <>
+                    <span className="nav-live-dot" aria-hidden="true" />
+                    Live
+                  </>
+                ) : (
+                  "8-Tool"
+                )}
+              </span>
             </NavLink>
           </nav>
         </div>
 
         <div className="sidebar-footer">
-          <div className="sidebar-utility-row">
-            <NavLink
-              to="/settings"
-              className={`ai-status-pill${isLiveConfigured ? " is-live" : ""}`}
-              title="Cấu hình Custom LLM API"
-            >
-              <span className="ai-status-dot" aria-hidden="true" />
-              <span>{isLiveConfigured ? t("agentLive") : t("agentOffline")}</span>
-            </NavLink>
+          <div className="operator-bar">
+            <div className="operator-identity">
+              <span className="operator-avatar" aria-hidden="true" translate="no">
+                {initials}
+              </span>
+              <div className="operator-text">
+                <span className="operator-name">{shortActor}</span>
+                <span className="operator-scope mono" translate="no">
+                  {session.merchantId}
+                </span>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              className="btn btn-sm btn-has-icon"
-              onClick={toggleLocale}
-              aria-label="Chuyển đổi ngôn ngữ VI/EN"
-            >
-              <Globe size={13} aria-hidden="true" />
-              <span translate="no">{locale.toUpperCase()}</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-icon"
-              onClick={toggleTheme}
-              aria-label="Chuyển giao diện Sáng / Tối"
-            >
-              {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-            </button>
+            <div className="pref-group" role="group" aria-label="Tuỳ chọn ngôn ngữ và giao diện">
+              <button
+                type="button"
+                className="pref-btn mono"
+                onClick={toggleLocale}
+                aria-label="Chuyển đổi ngôn ngữ VI/EN"
+                translate="no"
+              >
+                {locale.toUpperCase()}
+              </button>
+              <span className="pref-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="pref-btn"
+                onClick={toggleTheme}
+                aria-label="Chuyển giao diện Sáng / Tối"
+              >
+                {theme === "light" ? <Moon size={13} /> : <Sun size={13} />}
+              </button>
+            </div>
           </div>
         </div>
       </aside>

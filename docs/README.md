@@ -1,23 +1,11 @@
-# Tài liệu Dự án & Bộ Deliverables VPBank Hack4Biz (`docs`)
+# `docs` — Project Deliverables, Architecture & Brand Design
 
-Lưu trữ toàn bộ tài liệu BRD, Sơ đồ quy trình nghiệp vụ As-Is/To-Be, User Stories, Kịch bản Demo, Đặc tả OpenAPI (`api_spec/`), Thiết kế Thương hiệu/Logo/Wireframe (`design/`) và Kiến trúc hệ thống (`architecture/`).
+Official VPBank Hack4Biz 2026 Topic 2 documentation, architecture diagrams, brand design tokens, and UI mockups.
 
-## Thành phần trong thư mục
-
-- `.gitkeep`
-- `BRD_AI_Merchant_Revenue_Assurance.docx`
-- `BRD_AI_Merchant_Revenue_Assurance.md`
-- `BRD_AI_Merchant_Revenue_Assurance.pdf`
-- `Business_Flow_Diagram_RevGuard.docx`
-- `Business_Flow_Diagram_RevGuard.pdf`
-- `DEMO_SCRIPT.md`
-- `User_Stories_and_Use_Cases.md`
-- `Wireframe_UI_Mockup_RevGuard.docx`
-- `Wireframe_UI_Mockup_RevGuard.pdf`
-- `api_spec`
-- `architecture`
-- `brd_overview_diagram.png`
-- `design`
-- `diagrams`
-- `sample_upload.csv`
-- `screenshots`
+## Subfolders & Key Documents
+- `architecture/` — Full-stack layered monorepo & Cloudflare D1 edge architecture (`SYSTEM_ARCHITECTURE.md`).
+- `design/` — Brand Design (`BRAND_DESIGN.md`), Geometric Lotus-Ledger SVG Logo Spec (`LOGO_SPEC.md`), and Wireframes (`WIREFRAMES.md`).
+- `api_spec/` — OpenAPI 3.1 specification (`openapi.yaml`).
+- `diagrams/` — As-Is / To-Be BPMN business flows, Sequence Diagrams, and ERD.
+- `screenshots/` — Verified production UI captures from `https://revguard.onlydevs.online`.
+- `BRD_AI_Merchant_Revenue_Assurance.*`, `User_Stories_and_Use_Cases.md`, `DEMO_SCRIPT.md` — Official Hackathon BA deliverables.

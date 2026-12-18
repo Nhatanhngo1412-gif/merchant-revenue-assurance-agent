@@ -57,17 +57,37 @@ export function InvestigationDrawer({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (orderId) {
-      if (!dialog.open && typeof dialog.showModal === "function") {
-        dialog.showModal();
+      if (typeof dialog.showModal === "function") {
+        if (!dialog.open) {
+          try {
+            dialog.showModal();
+          } catch {
+            dialog.setAttribute("open", "");
+          }
+        }
+      } else {
+        dialog.setAttribute("open", "");
       }
     } else if (dialog.open) {
-      dialog.close();
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
     }
   }, [orderId]);
 
   if (!orderId) return null;
 
   const summary = detailQuery.data?.summary;
+
+  const handleClose = () => {
+    const dialog = dialogRef.current;
+    if (dialog?.open && typeof dialog.close === "function") {
+      dialog.close();
+    }
+    onClose();
+  };
 
   const handleRunAgent = async (createProposal: boolean) => {
     setFeedback(null);
@@ -114,23 +134,26 @@ export function InvestigationDrawer({
   return (
     <dialog
       ref={dialogRef}
-      open={Boolean(orderId)}
       className="drawer-dialog"
       aria-label={`Điều tra chứng từ đơn ${orderId}`}
       onClose={onClose}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div className="drawer-shell">
         <header className="drawer-header">
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="mono" style={{ fontSize: 17, fontWeight: 700 }} translate="no">
                 {orderId}
               </span>
               {summary ? (
-                <PriorityBadge priority={summary.priority} label={summary.root_cause_name_vi} />
+                <PriorityBadge
+                  priority={summary.priority}
+                  rootCauseCode={summary.root_cause_code}
+                  label={summary.root_cause_name_vi}
+                />
               ) : null}
             </div>
             {summary ? (
@@ -142,7 +165,7 @@ export function InvestigationDrawer({
               </div>
             ) : null}
           </div>
-          <button type="button" className="btn btn-sm btn-has-icon" onClick={onClose}>
+          <button type="button" className="btn btn-sm btn-has-icon" onClick={handleClose}>
             <X size={14} aria-hidden="true" />
             {t("drawerClose")}
           </button>
@@ -167,7 +190,7 @@ export function InvestigationDrawer({
 
           {summary ? (
             <>
-              <div className="summary-strip" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+              <div className="summary-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
                 <div className="summary-cell">
                   <span className="summary-label">{t("colExpected")}</span>
                   <span className="summary-value">
@@ -202,16 +225,22 @@ export function InvestigationDrawer({
               </div>
 
               {detailQuery.data?.money_timeline ? (
-                <div className="timeline-list" aria-label="Dòng tiền 5 chặng">
+                <div className="flow-stepper" aria-label="Dòng tiền 5 chặng">
                   {detailQuery.data.money_timeline.map((st) => (
-                    <div key={st.step} className="timeline-step">
-                      <strong style={{ fontSize: 11.5 }}>
-                        {st.step}. {st.title}
-                      </strong>
-                      <span className="mono tabular" style={{ fontWeight: 600 }}>
+                    <div key={st.step} className="flow-row">
+                      <div className="flow-row-left">
+                        <span
+                          className={`flow-dot flow-dot--${st.status || "ok"}`}
+                          translate="no"
+                        >
+                          {st.step}
+                        </span>
+                        <strong className="flow-title">{st.title}</strong>
+                      </div>
+                      <span className="flow-detail">{st.detail}</span>
+                      <span className="flow-amount mono tabular">
                         {formatVnd(st.amount_vnd, locale)}
                       </span>
-                      <span style={{ color: "var(--fg-muted)" }}>{st.detail}</span>
                     </div>
                   ))}
                 </div>

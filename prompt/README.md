@@ -1,10 +1,6 @@
-# Tài liệu Prompt Engineering & Guardrails (`prompt`)
+# `prompt` — Deliverable #8 Prompt Engineering Specification
 
-Chứa `Prompt_Engineering_Doc.md` (Deliverable #8) đồng bộ 1:1 với `backend/app/services/prompt_registry.py` để Ban giám khảo kiểm tra đối chiếu trực tiếp với Agent.
+Canonical Hackathon Deliverable #8 documentation synchronized 1:1 with `backend/app/services/prompt_registry.py` and `frontend/worker/promptRegistry.ts`.
 
-## Thành phần trong thư mục
-
-- `.gitkeep`
-- `Prompt_Engineering_Doc.md`
-- `__init__.py`
-- `templates.py`
+## Contents
+- `Prompt_Engineering_Doc.md` — Model parameters (`temperature=0.0`, `tool_choice="auto"`), full `SYSTEM_PROMPT_INVESTIGATION`, 8 Read-Only OpenAI Tool JSON Schemas, 5 Post-LLM Hard Guardrails, and Edge-Case test coverage.
