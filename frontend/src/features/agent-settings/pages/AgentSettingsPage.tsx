@@ -1,5 +1,5 @@
 import { Eye, EyeOff, PlugZap, RotateCcw, Save, Trash2 } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAgentConfig } from "../../../providers/AgentConfigProvider";
 import { useI18n } from "../../../providers/I18nProvider";
 import { ApiClientError } from "../../../shared/http/apiClient";
@@ -8,6 +8,7 @@ import {
   LLM_PRESET_DEFAULTS,
   LLMProviderPreset,
 } from "../../../shared/storage/tokenStore";
+import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PromptAndToolsInspector } from "../components/PromptAndToolsInspector";
 import { useAgentSpec, useProbeLLMConnectionMutation } from "../hooks";
 import { TestConnectionResponse } from "../types";
@@ -25,6 +26,18 @@ export function AgentSettingsPage() {
     kind: "success" | "error";
     text: string;
   } | null>(null);
+
+  const presetOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "openai", code: "OpenAI", label: "gpt-4o-mini / gpt-4.1-mini" },
+      { value: "gemini", code: "Gemini", label: "Google OpenAI-Compatible" },
+      { value: "openrouter", code: "OpenRouter", label: "Multi-Model Gateway" },
+      { value: "groq", code: "Groq", label: "Llama 3.3 70B Tool-Use" },
+      { value: "custom", code: "Custom", label: "vLLM / Azure / Proxy" },
+      { value: "offline", code: "Offline", label: "Deterministic 8-Tool (0 Key)" },
+    ],
+    [],
+  );
 
   useEffect(() => {
     setDraft(llmConfig);
@@ -68,8 +81,8 @@ export function AgentSettingsPage() {
       kind: "success",
       text:
         draft.preset === "offline"
-          ? "Đã chuyển sang chế độ Deterministic 8-Tool Offline."
-          : `Đã lưu cấu hình Agent (${draft.model} @ ${draft.baseUrl}) trong phiên trình duyệt.`,
+          ? "Đã bật chế độ Deterministic 8-Tool Offline."
+          : `Đã lưu ${draft.model} (${draft.baseUrl}).`,
     });
     void specQuery.refetch();
   };
@@ -89,7 +102,7 @@ export function AgentSettingsPage() {
       setProbeResult(res);
       setStatusBanner({
         kind: "success",
-        text: `Kết nối thành công tới ${res.responded_model} (${res.latency_ms}ms) · Hỗ trợ tool_calls: ${res.tool_calling_supported ? "CÓ" : "CHƯA GỌI TOOL"}.`,
+        text: `Kết nối thành công tới ${res.responded_model} (${res.latency_ms}ms) · tool_calls: ${res.tool_calling_supported ? "CÓ" : "CHƯA GỌI"}.`,
       });
     } catch (err) {
       const msg =
@@ -103,14 +116,14 @@ export function AgentSettingsPage() {
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-left">
           <h1 className="page-title">{t("settingsTitle")}</h1>
-          <p className="page-subtitle">{t("settingsSubtitle")}</p>
+          <span className="meta-tag">Deliverable #8</span>
         </div>
         {previousConfig ? (
           <button type="button" className="btn btn-sm btn-has-icon" onClick={handleUndo}>
-            <RotateCcw size={14} aria-hidden="true" />
-            Hoàn tác cấu hình trước (Undo)
+            <RotateCcw size={13} aria-hidden="true" />
+            Hoàn tác
           </button>
         ) : null}
       </div>
@@ -123,30 +136,27 @@ export function AgentSettingsPage() {
 
       <div className="split-grid">
         <form className="section-block form-grid" onSubmit={handleSaveForm}>
-          <h2 className="section-title">Đấu nối Custom OpenAI-Compatible API</h2>
+          <h2 className="section-title">Kết nối OpenAI-Compatible Endpoint</h2>
 
           <div className="field">
             <label className="field-label" htmlFor="llm-preset">
-              Nhà cung cấp / Chế độ chạy Agent
+              <span>Nhà cung cấp / Chế độ chạy Agent</span>
             </label>
-            <select
+            <CustomSelect
               id="llm-preset"
-              className="select"
               value={draft.preset}
-              onChange={(e) => handlePresetChange(e.target.value as LLMProviderPreset)}
-            >
-              <option value="openai">OpenAI Official (gpt-4o-mini / gpt-4.1-mini)</option>
-              <option value="gemini">Google Gemini (OpenAI-Compatible Endpoint)</option>
-              <option value="openrouter">OpenRouter (Đa model)</option>
-              <option value="groq">Groq Cloud (Llama 3.3 70B Tool-Use)</option>
-              <option value="custom">Custom Proxy / Self-Hosted vLLM / Azure / DeepSeek</option>
-              <option value="offline">Chế độ Deterministic 8-Tool Offline (Không dùng API Key)</option>
-            </select>
+              options={presetOptions}
+              onChange={(val) => handlePresetChange(val as LLMProviderPreset)}
+              ariaLabel="Nhà cung cấp / Chế độ chạy Agent"
+              searchable={false}
+              fullWidth
+            />
           </div>
 
           <div className="field">
             <label className="field-label" htmlFor="llm-base-url">
-              Base URL (tự động gắn `/chat/completions`)
+              <span>Base URL</span>
+              <span className="field-hint">Tự gắn `/chat/completions`</span>
             </label>
             <input
               id="llm-base-url"
@@ -163,7 +173,8 @@ export function AgentSettingsPage() {
 
           <div className="field">
             <label className="field-label" htmlFor="llm-api-key">
-              API Key (Chỉ lưu trong `sessionStorage` trình duyệt của bạn, không lưu DB server)
+              <span>API Key</span>
+              <span className="field-hint">Chỉ lưu `sessionStorage` trình duyệt</span>
             </label>
             <div style={{ display: "flex", gap: 6 }}>
               <input
@@ -180,7 +191,8 @@ export function AgentSettingsPage() {
               />
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-icon"
+                style={{ height: 34, width: 34 }}
                 aria-label={showKey ? "Ẩn API Key" : "Hiện API Key"}
                 onClick={() => setShowKey((v) => !v)}
               >
@@ -192,7 +204,7 @@ export function AgentSettingsPage() {
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 10 }}>
             <div className="field">
               <label className="field-label" htmlFor="llm-model-id">
-                Model ID
+                <span>Model ID</span>
               </label>
               <input
                 id="llm-model-id"
@@ -209,7 +221,7 @@ export function AgentSettingsPage() {
 
             <div className="field">
               <label className="field-label" htmlFor="llm-temp">
-                Temperature
+                <span>Temp</span>
               </label>
               <input
                 id="llm-temp"
@@ -228,7 +240,7 @@ export function AgentSettingsPage() {
 
             <div className="field">
               <label className="field-label" htmlFor="llm-rounds">
-                Max Tool Rounds
+                <span>Vòng lặp</span>
               </label>
               <input
                 id="llm-rounds"
@@ -248,7 +260,7 @@ export function AgentSettingsPage() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
             <button type="submit" className="btn btn-primary btn-has-icon">
               <Save size={14} aria-hidden="true" />
-              Lưu cấu hình Agent
+              Lưu cấu hình
             </button>
 
             <button
@@ -258,9 +270,7 @@ export function AgentSettingsPage() {
               onClick={() => void handleTestProbe()}
             >
               <PlugZap size={14} aria-hidden="true" />
-              {probeMutation.isPending
-                ? "Đang thử gọi Tool-Call…"
-                : "Test Kết nối & Tool-Calling"}
+              {probeMutation.isPending ? "Đang gọi tool…" : "Test Kết nối & Tool-Calling"}
             </button>
 
             {llmConfig.apiKey ? (
@@ -271,7 +281,7 @@ export function AgentSettingsPage() {
                   clearApiKey();
                   setStatusBanner({
                     kind: "success",
-                    text: "Đã xóa API Key khỏi phiên trình duyệt.",
+                    text: "Đã xóa API Key khỏi phiên.",
                   });
                 }}
               >
@@ -282,14 +292,9 @@ export function AgentSettingsPage() {
           </div>
 
           {probeResult ? (
-            <div>
-              <span className="field-label" style={{ display: "block", marginBottom: 4 }}>
-                Kết quả bắt tay Tool-Calling trực tiếp
-              </span>
-              <pre className="code-box" translate="no">
-                {JSON.stringify(probeResult, null, 2)}
-              </pre>
-            </div>
+            <pre className="code-box" style={{ maxHeight: 180 }} translate="no">
+              {JSON.stringify(probeResult, null, 2)}
+            </pre>
           ) : null}
         </form>
 

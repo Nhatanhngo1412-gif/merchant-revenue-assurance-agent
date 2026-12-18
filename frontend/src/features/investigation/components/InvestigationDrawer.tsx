@@ -34,7 +34,8 @@ export function InvestigationDrawer({
   const { locale, t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [question, setQuestion] = useState("");
-  const [expandedStep, setExpandedStep] = useState<number | null>(1);
+  const [expandedStep, setExpandedStep] = useState<number | null>(null);
+  const [activeArtifactTab, setActiveArtifactTab] = useState<"trace" | "draft">("trace");
   const [investigation, setInvestigation] = useState<InvestigationPayload | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
     null,
@@ -48,7 +49,8 @@ export function InvestigationDrawer({
     setInvestigation(null);
     setFeedback(null);
     setQuestion("");
-    setExpandedStep(1);
+    setExpandedStep(null);
+    setActiveArtifactTab("trace");
   }, [orderId, merchantId]);
 
   useEffect(() => {
@@ -80,7 +82,7 @@ export function InvestigationDrawer({
       if (createProposal && res.approval) {
         setFeedback({
           kind: "success",
-          text: `Đã tạo hồ sơ phê duyệt Maker-Checker (${String(res.approval.approval_id ?? "")}).`,
+          text: `Đã trình hồ sơ Maker-Checker (${String(res.approval.approval_id ?? "")}).`,
         });
       }
     } catch (err) {
@@ -101,7 +103,7 @@ export function InvestigationDrawer({
       URL.revokeObjectURL(url);
       setFeedback({
         kind: "success",
-        text: `Đã xuất Evidence Pack SHA-256: ${pack.integrity_sha256.slice(0, 16)}…`,
+        text: `Evidence Pack SHA-256: ${pack.integrity_sha256.slice(0, 16)}…`,
       });
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : "Lỗi tải Evidence Pack.";
@@ -122,7 +124,7 @@ export function InvestigationDrawer({
     >
       <div className="drawer-shell">
         <header className="drawer-header">
-          <div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="mono" style={{ fontSize: 17, fontWeight: 700 }} translate="no">
                 {orderId}
@@ -132,17 +134,16 @@ export function InvestigationDrawer({
               ) : null}
             </div>
             {summary ? (
-              <p className="page-subtitle" style={{ marginTop: 4 }}>
-                {summary.merchant_name} (<span translate="no">{summary.merchant_id}</span>) ·{" "}
-                {summary.provider_code} · PII Nghị định 13:{" "}
-                <span className="mono" translate="no">
-                  {summary.buyer_masked.name} ({summary.buyer_masked.phone})
+              <div className="page-meta-pills">
+                <span className="meta-tag">{summary.provider_code}</span>
+                <span className="meta-tag mono" translate="no">
+                  {summary.buyer_masked.name} · {summary.buyer_masked.phone}
                 </span>
-              </p>
+              </div>
             ) : null}
           </div>
           <button type="button" className="btn btn-sm btn-has-icon" onClick={onClose}>
-            <X size={15} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
             {t("drawerClose")}
           </button>
         </header>
@@ -173,8 +174,7 @@ export function InvestigationDrawer({
                     {formatVnd(summary.contractual_net_vnd, locale)}
                   </span>
                   <span className="summary-meta" translate="no">
-                    {summary.contract_id ?? "CASH-DIRECT"} · Hạn{" "}
-                    {summary.expected_payout_date ?? "T+0"}
+                    {summary.contract_id ?? "CASH"} · {summary.expected_payout_date ?? "T+0"}
                   </span>
                 </div>
                 <div className="summary-cell">
@@ -183,14 +183,12 @@ export function InvestigationDrawer({
                     {formatVnd(summary.actual_received_vnd, locale)}
                   </span>
                   <span className="summary-meta">
-                    Ân hạn: {summary.grace_limit_date ?? "T+0"}
+                    Hạn chót: {summary.grace_limit_date ?? "T+0"}
                   </span>
                 </div>
                 <div className="summary-cell">
                   <span className="summary-label">{t("colExposure")}</span>
-                  <span
-                    className={`summary-value ${summary.is_exception ? "danger" : "brand"}`}
-                  >
+                  <span className={`summary-value ${summary.is_exception ? "danger" : "brand"}`}>
                     {formatSignedExposureVnd(summary.open_exposure_vnd, locale)}
                   </span>
                   <span className="summary-meta">
@@ -204,23 +202,18 @@ export function InvestigationDrawer({
               </div>
 
               {detailQuery.data?.money_timeline ? (
-                <div>
-                  <h3 className="section-title" style={{ marginBottom: 8 }}>
-                    Dòng tiền 5 chặng (Order-to-Cash Evidence)
-                  </h3>
-                  <div className="timeline-list">
-                    {detailQuery.data.money_timeline.map((st) => (
-                      <div key={st.step} className="timeline-step">
-                        <strong style={{ fontSize: 12 }}>
-                          {st.step}. {st.title}
-                        </strong>
-                        <span className="mono tabular" style={{ fontWeight: 600 }}>
-                          {formatVnd(st.amount_vnd, locale)}
-                        </span>
-                        <span style={{ color: "var(--fg-muted)" }}>{st.detail}</span>
-                      </div>
-                    ))}
-                  </div>
+                <div className="timeline-list" aria-label="Dòng tiền 5 chặng">
+                  {detailQuery.data.money_timeline.map((st) => (
+                    <div key={st.step} className="timeline-step">
+                      <strong style={{ fontSize: 11.5 }}>
+                        {st.step}. {st.title}
+                      </strong>
+                      <span className="mono tabular" style={{ fontWeight: 600 }}>
+                        {formatVnd(st.amount_vnd, locale)}
+                      </span>
+                      <span style={{ color: "var(--fg-muted)" }}>{st.detail}</span>
+                    </div>
+                  ))}
                 </div>
               ) : null}
 
@@ -235,8 +228,8 @@ export function InvestigationDrawer({
                   }}
                 >
                   <h3 className="section-title">
-                    <ShieldCheck size={16} color="var(--brand-primary)" aria-hidden="true" />
-                    AI Agent Tool-Calling (8 Read-Only Tools · 0 Write Tools)
+                    <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
+                    AI Agent (8 Read-Only Tools)
                   </h3>
                   {investigation ? (
                     <span
@@ -245,7 +238,7 @@ export function InvestigationDrawer({
                     >
                       {investigation.ai_mode === "live_tool_calling"
                         ? `LIVE TOOL-CALL · ${investigation.llm_metadata.model} · ${investigation.llm_metadata.total_latency_ms}ms`
-                        : "DETERMINISTIC 8-TOOL ENGINE"}
+                        : "DETERMINISTIC 8-TOOL"}
                     </span>
                   ) : null}
                 </div>
@@ -254,10 +247,11 @@ export function InvestigationDrawer({
                   <input
                     type="text"
                     className="input"
-                    style={{ flex: 1, minWidth: 220 }}
+                    style={{ flex: 1, minWidth: 200 }}
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Câu hỏi phụ cho Agent (ví dụ: Vì sao cần 2 người duyệt? Soạn biên bản đối soát)…"
+                    placeholder="Câu hỏi tuỳ chọn cho Agent…"
+                    aria-label="Câu hỏi tuỳ chọn cho Agent"
                   />
                   <button
                     type="button"
@@ -265,7 +259,7 @@ export function InvestigationDrawer({
                     disabled={investigateMutation.isPending}
                     onClick={() => void handleRunAgent(false)}
                   >
-                    <Play size={14} aria-hidden="true" />
+                    <Play size={13} aria-hidden="true" />
                     {investigateMutation.isPending ? t("drawerRunning") : t("drawerRunAgent")}
                   </button>
                 </div>
@@ -275,8 +269,8 @@ export function InvestigationDrawer({
                     {investigation.llm_metadata.fallback_reason ? (
                       <div className="banner error">
                         <span>
-                          API tùy chỉnh lỗi ({investigation.llm_metadata.fallback_reason}) — đã tự
-                          động chuyển sang Deterministic Engine an toàn.
+                          API lỗi ({investigation.llm_metadata.fallback_reason}) — đã dùng
+                          Deterministic Engine.
                         </span>
                       </div>
                     ) : null}
@@ -288,30 +282,35 @@ export function InvestigationDrawer({
                         borderRadius: "var(--radius-sm)",
                         display: "flex",
                         flexDirection: "column",
-                        gap: 8,
+                        gap: 6,
                       }}
                     >
                       <strong>{investigation.summary_vi}</strong>
-                      <p style={{ margin: 0, color: "var(--fg-secondary)" }}>
-                        {investigation.explanation_vi}
-                      </p>
-                      <p style={{ margin: 0, fontSize: 13 }}>
-                        <strong>Đề xuất xử lý:</strong> {investigation.recommended_action_vi}
-                      </p>
-                      <p style={{ margin: 0, fontSize: 12.5, color: "var(--brand-primary)" }}>
-                        <strong>Kiểm soát phê duyệt:</strong> {investigation.approval_note_vi}
-                      </p>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <div style={{ fontSize: 12.5 }}>
+                        <strong>Xử lý:</strong> {investigation.recommended_action_vi}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--brand-primary)", fontWeight: 500 }}>
+                        {investigation.approval_note_vi}
+                      </div>
+
+                      <details style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                        <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                          Chi tiết đối chiếu chứng từ
+                        </summary>
+                        <p style={{ margin: "6px 0 0" }}>{investigation.explanation_vi}</p>
+                      </details>
+
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingTop: 2 }}>
                         {investigation.cited_evidence_ids.map((cid) => (
                           <code
                             key={cid}
                             translate="no"
                             style={{
-                              padding: "2px 6px",
+                              padding: "1px 6px",
                               background: "var(--bg-surface)",
                               border: "1px solid var(--border-subtle)",
                               borderRadius: 4,
-                              fontSize: 11.5,
+                              fontSize: 11,
                             }}
                           >
                             {cid}
@@ -320,43 +319,59 @@ export function InvestigationDrawer({
                       </div>
                     </div>
 
-                    {investigation.claim_draft_vi ? (
-                      <div>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            marginBottom: 6,
-                          }}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div className="seg-tabs" role="tablist" aria-label="Kết quả điều tra Agent">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeArtifactTab === "trace"}
+                          className={`seg-tab${activeArtifactTab === "trace" ? " is-active" : ""}`}
+                          onClick={() => setActiveArtifactTab("trace")}
                         >
-                          <span className="field-label">
-                            Bản nháp biên bản đối soát / hạch toán
-                          </span>
+                          Vết Tool ({investigation.tool_trace.length})
+                        </button>
+                        {investigation.claim_draft_vi ? (
                           <button
                             type="button"
-                            className="btn btn-chip btn-has-icon"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(investigation.claim_draft_vi);
-                              setFeedback({
-                                kind: "success",
-                                text: "Đã sao chép bản nháp biên bản vào clipboard.",
-                              });
-                            }}
+                            role="tab"
+                            aria-selected={activeArtifactTab === "draft"}
+                            className={`seg-tab${activeArtifactTab === "draft" ? " is-active" : ""}`}
+                            onClick={() => setActiveArtifactTab("draft")}
                           >
-                            <Copy size={12} aria-hidden="true" />
-                            Sao chép
+                            Biên bản nháp
                           </button>
-                        </div>
-                        <pre className="code-box">{investigation.claim_draft_vi}</pre>
+                        ) : null}
                       </div>
-                    ) : null}
 
-                    <div>
-                      <span className="field-label" style={{ display: "block", marginBottom: 6 }}>
-                        Nhật ký Vết Gọi Công cụ Chỉ đọc ({investigation.tool_trace.length} bước
-                        tool_calls)
-                      </span>
+                      {activeArtifactTab === "draft" && investigation.claim_draft_vi ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-has-icon"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(investigation.claim_draft_vi);
+                            setFeedback({
+                              kind: "success",
+                              text: "Đã sao chép biên bản.",
+                            });
+                          }}
+                        >
+                          <Copy size={12} aria-hidden="true" />
+                          Sao chép
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {activeArtifactTab === "draft" && investigation.claim_draft_vi ? (
+                      <pre className="code-box">{investigation.claim_draft_vi}</pre>
+                    ) : (
                       <div className="trace-list">
                         {investigation.tool_trace.map((step) => {
                           const isOpen = expandedStep === step.step;
@@ -367,7 +382,7 @@ export function InvestigationDrawer({
                                 className="trace-summary-btn"
                                 onClick={() => setExpandedStep(isOpen ? null : step.step)}
                               >
-                                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
                                   {isOpen ? (
                                     <ChevronDown size={14} aria-hidden="true" />
                                   ) : (
@@ -376,21 +391,28 @@ export function InvestigationDrawer({
                                   <code translate="no" style={{ fontWeight: 600 }}>
                                     #{step.step} {step.tool_name}
                                   </code>
-                                  <span style={{ color: "var(--fg-secondary)" }}>
+                                  <span
+                                    style={{
+                                      color: "var(--fg-secondary)",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
                                     {step.summary}
                                   </span>
                                 </span>
                                 <span
                                   className="mono"
-                                  style={{ fontSize: 11.5, color: "var(--brand-primary)" }}
+                                  style={{ fontSize: 11, color: "var(--brand-primary)", flexShrink: 0 }}
                                   translate="no"
                                 >
-                                  {step.mode} · {step.duration_ms}ms
+                                  {step.duration_ms}ms
                                 </span>
                               </button>
                               {isOpen ? (
-                                <div style={{ padding: "0 12px 12px" }}>
-                                  <pre className="code-box" translate="no">
+                                <div style={{ padding: "0 12px 10px" }}>
+                                  <pre className="code-box" style={{ maxHeight: 180 }} translate="no">
                                     {JSON.stringify(
                                       {
                                         arguments: step.arguments,
@@ -407,14 +429,9 @@ export function InvestigationDrawer({
                           );
                         })}
                       </div>
-                    </div>
+                    )}
                   </>
-                ) : (
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--fg-muted)" }}>
-                    Bấm <strong>{t("drawerRunAgent")}</strong> để Agent thực thi vòng lặp gọi 8 công
-                    cụ đọc chứng từ, kiểm chứng 0% LLM Math và sinh kết luận đối soát.
-                  </p>
-                )}
+                ) : null}
               </div>
             </>
           ) : null}

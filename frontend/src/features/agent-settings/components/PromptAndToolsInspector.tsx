@@ -3,33 +3,60 @@ import { useState } from "react";
 import { AgentSpecResponse } from "../types";
 
 export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
+  const [tab, setTab] = useState<"tools" | "prompt" | "guardrails">("tools");
   const [openTool, setOpenTool] = useState<string | null>(spec.tools[0]?.function.name ?? null);
 
   return (
     <section className="section-block">
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <h2 className="section-title">
-          <ShieldCheck size={16} color="var(--brand-primary)" aria-hidden="true" />
-          Đối chiếu Deliverable #8 (Prompt Engineering & 8 Read-Only Tools)
+          <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
+          Prompt & Tool Registry
         </h2>
         <span className="prio-badge prio-P4" translate="no">
           {spec.prompt_version} · {spec.readonly_tools_count} READ / {spec.write_tools_count} WRITE
         </span>
       </div>
 
-      <div>
-        <span className="field-label" style={{ display: "block", marginBottom: 6 }}>
-          System Prompt thực thi trong Code (`SYSTEM_PROMPT_INVESTIGATION`)
-        </span>
-        <pre className="code-box" style={{ maxHeight: 260, overflowY: "auto" }}>
-          {spec.system_prompt_investigation}
-        </pre>
+      <div className="seg-tabs" role="tablist" aria-label="Thanh tra cấu hình Agent">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "tools"}
+          className={`seg-tab${tab === "tools" ? " is-active" : ""}`}
+          onClick={() => setTab("tools")}
+        >
+          8 Tools Chỉ đọc
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "prompt"}
+          className={`seg-tab${tab === "prompt" ? " is-active" : ""}`}
+          onClick={() => setTab("prompt")}
+        >
+          System Prompt
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "guardrails"}
+          className={`seg-tab${tab === "guardrails" ? " is-active" : ""}`}
+          onClick={() => setTab("guardrails")}
+        >
+          5 Guardrails
+        </button>
       </div>
 
-      <div>
-        <span className="field-label" style={{ display: "block", marginBottom: 6 }}>
-          8 OpenAI Function-Calling Tool Schemas (Khóa cứng 0 công cụ ghi)
-        </span>
+      {tab === "tools" ? (
         <div className="trace-list">
           {spec.tools.map((tool, index) => {
             const name = tool.function.name;
@@ -51,13 +78,13 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                       {index + 1}. {name}
                     </code>
                   </span>
-                  <span className="mono" style={{ fontSize: 11.5, color: "var(--brand-primary)" }}>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--brand-primary)" }}>
                     READ_ONLY
                   </span>
                 </button>
                 {isOpen ? (
-                  <div style={{ padding: "0 12px 12px" }}>
-                    <p style={{ margin: "0 0 8px", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                  <div style={{ padding: "0 12px 10px" }}>
+                    <p style={{ margin: "0 0 6px", fontSize: 12, color: "var(--fg-secondary)" }}>
                       {tool.function.description}
                     </p>
                     <pre className="code-box" translate="no">
@@ -69,12 +96,15 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
             );
           })}
         </div>
-      </div>
+      ) : null}
 
-      <div>
-        <span className="field-label" style={{ display: "block", marginBottom: 6 }}>
-          5 Lớp Guardrails Kiểm soát Sau LLM
-        </span>
+      {tab === "prompt" ? (
+        <pre className="code-box" style={{ maxHeight: 330 }}>
+          {spec.system_prompt_investigation}
+        </pre>
+      ) : null}
+
+      {tab === "guardrails" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {spec.guardrails.map((g) => (
             <div
@@ -83,7 +113,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                 padding: "8px 10px",
                 background: "var(--bg-subtle)",
                 borderRadius: "var(--radius-sm)",
-                fontSize: 12.5,
+                fontSize: 12,
               }}
             >
               <strong>
@@ -96,7 +126,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
             </div>
           ))}
         </div>
-      </div>
+      ) : null}
     </section>
   );
 }

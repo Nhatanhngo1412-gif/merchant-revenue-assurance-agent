@@ -1,13 +1,23 @@
-import { Search } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useI18n } from "../../../providers/I18nProvider";
 import { useSession } from "../../../providers/SessionProvider";
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
+import { Checkbox } from "../../../shared/ui/Checkbox";
+import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import { InvestigationDrawer } from "../../investigation/components/InvestigationDrawer";
 import { LedgerSummaryStrip } from "../components/LedgerSummaryStrip";
 import { useMerchantWorkspace } from "../hooks";
+
+const SHORT_GOLDEN_VI: Record<string, string> = {
+  "ORD-00047": "COD quá hạn",
+  "ORD-00373": "Thu trùng P0",
+  "ORD-02186": "Sau 17:00 · Chờ",
+  "ORD-00412": "Vượt phí",
+  "ORD-00509": "Lệch sổ AR",
+};
 
 export function ReconciliationPage() {
   const { locale, t } = useI18n();
@@ -18,6 +28,7 @@ export function ReconciliationPage() {
   const [onlyExceptions, setOnlyExceptions] = useState(false);
   const [sortAsc, setSortAsc] = useState(false);
   const [channelSortAsc, setChannelSortAsc] = useState(false);
+  const [bottomTab, setBottomTab] = useState<"channels" | "vpbank">("channels");
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
 
   const workspaceQuery = useMerchantWorkspace(session.merchantId, {
@@ -29,6 +40,31 @@ export function ReconciliationPage() {
 
   const data = workspaceQuery.data;
 
+  const priorityOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: t("allPriorities") },
+      { value: "P0", code: "P0", label: "Tiền khách (24h)" },
+      { value: "P1", code: "P1", label: "COD & Tiền mặt" },
+      { value: "P2", code: "P2", label: "Lệch phí đối tác" },
+      { value: "P3", code: "P3", label: "Sổ nội bộ AR" },
+      { value: "P4", code: "P4", label: "Khớp / Trong hạn" },
+    ],
+    [t],
+  );
+
+  const channelOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: t("allChannels") },
+      { value: "cod", label: "COD Giao vận" },
+      { value: "vietqr_transfer", label: "VietQR & CK" },
+      { value: "card", label: "Thẻ POS / Web" },
+      { value: "ewallet", label: "Ví điện tử" },
+      { value: "marketplace", label: "Sàn TMĐT" },
+      { value: "cash", label: "Tiền mặt" },
+    ],
+    [t],
+  );
+
   const handleOpenGoldenCase = (targetMerchantId: string, orderId: string) => {
     if (targetMerchantId !== session.merchantId) {
       switchMerchant(targetMerchantId);
@@ -39,13 +75,19 @@ export function ReconciliationPage() {
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-left">
           <h1 className="page-title">{t("ledgerTitle")}</h1>
-          <p className="page-subtitle">
-            {data
-              ? `${data.merchant.merchant_name} (${data.merchant.merchant_id}) · ${data.merchant.business_type_vi} · ${data.merchant.bank_name} ${data.merchant.account_masked} · Ngày chốt ${data.as_of_date}`
-              : t("ledgerSubtitle")}
-          </p>
+          {data ? (
+            <div className="page-meta-pills">
+              <span className="meta-tag">
+                <strong>{data.merchant.merchant_name}</strong>
+              </span>
+              <span className="meta-tag mono" translate="no">
+                {data.merchant.bank_name} {data.merchant.account_masked}
+              </span>
+              <span className="meta-tag tabular">{data.as_of_date}</span>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -69,13 +111,18 @@ export function ReconciliationPage() {
               <button
                 key={g.order_id}
                 type="button"
-                className="btn btn-chip"
+                className={`btn btn-chip${activeOrderId === g.order_id ? " is-active" : ""}`}
                 onClick={() => handleOpenGoldenCase(g.merchant_id, g.order_id)}
               >
                 <span className="mono" translate="no" style={{ fontWeight: 600 }}>
                   {g.order_id}
                 </span>
-                <span>· {locale === "vi" ? g.label_vi : g.label_en}</span>
+                <span>
+                  ·{" "}
+                  {locale === "vi"
+                    ? (SHORT_GOLDEN_VI[g.order_id] ?? g.label_vi)
+                    : g.label_en}
+                </span>
               </button>
             ))}
           </div>
@@ -83,65 +130,49 @@ export function ReconciliationPage() {
 
         <div className="ledger-toolbar">
           <div className="filter-group">
-            <input
-              type="search"
-              id="order-ref-search"
-              className="input"
-              style={{ width: 270 }}
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("searchPlaceholder")}
+            <div className="search-input-wrap">
+              <Search size={14} aria-hidden="true" className="search-input-icon" />
+              <input
+                type="search"
+                id="order-ref-search"
+                className="input input--with-icon"
+                style={{ width: 236 }}
+                spellCheck={false}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("searchPlaceholder")}
+                aria-label={t("searchPlaceholder")}
+              />
+            </div>
+
+            <CustomSelect
+              id="filter-priority"
+              value={priority}
+              options={priorityOptions}
+              onChange={setPriority}
+              ariaLabel={t("allPriorities")}
+              searchable={false}
+              minWidth={164}
             />
 
-            <select
-              className="select"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-              aria-label={t("allPriorities")}
-            >
-              <option value="">{t("allPriorities")}</option>
-              <option value="P0">P0 · Tiền khách hàng (24h)</option>
-              <option value="P1">P1 · Thất thoát COD / Tiền mặt</option>
-              <option value="P2">P2 · Lệch phí / Đối tác giữ</option>
-              <option value="P3">P3 · Lệch sổ sách nội bộ</option>
-              <option value="P4">P4 · Khớp / Trong hạn Cut-off</option>
-            </select>
-
-            <select
-              className="select"
+            <CustomSelect
+              id="filter-channel"
               value={channelGroup}
-              onChange={(e) => setChannelGroup(e.target.value)}
-              aria-label={t("allChannels")}
-            >
-              <option value="">{t("allChannels")}</option>
-              <option value="cod">COD (Giao vận)</option>
-              <option value="vietqr_transfer">VietQR & Chuyển khoản</option>
-              <option value="card">Thẻ POS / Web</option>
-              <option value="ewallet">Ví điện tử</option>
-              <option value="marketplace">Sàn TMĐT</option>
-              <option value="cash">Tiền mặt tại quầy</option>
-            </select>
+              options={channelOptions}
+              onChange={setChannelGroup}
+              ariaLabel={t("allChannels")}
+              searchable={false}
+              minWidth={150}
+            />
           </div>
 
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={onlyExceptions}
-              onChange={(e) => setOnlyExceptions(e.target.checked)}
-            />
-            {t("onlyExceptions")}
-          </label>
+          <Checkbox
+            id="filter-only-exceptions"
+            checked={onlyExceptions}
+            onChange={setOnlyExceptions}
+            label={t("onlyExceptions")}
+            pill
+          />
         </div>
 
         <div
@@ -173,7 +204,7 @@ export function ReconciliationPage() {
                 <th scope="col" className="num">
                   {t("colExposure")}
                 </th>
-                <th scope="col">{t("colAction")}</th>
+                <th scope="col" aria-label="Điều tra" />
               </tr>
             </thead>
             <tbody>
@@ -181,41 +212,41 @@ export function ReconciliationPage() {
                 (sortAsc ? [...data.orders].reverse() : data.orders).map((row) => (
                   <tr key={row.order_id}>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                        <span className="mono" style={{ fontWeight: 600 }} translate="no">
+                      <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                        <button
+                          type="button"
+                          className="row-id-btn mono"
+                          translate="no"
+                          onClick={() => setActiveOrderId(row.order_id)}
+                        >
                           {row.order_id}
-                        </span>
+                        </button>
                         <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
                           {row.order_time.slice(0, 16).replace("T", " ")}
                         </span>
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                        <span style={{ fontWeight: 500 }}>{row.provider_code}</span>
-                        <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                          {row.channel_group_vi} ·{" "}
-                          <span className="mono" translate="no">
-                            {row.channel_order_ref}
-                          </span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                        <span style={{ fontWeight: 600 }}>{row.provider_code}</span>
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }} translate="no">
+                          {row.channel_order_ref}
                         </span>
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                        <div>
-                          <PriorityBadge
-                            priority={row.priority}
-                            label={row.root_cause_name_vi}
-                          />
-                        </div>
-                        <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                          <span className="mono" translate="no">
-                            {row.root_cause_code}
-                          </span>
-                          {row.overdue_days > 0 ? ` · Quá hạn ${row.overdue_days} ngày` : ""}
-                          {row.requires_two_approvers ? " · 2 cấp duyệt" : ""}
-                        </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <PriorityBadge
+                          priority={row.priority}
+                          rootCauseCode={row.root_cause_code}
+                          label={row.root_cause_name_vi}
+                        />
+                        {row.is_exception && row.overdue_days > 0 ? (
+                          <span className="meta-tag tabular">{row.overdue_days}d</span>
+                        ) : null}
+                        {row.requires_two_approvers ? (
+                          <span className="meta-tag">2 cấp</span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="num mono">{formatVnd(row.contractual_net_vnd, locale)}</td>
@@ -229,13 +260,13 @@ export function ReconciliationPage() {
                     >
                       {formatSignedExposureVnd(row.open_exposure_vnd, locale)}
                     </td>
-                    <td>
+                    <td className="num">
                       <button
                         type="button"
                         className="btn btn-sm btn-has-icon"
                         onClick={() => setActiveOrderId(row.order_id)}
                       >
-                        <Search size={13} aria-hidden="true" />
+                        <ArrowUpRight size={13} aria-hidden="true" />
                         {t("btnInvestigate")}
                       </button>
                     </td>
@@ -244,9 +275,7 @@ export function ReconciliationPage() {
               ) : (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
-                    {workspaceQuery.isLoading
-                      ? "Đang tải sổ cái đối soát…"
-                      : "Không có đơn hàng nào khớp bộ lọc hiện tại."}
+                    {workspaceQuery.isLoading ? "Đang tải dữ liệu…" : "Không có đơn khớp bộ lọc."}
                   </td>
                 </tr>
               )}
@@ -256,11 +285,31 @@ export function ReconciliationPage() {
       </section>
 
       {data ? (
-        <div className="split-grid">
-          <section className="ledger-sheet">
-            <div className="ledger-toolbar">
-              <strong>Hiệu quả 6 Nhóm Kênh Thu Tiền</strong>
+        <section className="ledger-sheet" aria-label="Phân tích kênh thu & gợi ý VPBank">
+          <div className="ledger-toolbar">
+            <div className="seg-tabs" role="tablist" aria-label="Chế độ xem phân tích kênh">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bottomTab === "channels"}
+                className={`seg-tab${bottomTab === "channels" ? " is-active" : ""}`}
+                onClick={() => setBottomTab("channels")}
+              >
+                6 Nhóm kênh thu ({data.channels_6.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bottomTab === "vpbank"}
+                className={`seg-tab${bottomTab === "vpbank" ? " is-active" : ""}`}
+                onClick={() => setBottomTab("vpbank")}
+              >
+                Giải pháp VPBank Fit ({data.vpbank_fit.length})
+              </button>
             </div>
+          </div>
+
+          {bottomTab === "channels" ? (
             <div
               className="table-scroll"
               role="region"
@@ -287,7 +336,7 @@ export function ReconciliationPage() {
                         className="th-sort-btn"
                         onClick={() => setChannelSortAsc((v) => !v)}
                       >
-                        Rò rỉ / Chênh lệch {channelSortAsc ? "↑" : "↓"}
+                        Chênh lệch mở {channelSortAsc ? "↑" : "↓"}
                       </button>
                     </th>
                   </tr>
@@ -298,56 +347,58 @@ export function ReconciliationPage() {
                       channelSortAsc ? a.leakage_vnd - b.leakage_vnd : b.leakage_vnd - a.leakage_vnd,
                     )
                     .map((ch) => (
-                    <tr key={ch.key}>
-                      <td>{ch.label}</td>
-                      <td className="num tabular">
-                        {ch.orders} ({ch.exceptions} lệch)
+                      <tr key={ch.key}>
+                        <td style={{ fontWeight: 500 }}>{ch.label}</td>
+                        <td className="num tabular">
+                          {ch.orders} ({ch.exceptions} lệch)
+                        </td>
+                        <td className="num mono">{formatVnd(ch.expected_vnd, locale)}</td>
+                        <td
+                          className="num mono"
+                          style={{
+                            fontWeight: ch.leakage_vnd > 0 ? 600 : 400,
+                            color: ch.leakage_vnd > 0 ? "var(--prio-p1-fg)" : "var(--fg-muted)",
+                          }}
+                        >
+                          {formatVnd(ch.leakage_vnd, locale)}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div
+              className="table-scroll"
+              role="region"
+              aria-label="Gợi ý giải pháp VPBank Fit"
+              tabIndex={0}
+            >
+              <table className="ledger-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Giải pháp đề xuất</th>
+                    <th scope="col">Ưu tiên</th>
+                    <th scope="col">Trọng tâm tối ưu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.vpbank_fit.map((rec) => (
+                    <tr key={rec.product}>
+                      <td style={{ fontWeight: 600, color: "var(--brand-primary)" }}>
+                        {rec.product}
                       </td>
-                      <td className="num mono">{formatVnd(ch.expected_vnd, locale)}</td>
-                      <td
-                        className="num mono"
-                        style={{
-                          color:
-                            ch.leakage_vnd > 0 ? "var(--prio-p1-fg)" : "var(--fg-secondary)",
-                        }}
-                      >
-                        {formatVnd(ch.leakage_vnd, locale)}
+                      <td>
+                        <span className="meta-tag">{rec.priority}</span>
                       </td>
+                      <td style={{ color: "var(--fg-secondary)" }}>{rec.vpbank_closest_vi}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </section>
-
-          <section className="section-block">
-            <h2 className="section-title">Tư vấn Kênh Thu Hộ (Market-First & VPBank Fit)</h2>
-            {data.vpbank_fit.map((rec) => (
-              <div
-                key={rec.product}
-                style={{
-                  paddingBottom: 10,
-                  borderBottom: "1px solid var(--border-subtle)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ color: "var(--brand-primary)" }}>{rec.product}</strong>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-secondary)" }}>
-                    Ưu tiên: {rec.priority}
-                  </span>
-                </div>
-                <p style={{ margin: 0, fontSize: 13 }}>{rec.market_best_vi}</p>
-                <p style={{ margin: 0, fontSize: 13, color: "var(--fg-secondary)" }}>
-                  {rec.vpbank_closest_vi}
-                </p>
-                <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>{rec.fee_note}</span>
-              </div>
-            ))}
-          </section>
-        </div>
+          )}
+        </section>
       ) : null}
 
       <InvestigationDrawer

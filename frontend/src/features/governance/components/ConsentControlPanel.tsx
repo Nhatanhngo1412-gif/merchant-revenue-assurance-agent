@@ -1,19 +1,20 @@
 import { Lock, Unlock } from "lucide-react";
 import { useState } from "react";
+import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ConsentRecord } from "../types";
 
 const SCOPE_LABELS: Record<string, { title: string; desc: string }> = {
   SME_LENDING_VERIFIED_REVENUE: {
-    title: "Chia sẻ Doanh thu Xác thực Xét Vay vốn SME VPBank",
-    desc: "Mặc định ĐÃ KHÓA. Chỉ chia sẻ tổng doanh thu đã trừ ngoại lệ & ẩn 100% PII người mua (Nghị định 13/2023) sang cổng Chuyên viên QHKH VPBank.",
+    title: "Chia sẻ Doanh thu Xác thực Xét Vay SME",
+    desc: "Mặc định khóa · Chỉ chia sẻ tổng doanh thu sạch (ẩn 100% PII Nghị định 13) cho VPBank RM.",
   },
   RECONCILIATION: {
-    title: "Đối soát Tự động 6 Nhóm Kênh Thu Tiền",
-    desc: "Cho phép hệ thống đọc bảng kê bán hàng, quyết toán ví/sàn, COD và sao kê của riêng cửa hàng.",
+    title: "Đối soát Tự động 6 Nhóm Kênh Thu",
+    desc: "Đọc bảng kê bán hàng, quyết toán ví/sàn, COD và sao kê của riêng cửa hàng.",
   },
   VPBANK_PRODUCT_FIT: {
-    title: "Tư vấn Gói Giải pháp Thu hộ VPBank Fit",
-    desc: "Phân tích tỷ lệ lệch phí và dòng tiền trộn lẫn để gợi ý MerchantQR, SmartPOS, SoftPOS, EcomPay.",
+    title: "Gợi ý Giải pháp Thu hộ VPBank Fit",
+    desc: "Phân tích lệch phí để đề xuất MerchantQR, SmartPOS, SoftPOS, EcomPay.",
   },
 };
 
@@ -28,7 +29,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
 
   return (
     <section className="section-block">
-      <h2 className="section-title">Phạm vi Quyền Dữ liệu (Scoped Revocable Consent)</h2>
+      <h2 className="section-title">Quyền Chia sẻ Dữ liệu (Chủ cửa hàng độc quyền)</h2>
 
       {confirmRevokeScope ? (
         <div
@@ -37,8 +38,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
           aria-label="Xác nhận thu hồi quyền chia sẻ dữ liệu"
         >
           <span>
-            Xác nhận thu hồi quyền <strong>{confirmRevokeScope}</strong>? Cổng VPBank RM sẽ bị khóa
-            số liệu ngay lập tức.
+            Thu hồi quyền <strong>{confirmRevokeScope}</strong>? Cổng VPBank RM sẽ bị khóa ngay.
           </span>
           <div style={{ display: "flex", gap: 6 }}>
             <button
@@ -49,7 +49,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
                 setConfirmRevokeScope(null);
               }}
             >
-              Xác nhận thu hồi
+              Thu hồi
             </button>
             <button
               type="button"
@@ -68,7 +68,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
           <div
             key={c.scope}
             style={{
-              padding: "12px 0",
+              padding: "10px 0",
               borderBottom: "1px solid var(--border-subtle)",
               display: "flex",
               alignItems: "center",
@@ -83,34 +83,34 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
                 <span className={`prio-badge ${c.granted ? "prio-P4" : "prio-P2"}`}>
                   {c.granted ? (
                     <>
-                      <Unlock size={12} aria-hidden="true" /> Đang cấp quyền
+                      <Unlock size={11} aria-hidden="true" /> Đã cấp
                     </>
                   ) : (
                     <>
-                      <Lock size={12} aria-hidden="true" /> Đang khóa
+                      <Lock size={11} aria-hidden="true" /> Khóa
                     </>
                   )}
                 </span>
               </div>
-              <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--fg-secondary)" }}>
                 {meta.desc}
               </p>
             </div>
 
-            <button
-              type="button"
-              className={`btn btn-sm ${c.granted ? "" : "btn-primary"}`}
+            <Checkbox
+              id={`consent-chk-${c.scope}`}
+              checked={c.granted}
               disabled={isBusy}
-              onClick={() => {
-                if (c.granted) {
+              pill
+              label={c.granted ? "Đang bật" : "Cấp quyền"}
+              onChange={(next) => {
+                if (!next) {
                   setConfirmRevokeScope(c.scope);
                 } else {
                   onToggle(c.scope, true);
                 }
               }}
-            >
-              {c.granted ? "Thu hồi quyền" : "Cấp quyền chia sẻ"}
-            </button>
+            />
           </div>
         );
       })}

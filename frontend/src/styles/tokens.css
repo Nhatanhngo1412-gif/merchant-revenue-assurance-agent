@@ -17,10 +17,18 @@
   --brand-soft: #e6f6ee;
   --brand-lotus-red: #e30613;
 
-  --border-subtle: rgba(11, 31, 23, 0.1);
-  --border-strong: rgba(11, 31, 23, 0.18);
-  --border-control: #788e83;
+  --border-subtle: rgba(11, 31, 23, 0.09);
+  --border-strong: rgba(11, 31, 23, 0.16);
+  --border-control: #8b9f95;
   --focus-ring: #007a3d;
+  --bg-input: #f7faf8;
+  --scrollbar-thumb: rgba(11, 31, 23, 0.24);
+  --scrollbar-thumb-hover: rgba(0, 122, 61, 0.58);
+  --shadow-control: 0 1px 2px rgba(11, 31, 23, 0.05);
+  --shadow-popover:
+    0 0 0 1px rgba(11, 31, 23, 0.08),
+    0 10px 26px -4px rgba(11, 31, 23, 0.14),
+    0 4px 10px -2px rgba(11, 31, 23, 0.06);
 
   /* Financial Priority Tokens (Always paired with Icon + Code + Label) */
   --prio-p0-fg: #b91c1c;
@@ -88,10 +96,17 @@
   --brand-soft: rgba(16, 185, 129, 0.14);
   --brand-lotus-red: #f43f5e;
 
-  --border-subtle: rgba(236, 253, 243, 0.1);
-  --border-strong: rgba(236, 253, 243, 0.18);
-  --border-control: #526c60;
+  --border-subtle: rgba(236, 253, 243, 0.09);
+  --border-strong: rgba(236, 253, 243, 0.16);
+  --border-control: #4a6357;
   --focus-ring: #34d399;
+  --bg-input: #0d1713;
+  --scrollbar-thumb: rgba(180, 201, 190, 0.26);
+  --scrollbar-thumb-hover: rgba(52, 211, 153, 0.55);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-popover:
+    0 0 0 1px rgba(236, 253, 243, 0.12),
+    0 14px 32px -4px rgba(0, 0, 0, 0.62);
 
   --prio-p0-fg: #fca5a5;
   --prio-p0-bg: rgba(185, 28, 28, 0.22);

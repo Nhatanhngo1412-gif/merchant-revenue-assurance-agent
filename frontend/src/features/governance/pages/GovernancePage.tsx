@@ -27,7 +27,7 @@ export function GovernancePage() {
       });
       setBanner({
         kind: "success",
-        text: `Đã ${granted ? "cấp quyền" : "thu hồi"} ${scope} và ghi vào Nhật ký Kiểm toán bất biến.`,
+        text: `Đã ${granted ? "cấp quyền" : "thu hồi"} ${scope}.`,
       });
     } catch (err) {
       const msg =
@@ -46,7 +46,7 @@ export function GovernancePage() {
       if (err instanceof ApiClientError) {
         setBanner({
           kind: "error",
-          text: `[Kiểm chứng Tenant Isolation BR-08 · HTTP ${err.status}] ${err.message}`,
+          text: `[BR-08 · HTTP ${err.status}] ${err.message}`,
         });
         void queryClient.invalidateQueries({ queryKey: ["audit-events", session.merchantId] });
       }
@@ -56,9 +56,11 @@ export function GovernancePage() {
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-left">
           <h1 className="page-title">{t("governanceTitle")}</h1>
-          <p className="page-subtitle">{t("governanceSubtitle")}</p>
+          <span className="meta-tag mono" translate="no">
+            {session.merchantId}
+          </span>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -67,15 +69,15 @@ export function GovernancePage() {
             className="btn btn-sm"
             onClick={() => switchRole("merchant_owner")}
           >
-            Chuyển sang Chủ cửa hàng (Owner)
+            Chuyển sang Chủ quán (Owner)
           </button>
           <button
             type="button"
             className="btn btn-sm btn-has-icon"
             onClick={() => void handleTestCrossTenant403()}
           >
-            <ShieldAlert size={14} aria-hidden="true" />
-            Thử đọc chéo cửa hàng khác (Chặn HTTP 403)
+            <ShieldAlert size={13} aria-hidden="true" />
+            Test chặn đọc chéo (403)
           </button>
         </div>
       </div>
@@ -94,10 +96,7 @@ export function GovernancePage() {
 
       <section className="ledger-sheet">
         <div className="ledger-toolbar">
-          <strong>
-            Nhật ký Kiểm toán Bất biến (Append-Only Audit Ledger ·{" "}
-            {auditQuery.data?.count ?? 0} sự kiện)
-          </strong>
+          <strong>Nhật ký Audit Bất biến ({auditQuery.data?.count ?? 0})</strong>
         </div>
         <div
           className="table-scroll"
@@ -108,11 +107,11 @@ export function GovernancePage() {
           <table className="ledger-table">
             <thead>
               <tr>
-                <th scope="col">Mã sự kiện & Thời gian</th>
+                <th scope="col">Sự kiện</th>
                 <th scope="col">Người thực hiện</th>
                 <th scope="col">Hành động</th>
-                <th scope="col">Đơn / Chứng từ</th>
-                <th scope="col">Chi tiết đã ẩn PII</th>
+                <th scope="col">Chứng từ</th>
+                <th scope="col">Payload (Ẩn PII)</th>
               </tr>
             </thead>
             <tbody>
@@ -144,7 +143,7 @@ export function GovernancePage() {
               ) : (
                 <tr>
                   <td colSpan={5} style={{ textAlign: "center", padding: 24 }}>
-                    Chưa phát sinh sự kiện kiểm toán mới trong phiên hiện tại.
+                    Chưa phát sinh sự kiện mới.
                   </td>
                 </tr>
               )}

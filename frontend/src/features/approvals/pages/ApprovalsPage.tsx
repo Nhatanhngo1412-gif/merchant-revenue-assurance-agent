@@ -28,7 +28,7 @@ export function ApprovalsPage() {
       });
       setNotice({
         kind: "success",
-        text: `Đã cập nhật hồ sơ ${res.approval.approval_id} → ${res.approval.status}.`,
+        text: `Đã cập nhật ${res.approval.approval_id} → ${res.approval.status}.`,
       });
     } catch (err) {
       const msg =
@@ -48,7 +48,7 @@ export function ApprovalsPage() {
         decision: "reject",
         note: reason,
       });
-      setNotice({ kind: "success", text: `Đã từ chối hồ sơ ${approvalId}.` });
+      setNotice({ kind: "success", text: `Đã từ chối ${approvalId}.` });
     } catch (err) {
       const msg =
         err instanceof ApiClientError ? `[HTTP ${err.status}] ${err.message}` : "Lỗi từ chối.";
@@ -66,13 +66,11 @@ export function ApprovalsPage() {
       });
       setNotice({
         kind: "success",
-        text: `Đã đóng hồ sơ ${approvalId} với mã chứng từ ${proofRef}.`,
+        text: `Đã đóng ${approvalId} (${proofRef}).`,
       });
     } catch (err) {
       const msg =
-        err instanceof ApiClientError
-          ? `[HTTP ${err.status}] ${err.message}`
-          : "Lỗi đóng hồ sơ.";
+        err instanceof ApiClientError ? `[HTTP ${err.status}] ${err.message}` : "Lỗi đóng hồ sơ.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -80,28 +78,27 @@ export function ApprovalsPage() {
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-left">
           <h1 className="page-title">{t("approvalsTitle")}</h1>
-          <p className="page-subtitle">
-            {t("approvalsSubtitle")} Đang thao tác dưới tên:{" "}
-            <strong>{session.actorName}</strong> ({ROLE_ACTORS[session.role].labelVi}).
-          </p>
+          <span className="meta-tag">
+            <strong>{session.actorName}</strong> · {ROLE_ACTORS[session.role].labelVi}
+          </span>
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="seg-tabs" role="group" aria-label="Chuyển nhanh người ký duyệt">
           <button
             type="button"
-            className="btn btn-sm"
+            className={`seg-tab${session.role === "merchant_accountant" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_accountant")}
           >
-            Chuyển sang Kế toán (Maker L1)
+            Kế toán (Maker L1)
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className={`seg-tab${session.role === "merchant_owner" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_owner")}
           >
-            Chuyển sang Chủ cửa hàng (Checker L2)
+            Chủ quán (Checker L2)
           </button>
         </div>
       </div>
@@ -122,14 +119,14 @@ export function ApprovalsPage() {
           <table className="ledger-table">
             <thead>
               <tr>
-                <th scope="col">Mã hồ sơ & Đơn</th>
-                <th scope="col">Nguyên nhân & Ưu tiên</th>
+                <th scope="col">Hồ sơ & Đơn</th>
+                <th scope="col">Đề xuất xử lý</th>
                 <th scope="col" className="num">
-                  Giá trị liên quan
+                  Giá trị
                 </th>
-                <th scope="col">Quy trình Maker-Checker</th>
+                <th scope="col">Chữ ký</th>
                 <th scope="col">Trạng thái</th>
-                <th scope="col">Thao tác phê duyệt</th>
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -137,21 +134,22 @@ export function ApprovalsPage() {
                 items.map((item) => (
                   <tr key={item.approval_id}>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                         <span className="mono" style={{ fontWeight: 600 }} translate="no">
                           {item.approval_id}
                         </span>
-                        <span className="mono" style={{ fontSize: 12 }} translate="no">
-                          Đơn: {item.order_id}
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }} translate="no">
+                          {item.order_id}
                         </span>
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                         <div>
                           <PriorityBadge
                             priority={item.proposal.priority}
-                            label={item.proposal.root_cause_code}
+                            rootCauseCode={item.proposal.root_cause_code}
+                            label={item.proposal.root_cause_name_vi}
                           />
                         </div>
                         <span style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
@@ -164,17 +162,14 @@ export function ApprovalsPage() {
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
-                        <span>
-                          Yêu cầu: <strong>{item.required_approvers} người duyệt</strong>
-                        </span>
-                        <span>Bước 1 (Maker): {item.approver_1 ?? "Chưa duyệt"}</span>
+                        <span>L1: {item.approver_1 ?? "—"}</span>
                         {item.required_approvers >= 2 ? (
-                          <span>Bước 2 (Checker): {item.approver_2 ?? "Chờ người thứ 2 độc lập"}</span>
+                          <span>L2: {item.approver_2 ?? "Chờ Checker"}</span>
                         ) : null}
                       </div>
                     </td>
                     <td>
-                      <span className="mono" style={{ fontSize: 12, fontWeight: 600 }} translate="no">
+                      <span className="meta-tag mono" translate="no">
                         {item.status}
                       </span>
                     </td>
@@ -192,7 +187,7 @@ export function ApprovalsPage() {
               ) : (
                 <tr>
                   <td colSpan={6} style={{ textAlign: "center", padding: 28 }}>
-                    Chưa có hồ sơ phê duyệt nào cho cửa hàng {session.merchantId}.
+                    Chưa có hồ sơ chờ duyệt cho {session.merchantId}.
                   </td>
                 </tr>
               )}

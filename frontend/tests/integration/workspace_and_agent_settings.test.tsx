@@ -322,7 +322,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     expect(await screen.findByText(/Organic Góc Bếp/)).toBeInTheDocument();
 
     // Open P4 after-cutoff order ORD-02186 via golden button -> claim button must be disabled!
-    const waitGoldenBtn = screen.getByRole("button", { name: /ORD-02186/i });
+    const waitGoldenBtn = screen.getByRole("button", { name: /ORD-02186 · Sau 17:00/i });
     await user.click(waitGoldenBtn);
 
     const lockedBtn = await screen.findByRole("button", {
@@ -357,11 +357,14 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
 
     expect(await screen.findByText(/v2.0-hack4biz · 8 READ \/ 0 WRITE/)).toBeInTheDocument();
 
-    await user.selectOptions(
-      screen.getByLabelText(/Nhà cung cấp \/ Chế độ chạy Agent/i),
-      "gemini",
-    );
-    const keyInput = screen.getByLabelText(/API Key \(Chỉ lưu/i);
+    // Open CustomSelect combobox and choose Google Gemini
+    const presetCombobox = screen.getByRole("combobox", {
+      name: /Nhà cung cấp \/ Chế độ chạy Agent/i,
+    });
+    await user.click(presetCombobox);
+    await user.click(screen.getByRole("option", { name: /Gemini/i }));
+
+    const keyInput = screen.getByLabelText(/^API Key/i);
     await user.clear(keyInput);
     await user.type(keyInput, "AIzaSyCustomHack4BizKey");
 
@@ -378,6 +381,10 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     );
     expect(probeCallHeader).toBeDefined();
     expect(probeCallHeader?.["X-RevGuard-LLM-Model"]).toBe("gemini-2.5-flash");
+
+    // Switch segmented inspector tab to System Prompt
+    await user.click(screen.getByRole("tab", { name: /System Prompt/i }));
+    expect(await screen.findByText(/Bạn là RevGuard — AI Agent Đối soát/i)).toBeInTheDocument();
 
     // Toggle VI -> EN
     await user.click(screen.getByRole("button", { name: /Chuyển đổi ngôn ngữ/i }));

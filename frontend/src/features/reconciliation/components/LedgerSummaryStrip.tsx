@@ -10,9 +10,7 @@ export function LedgerSummaryStrip({ data }: { data: WorkspaceResponse }) {
     <section className="summary-strip" aria-label="Tổng hợp số liệu sổ cái">
       <div className="summary-cell">
         <span className="summary-label">{t("kpiTotalOrders")}</span>
-        <span className="summary-value">
-          {kpis.total_orders} {locale === "vi" ? "đơn" : "orders"}
-        </span>
+        <span className="summary-value">{kpis.total_orders}</span>
         <span className="summary-meta">GMV {formatVnd(kpis.gmv_vnd, locale)}</span>
       </div>
 
@@ -22,22 +20,20 @@ export function LedgerSummaryStrip({ data }: { data: WorkspaceResponse }) {
           {formatVnd(kpis.open_exposure_abs_vnd, locale)}
         </span>
         <span className="summary-meta">
-          {kpis.exception_orders} ngoại lệ ({kpis.p0_count} P0 · {kpis.p1_count} P1)
+          {kpis.exception_orders} lệch · {kpis.p0_count} P0 · {kpis.p1_count} P1
         </span>
       </div>
 
       <div className="summary-cell">
         <span className="summary-label">{t("kpiCleanOrWait")}</span>
         <span className="summary-value brand">{kpis.matched_orders}</span>
-        <span className="summary-meta">
-          Thực nhận {formatVnd(kpis.actual_received_vnd, locale)}
-        </span>
+        <span className="summary-meta">{formatVnd(kpis.actual_received_vnd, locale)}</span>
       </div>
 
       <div className="summary-cell">
         <span className="summary-label">{t("kpiBenchmark")}</span>
         <span className="summary-value">{kpis.match_rate_pct}%</span>
-        <span className="summary-meta">T+2 Practice 50/50 · COD 145/145</span>
+        <span className="summary-meta">T+2 50/50 · COD 145/145</span>
       </div>
     </section>
   );
