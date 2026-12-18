@@ -1,0 +1,125 @@
+import { z } from "zod";
+
+export const ToolCallStepSchema = z.object({
+  step: z.number(),
+  tool_name: z.string(),
+  mode: z.string(),
+  arguments: z.record(z.unknown()),
+  status: z.string(),
+  duration_ms: z.number(),
+  cited_records: z.array(z.string()),
+  summary: z.string(),
+  output_preview: z.record(z.unknown()),
+});
+
+export const InvestigationPayloadSchema = z.object({
+  order_id: z.string(),
+  merchant_id: z.string(),
+  merchant_name: z.string(),
+  actor: z.string(),
+  question: z.string(),
+  ai_mode: z.string(),
+  prompt_version: z.string(),
+  rule_version: z.string(),
+  abstained: z.boolean(),
+  pii_masked: z.boolean(),
+  readonly_tools_used: z.number(),
+  root_cause_code: z.string(),
+  root_cause_name_vi: z.string(),
+  priority: z.string(),
+  is_exception: z.boolean(),
+  default_owner_vi: z.string(),
+  customer_payable_vnd: z.number(),
+  contractual_net_vnd: z.number(),
+  actual_received_vnd: z.number(),
+  open_exposure_vnd: z.number(),
+  expected_payout_date: z.string().nullable(),
+  grace_limit_date: z.string().nullable(),
+  requires_two_approvers: z.boolean(),
+  confidence: z.number(),
+  cited_evidence_ids: z.array(z.string()),
+  summary_vi: z.string(),
+  explanation_vi: z.string(),
+  recommended_action_vi: z.string(),
+  approval_note_vi: z.string(),
+  claim_draft_vi: z.string(),
+  tool_trace: z.array(ToolCallStepSchema),
+  llm_metadata: z.object({
+    provider_endpoint: z.string().nullable().optional(),
+    model: z.string(),
+    tool_rounds: z.number(),
+    total_latency_ms: z.number(),
+    fallback_reason: z.string().nullable().optional(),
+  }),
+});
+
+export const InvestigateResponseSchema = z.object({
+  investigation: InvestigationPayloadSchema,
+  approval: z.record(z.unknown()).nullable().optional(),
+});
+
+export const OrderDetailSchema = z.object({
+  summary: z.object({
+    order_id: z.string(),
+    merchant_id: z.string(),
+    merchant_name: z.string(),
+    channel_code: z.string(),
+    channel_group: z.string(),
+    channel_group_vi: z.string(),
+    method_code: z.string(),
+    provider_code: z.string(),
+    channel_order_ref: z.string(),
+    order_time: z.string(),
+    customer_payable_vnd: z.number(),
+    contractual_net_vnd: z.number(),
+    actual_received_vnd: z.number(),
+    open_exposure_vnd: z.number(),
+    expected_payout_date: z.string().nullable(),
+    grace_limit_date: z.string().nullable(),
+    overdue_days: z.number(),
+    root_cause_code: z.string(),
+    root_cause_name_vi: z.string(),
+    root_cause_definition_vi: z.string(),
+    default_action_vi: z.string(),
+    default_owner_vi: z.string(),
+    is_exception: z.boolean(),
+    priority: z.string(),
+    requires_two_approvers: z.boolean(),
+    contract_id: z.string().nullable(),
+    evidence_ids: z.array(z.string()),
+    buyer_masked: z.object({
+      name: z.string(),
+      phone: z.string(),
+      city: z.string(),
+    }),
+  }),
+  money_timeline: z.array(
+    z.object({
+      step: z.number(),
+      title: z.string(),
+      status: z.string(),
+      amount_vnd: z.number(),
+      detail: z.string(),
+    }),
+  ),
+  existing_approvals: z.array(
+    z.object({
+      approval_id: z.string(),
+      status: z.string(),
+      required_approvers: z.number(),
+    }),
+  ),
+});
+
+export const EvidencePackSchema = z
+  .object({
+    pack_version: z.string(),
+    merchant_id: z.string(),
+    order_id: z.string(),
+    integrity_sha256: z.string(),
+  })
+  .passthrough();
+
+export type ToolCallStep = z.infer<typeof ToolCallStepSchema>;
+export type InvestigationPayload = z.infer<typeof InvestigationPayloadSchema>;
+export type OrderDetail = z.infer<typeof OrderDetailSchema>;

@@ -1,147 +1,141 @@
-# AI Merchant Revenue Assurance Agent — VPBank Hack4biz 2026
+# RevGuard — AI Merchant Revenue Assurance Agent (VPBank Hack4Biz 2026)
 
-Đối soát và đảm bảo doanh thu merchant: phân tích giao dịch, phát hiện chênh lệch, dự báo doanh thu và đề xuất hành động cho VPBank.
+Nền tảng đối soát dòng tiền đa kênh 100% số nguyên VND kết hợp **Multi-Turn Read-Only Tool-Calling AI Agent (8 công cụ chỉ đọc · 0 công cụ ghi)**, kiểm soát phê duyệt 2 cấp **Maker-Checker**, ẩn danh dữ liệu cá nhân theo **Nghị định 13/2023/NĐ-CP**, và quản trị **Consent vay vốn SME** dành cho hộ kinh doanh/doanh nghiệp và Chuyên viên QHKH **VPBank**.
 
-> Trạng thái: đang phát triển · Hạn nộp: **23:59 ngày 23/12/2026** · Code freeze: **22:00 ngày 22/12/2026**
+- **Bản Live Cloudflare Production:** **https://revguard.onlydevs.online**
+- **Swagger / OpenAPI (`/api/v1/docs`):** **https://api-revguard.onlydevs.online/docs**
 
-## 1. Giới thiệu
+---
 
-VPBank cần một agent có khả năng:
+## 1. Kiến trúc Monorepo Phân tầng
 
-- Đọc dữ liệu giao dịch và hợp đồng merchant.
-- Đối soát doanh thu, phát hiện giao dịch thiếu/sai/lệch làm tròn VND.
-- Dự báo doanh thu kỳ vọng theo điều khoản hợp đồng.
-- Đề xuất hành động xử lý cho đội vận hành.
+```text
+merchant-revenue-assurance-agent/
+├── backend/                          # Python 3.12+ · FastAPI v1 · Multi-Driver DB (Postgres / SQLite / D1)
+│   ├── app/
+│   │   ├── api/v1/                   # health.py, router.py, endpoints/*, schemas/{req,res}
+│   │   ├── config/settings.py        # Cấu hình mạnh kiểu dữ liệu với pydantic-settings
+│   │   ├── core/                     # client.py (DB Pool + OpenAI Tool-Calling HTTP) & exceptions.py
+│   │   ├── models/base.py            # Enums, 4 vai trò RBAC & thực thể miền nghiệp vụ
+│   │   ├── repositories/             # BaseRepository khóa cứng Tenant Guard + 5 domain repositories
+│   │   ├── services/                 # Toán VND số nguyên, 22 luật đối soát, 8-tool Agent, Maker-Checker, Consent, Ingest
+│   │   └── dependencies.py           # FastAPI Dependency Injection
+│   ├── tests/                        # Unit tests & Integration HTTP tests (pytest + httpx.AsyncClient)
+│   ├── main.py                       # Điểm vào FastAPI
+│   └── worker_entry.py               # Điểm vào ASGI cho Cloudflare Python Workers
+├── frontend/                         # React 19 · Vite 6 · TypeScript 5 · Zod · TanStack Query
+│   ├── DESIGN.md                     # Hợp đồng Design Tokens chuẩn VPBank Prosperity Ledger
+│   ├── public/                       # Logo vector gốc (logo.svg, logo-mark.svg)
+│   ├── src/
+│   │   ├── app/                      # <App />, WorkspaceShell & bảng định tuyến
+│   │   ├── providers/                # Cây DI Provider (Query, Theme, I18n, Session, AgentConfig)
+│   │   ├── shared/                   # HTTP client, tokenStore, VND tabular formatter, i18n, UI primitives
+│   │   ├── features/                 # 7 module độc lập (reconciliation, investigation, approvals, portfolio, governance, ingest, agent-settings)
+│   │   ├── config/env.ts             # Biến môi trường xác thực bằng Zod
+│   │   └── styles/                   # CSS Tokens Sáng/Tối chuẩn VPBank Prosperity Ledger
+│   └── tests/                        # Unit & Integration UI tests (Vitest + Testing Library)
+├── deployment/                       # Multi-stage Dockerfile (BE & FE), docker-compose.yml, postgres/init.sql, Cloudflare D1 seeder
+├── docs/                             # BRD, Business Flow, Use Cases, OpenAPI, Brand Design, Logo Spec & Wireframes
+├── prompt/                           # Tài liệu Prompt Engineering & Guardrails (Deliverable #8 — khớp 1:1 với code)
+├── dataset/                          # Tập dữ liệu chuẩn 40 cửa hàng · 2.400 đơn · 50 ca T+2 practice
+├── .pre-commit-config.yaml           # Chốt chặn Lint + Typecheck + Test tự động cho cả BE & FE
+└── Makefile                          # Bộ lệnh 1 chạm đa nền tảng (Windows / macOS / Linux)
+```
 
-Mục tiêu của dự án là trả lời đúng, có bằng chứng và giải thích được cho từng đơn demo.
+*(Mỗi thư mục trong toàn bộ repository đều có file `README.md` riêng giải thích chức năng và quy ước của thư mục đó).*
 
-## 2. Kiến trúc
+---
 
-~~~text
-Người dùng / UI
-       │
-   api/ (FastAPI)
-       │
-  agent/ (điều phối LLM + tool)
-   ├── analyze/    phân tích giao dịch, phát hiện bất thường
-   ├── forecast/   dự báo doanh thu
-   ├── evaluate/   đối soát, tính chênh lệch
-   ├── recommend/  gợi ý hành động
-   └── prompt/     prompt templates
-       │
-   data/            dữ liệu mẫu & dữ liệu merchant
-~~~
+## 2. Cài đặt & Khởi chạy Nhanh (Setup & Run Steps)
 
-| Thư mục | Vai trò |
-|---|---|
-| agent/ | Điều phối agent, tool calling |
-| analyze/ | Phân tích giao dịch, bất thường |
-| forecast/ | Dự báo doanh thu |
-| evaluate/ | Đối soát, làm tròn VND |
-| recommend/ | Đề xuất hành động |
-| api/ | Backend API |
-| ui/ | Giao diện người dùng |
-| prompt/ | Prompt templates |
-| docs/ | Tài liệu dự án |
-| tests/ | Unit test và test tích hợp |
+### Cách 1 — Chạy Local không cần Docker (1 phút trên Windows / macOS / Linux)
 
-## 3. Cài đặt và chạy (Test Web & API trên máy local)
+```bash
+# 1. Khởi tạo môi trường ảo Python, cài thư viện BE + FE và gắn pre-commit hooks
+make setup
+# (Hoặc trên Windows chưa cài make: python -m venv .venv && .venv\Scripts\pip install -r backend/requirements.txt && cd frontend && npm.cmd install)
 
-Stack: **Python 3.11+ · FastAPI · SQLite (`./data/app.db`) · UI tĩnh 5 tab phục vụ trực tiếp qua FastAPI**.
+# 2. Mở Terminal 1 chạy Backend FastAPI (tự động nạp 40 cửa hàng / 2.400 đơn vào SQLite ngay lần đầu):
+make dev-be
+# -> API & Swagger sẵn sàng tại http://127.0.0.1:8000/api/v1/docs
 
-### Cách 1 — Cài đặt & chạy nhanh trong 1 phút
+# 3. Mở Terminal 2 chạy Frontend React + Vite:
+make dev-fe
+# -> Mở trình duyệt tại http://127.0.0.1:5173
+```
 
-~~~bash
-git clone https://github.com/Nhatanhngo1412-gif/merchant-revenue-assurance-agent.git
-cd merchant-revenue-assurance-agent
-git switch develop
-git pull origin develop
+### Cách 2 — Chạy trọn bộ bằng Docker Compose + PostgreSQL 16
 
-python -m venv .venv
-# Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# Windows CMD: .venv\Scripts\activate.bat
-# macOS / Linux: source .venv/bin/activate
-
-pip install -r requirements.txt
+```bash
 cp .env.example .env
-# Không cần điền OPENAI_API_KEY vẫn chạy & test đầy đủ được (agent tự fallback xác định)
+make docker-up
+# Hoặc: docker compose -f deployment/docker-compose.yml up -d --build
+```
+- Giao diện Web (Nginx SPA + `/api/v1` proxy): `http://127.0.0.1:3000`
+- Backend FastAPI + PostgreSQL 16 (`deployment/postgres/init.sql`): `http://127.0.0.1:8000/api/v1/docs`
 
-# Bắt buộc chạy seed trước khi bật web lần đầu (tạo 40 merchants / 2,400 orders)
-python -m data.seed
-uvicorn api.main:app --reload
-~~~
+### Đấu nối Custom LLM API cho Agent Tool-Calling (Deliverable #8)
+- Hệ thống hoạt động **100% không lỗi ngay cả khi không nhập API Key** nhờ chế độ `Deterministic 8-Tool Fallback`.
+- Để chạy **Live Multi-Turn Function/Tool-Calling** với bất kỳ nhà cung cấp nào (`OpenAI`, `Google Gemini OpenAI-Endpoint`, `OpenRouter`, `Groq`, hoặc `Custom Proxy`): mở tab **`Cài đặt AI & API`** ngay trên giao diện Web, nhập `Base URL` + `API Key` + `Model ID` và bấm **`Test Kết nối & Tool-Calling`**. Khóa API chỉ giữ trong `sessionStorage` của trình duyệt người đang test, tuyệt đối không lưu lộ vào DB chung.
 
-Mở trình duyệt vào: **`http://127.0.0.1:8000/`** (tự chuyển hướng sang `/ui/`).
+---
 
-### Checklist bấm test nhanh Hệ thống RevGuard thống nhất (4 vai trò · 2.400 đơn thật)
+## 3. Giả định & Giới hạn Hệ thống (Assumptions & Limitations — Deliverable #10)
 
-1. **Tổng quan & Đối soát (`Kế toán cửa hàng` — `MCH-018 Organic Góc Bếp`):** Xem KPI thực (`13.799.085đ` hợp đồng, `86,44%` khớp), biểu đồ cột ngang 6 kênh, cảnh báo AML (`80.000.000đ` nạp vốn), gợi ý VPBank Fit và hàng đợi ngoại lệ 22 nhóm nguyên nhân.
-2. **Ngăn điều tra AI Agent 8 công cụ (`ORD-00047` / `ORD-00373` / `ORD-02186`):** Bấm trực tiếp một đơn lệch → xem dòng tiền 5 chặng & phép tính hợp đồng số nguyên VND → bấm **`Chạy AI Điều tra ngay`** → kiểm tra 8 công cụ chỉ đọc, nhãn che ẩn PII (Nghị định 13/2023), mã chứng từ gốc và tạo đề xuất duyệt.
-3. **Phê duyệt 2 cấp (`Maker-Checker`):** Vào **`Phê duyệt 2 cấp`** → bấm **Phê duyệt bước 1** bằng tài khoản Kế toán → thử bấm duyệt bước 2 cùng tài khoản để xác nhận chặn tự duyệt (`HTTP 409`) → đổi vai trò sang **`Chủ cửa hàng`** (góc trên phải) để duyệt độc lập bước 2 → nhập mã chứng từ thực hiện đóng hồ sơ.
-4. **Cổng QHKH VPBank (`Chuyên viên QHKH VPBank`):** Đổi vai trò ở góc trên phải → mở **`Danh mục 40 cửa hàng`** (2.400 đơn thật, tổng GMV `1,57 tỷ`, rò rỉ `79,97 triệu`, 29 cảnh báo AML), kiểm tra khối **`Doanh thu xét vay SME`** mặc định **`Đã khóa`** và xác nhận Bank RM bị chặn **`HTTP 403`** nếu thử tự bật Consent.
-5. **Chủ cửa hàng bật Consent & Kiểm thử chặn đọc chéo (`403`):** Đổi sang **`Chủ cửa hàng`** → vào **`Consent vay SME & Kiểm toán`** → bật **`Chia sẻ doanh thu xác thực vay SME`** → quay lại `Bank RM` thấy doanh thu xác thực mở khóa tức thì; bấm **`Thử truy cập chéo MCH-011 (403)`** và kiểm tra toàn bộ vết thao tác tiếng Việt trong **Nhật ký Kiểm toán bất biến** + tải `Evidence Pack (JSON)`.
+### Giả định nghiệp vụ (Assumptions)
+1. **Ngày chốt đối soát chuẩn (`as_of_date`)**: Mặc định khóa tại **`2026-12-02`** theo quy chuẩn bộ dữ liệu chính thức để mọi con số ngày quá hạn, tuổi nợ và hạn thanh toán tái lập chính xác 100%.
+2. **Lịch ngày làm việc Việt Nam năm 2026 & Giờ Cut-off**: Tính Thứ Hai – Thứ Sáu, trừ các ngày lễ quốc gia Việt Nam năm 2026 (lễ Quốc khánh nghỉ ngày `02/09/2026`, ngày `03/09/2026` tính ngày làm việc bình thường theo `dataset/docs/reconciliation-rules.md`). Giao dịch phát sinh vào ngày nghỉ hoặc sau `cutoff_hour` của hợp đồng (ví dụ `17:00`) được dời ngày gốc sang ngày làm việc kế tiếp.
+3. **Biểu phí thẻ đa rail chưa rõ loại thẻ**: Khi một cửa hàng có đồng thời hợp đồng thẻ nội địa và thẻ quốc tế mà phí thực thu trên cổng không khớp chính xác biểu nào, Engine tạm tính theo biểu thẻ nội địa và gắn cờ `assumed_card_rail = true` để nhân viên kiểm chứng.
+4. **Tư vấn dịch vụ VPBank**: Tài liệu tham chiếu dịch vụ VPBank không công bố biểu phí cố định công khai; mọi gợi ý `VPBank MerchantQR`, `SmartPOS`, `SoftPOS`, `EcomPay`, `VPBank NEOBiz` đều tuân thủ nguyên tắc **Market-First** và ghi rõ lưu ý xác nhận biểu phí chính thức từ VPBank.
 
-## 4. Biến môi trường
+### Giới hạn hiện tại (Limitations)
+1. **Không tự động dịch chuyển tiền thật**: Theo nguyên tắc an toàn tài chính (`BR-01`), AI Agent chỉ có **8 công cụ đọc (`0` công cụ ghi)** — không gọi trực tiếp API chuyển khoản hoàn tiền hay ghi đè ERP của đối tác; bước thực thi cuối cùng sau phê duyệt Maker-Checker được xác nhận thông qua mã chứng từ `proof_ref`.
+2. **Xác thực vai trò Demo RBAC**: Phiên bản MVP phục vụ chấm thi cho phép chuyển đổi nhanh giữa 4 vai trò (`Kế toán`, `Chủ cửa hàng`, `VPBank RM`, `Kiểm toán`) ngay trên Topbar qua header `X-RevGuard-Role` thay vì cổng SSO OAuth2 doanh nghiệp; trong triển khai thực tế tại ngân hàng, `ActorContext` sẽ gắn trực tiếp vào JWT/OIDC của VPBank NEOBiz.
 
-Sao chép `.env.example` thành `.env` và điền giá trị. Không commit file `.env`.
+---
 
-| Biến | Mô tả |
-|---|---|
-| `APP_ENV` | Môi trường chạy: development / staging / production |
-| `APP_PORT` | Cổng API |
-| `LLM_PROVIDER` | Nhà cung cấp LLM |
-| `OPENAI_API_KEY` | API key LLM (để trống trong `.env.example`) |
-| `DATABASE_URL` | Chuỗi kết nối database |
-| `VPBANK_API_BASE_URL` | Endpoint sandbox VPBank |
-| `VPBANK_CLIENT_ID` / `VPBANK_CLIENT_SECRET` | Thông tin xác thực sandbox |
+## 4. Kiểm thử Nghiệp vụ & Tự động (Testing — Deliverable #10)
 
-## 5. Testing
+### Chạy bộ kiểm thử tự động & Pre-commit
 
-Cách chạy toàn bộ test (bao gồm 4 Gate E2E):
+```bash
+make lint        # Ruff check + Ruff format + ESLint + TypeScript strict check
+make test        # Pytest (Unit & Integration BE) + Vitest (Unit & Integration FE)
+make pre-commit  # Chạy toàn bộ pre-commit hooks trên tất cả các file
+```
+- **Độ chính xác định lượng trên bộ dữ liệu chuẩn**: **`40`** cửa hàng · **`2.400`** đơn hàng · **`22/22`** nhóm nguyên nhân gốc · **`50/50` (`100%`)** khớp tập `practice_t2_payouts.csv` · **`145/145`** vận đơn COD · **`29`** tín hiệu AML/dòng tiền trộn lẫn.
 
-~~~bash
-python -m data.seed
-python -m unittest discover -s tests -v
-# Hoặc chạy với pytest (sau pip install -r requirements.txt):
-pytest -v
-~~~
+### Bốn Tình huống Đối soát Trọng tâm (The Four Core Situations)
 
-- **Tổng hợp kiểm thử:** `57/57` test PASS (`53` test nền tảng Sprint 1 + `4` test Sprint 2 trong `test_v2_platform.py` kiểm định đủ **2.400 đơn thật**, **22/22 nhóm lỗi**, **`50/50` tập luyện tập**, **`145/145` COD**, RBAC `403` chặn đọc chéo/chặn Bank RM tự sửa Consent, và Maker-Checker `409` chặn tự duyệt bước 2).
-- **Hệ thống Web thống nhất (4 vai trò RBAC):** `uvicorn api.main:app --reload` → mở `http://127.0.0.1:8000/` (Merchant Portal, Phê duyệt 2 cấp Maker-Checker, Cảnh báo AML & Dòng tiền, Upload CSV/Excel, Cổng Bank RM 40 cửa hàng, Consent & Nhật ký Kiểm toán bất biến).
+| Tình huống & Mã đơn | Bản ghi chứng từ liên quan | Kết luận của Hệ thống & AI Agent | Vì sao kết luận này đúng? |
+| :--- | :--- | :--- | :--- |
+| **1. Thất thoát tiền thu hộ COD quá hạn**<br>`ORD-00047` (`MCH-018`) | `ORD-00047`, hợp đồng `CTR-0211` (J&T COD: `150 bps + 11.000 ₫`, SLA `7` ngày làm việc), `PAY-000045`, vận đơn `SHP-000003` (`JNT00000002`). | Phân loại **`COD_NOT_REMITTED` · `P1`**. Phải nhận `418.460 ₫`, thực nhận `0 ₫`, rủi ro mở **`+418.460 ₫`**, đề xuất gửi biên bản đòi tiền J&T. | Đơn đặt ngày lễ `02/09/2026` → ngày gốc tính từ `03/09/2026` + `7` ngày làm việc = hạn payout `14/09/2026` (ân hạn hết `15/09/2026`). Tại `02/12/2026` đã quá hạn `78` ngày mà chưa có dòng quyết toán nào. |
+| **2. Rủi ro tiền khách hàng (Thu trùng 2 lần)**<br>`ORD-00373` (`MCH-011`) | `ORD-00373`, hợp đồng `CTR-0121` (`88 bps`), 2 giao dịch VNPAY thành công `PAY-000368` & `PAY-000369`, lô quyết toán `STL-00203`, sao kê `BNK-000512`. | Phân loại **`DUPLICATE_CAPTURE` · `P0`**. Net hợp đồng `922.807 ₫`, thực nhận `1.845.614 ₫`, giữ thừa **`-922.807 ₫`**. Bắt buộc **Maker-Checker 2 cấp**. | Khách bị trừ tiền 2 lần và cả 2 giao dịch đều đã quyết toán về sao kê ngân hàng. Vì đây là tiền của khách hàng (`P0`) và cần điều chỉnh hoàn trả, hệ thống cấm tự động chi và ép 2 người duyệt độc lập (`BR-01`, `BR-03`). |
+| **3. Không báo động giả sau giờ Cut-off / Cuối tuần**<br>`ORD-02186` (`MCH-018`) | `ORD-02186` (`21/11/2026 18:58`), hợp đồng `CTR-0210` (GHTK COD, cut-off `17:00`, SLA `7` ngày làm việc), `PAY-002183`, `SHP-000136`. | Phân loại **`IN_TRANSIT` · `P4` (`NO ACTION / WAIT`)**. Rủi ro mở **`0 ₫`**, giao diện **tự động khóa nút tạo khiếu nại**. | Đặt tối Thứ Bảy sau `17:00` cut-off → ngày gốc dời sang Thứ Hai `23/11/2026` + `7` ngày làm việc = hạn payout `02/12/2026`, hạn ân hạn `03/12/2026`. Tại ngày chốt `02/12/2026` vẫn hoàn toàn hợp lệ trong hạn. |
+| **4. Thu vượt phí & Lệch sổ kế toán nội bộ**<br>`ORD-00412` & `ORD-00509` (`MCH-018`) | `ORD-00412` (lô quyết toán trừ phí vượt hợp đồng) & `ORD-00509` (tiền ngân hàng đã về đủ nhưng sổ phụ `131 AR` chưa trích đủ phí). | `ORD-00412`: **`FEE_OVERCHARGE` · `P2`** (đòi phần phí thu lố).<br>`ORD-00509`: **`FEE_NOT_ACCRUED` · `P3`** (chỉ lập bút toán điều chỉnh sổ nội bộ, `0 ₫` đòi đối tác, **2 cấp duyệt**). | Tách bạch chính xác giữa **mất tiền thật phía đối tác** (`ORD-00412`) và **sai lệch hạch toán nội bộ khi tiền đã nằm trong ngân hàng** (`ORD-00509`), giúp cửa hàng không gửi khiếu nại nhầm sang đối tác. |
 
-Kết quả trên 5 đơn sandbox (`SANDBOX_AS_OF_DATE = 2026-12-02`):
+### Hai Góc nhìn Người dùng (The Two Persona Views) & Các Edge Cases Bảo mật
+1. **Góc nhìn Cửa hàng (`Kế toán` & `Chủ cửa hàng` — Tab Sổ cái, Phê duyệt 2 cấp, Consent)**:
+   - Theo dõi từng đơn hàng, mở ngăn kéo chạy Agent 8 công cụ đọc chứng từ đã ẩn PII, trình duyệt Bước 1 (`Kế toán`) → Bước 2 độc lập (`Chủ cửa hàng`) → nhập mã `proof_ref` đóng hồ sơ.
+2. **Góc nhìn Ngân hàng (`Chuyên viên QHKH VPBank` — Tab Cổng VPBank RM)**:
+   - Giám sát sức khỏe 40 cửa hàng, xem tư vấn gói thu hộ VPBank khách quan, rà soát 29 bút toán nạp vốn/chuyển khoản cá nhân trộn lẫn (AML), và chỉ xem được **Doanh thu xác thực xét vay SME** của cửa hàng nào đã được chính Chủ cửa hàng bật Consent.
+3. **Edge Cases đã kiểm chứng bằng Automated Tests**:
+   - **Tenant Isolation (`HTTP 403`)**: Tài khoản `MCH-018` cố truy vấn `MCH-011` bị chặn `403` và ghi ngay sự kiện `cross_tenant_access_blocked` vào `audit_log`.
+   - **Chặn tự phê duyệt 2 bước (`HTTP 409 Conflict`)**: Người duyệt Bước 1 cố bấm duyệt Bước 2 trên cùng hồ sơ bị chặn `409` (`maker_checker_self_approval_blocked`).
+   - **Chặn RM tự mở khóa dữ liệu vay (`HTTP 403`)**: `bank_rm` gọi API bật Consent bị từ chối `403` (`unauthorized_consent_toggle_blocked`).
+   - **Chống AI bịa mã chứng từ & 0% LLM Math**: Mọi mã chứng từ không thuộc hồ sơ đơn bị lọc bỏ bởi Post-LLM Citation Guard; thiếu chứng từ tự động trả `ABSTAIN`.
 
-| Mã đơn | Merchant | Kịch bản | Phân loại & Ưu tiên | Chênh lệch (VND) | Trạng thái |
-|---|---|---|---|---:|---|
-| `ORD-00047` | `MCH-018` | COD quá hạn 72 ngày | `COD_NOT_REMITTED` · `P1` (2 approvers) | `2,413,250 ₫` | ✅ PASS |
-| `ORD-00373` | `MCH-011` | Refund lỗi gateway, giữ thừa | `REFUND_NOT_SYNCED` · `P0` (2 approvers, SLA 24h) | `1,890,000 ₫` | ✅ PASS |
-| `ORD-02186` | `MCH-018` | Giao dịch 18:45 sau cut-off 17:00 | `NO_ACTION_WAIT` · `P4` | `0 ₫` | ✅ PASS |
-| `ORD-00412` | `MCH-018` | Thẻ nội địa chạy nhầm rail quốc tế | `FEE_ABOVE_CONTRACT` · `P2` | `182,400 ₫` | ✅ PASS |
-| `ORD-00509` | `MCH-018` | Tiền đã về bank, sổ phụ còn treo | `BOOK_VS_PAYOUT` · `P3` (2 approvers) | `64,000 ₫` | ✅ PASS |
+---
 
-## 6. Quy trình làm việc
+## 5. Quy trình Làm việc Nhóm & Thành viên
 
-- Nhánh chung: `main` (bản nộp) và `develop` (gộp hằng ngày).
-- Mỗi việc tạo nhánh `feature/US-XX-...`, `fix/US-XX-...`, `docs/...` hoặc `hotfix/...` từ `develop`.
-- Commit theo Conventional Commits, có mã thẻ Trello (`Refs: US-XX`).
-- Mở Pull Request vào `develop`, cần 1 approval, dùng **Squash and merge**, xóa nhánh sau khi merge.
-- Chi tiết: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## 7. Thành viên
-
-> Bài tập ngày 1: mỗi thành viên mở PR thêm họ tên và GitHub username vào bảng dưới đây.
+Quy trình phân nhánh (`main`, `develop`, `feature/US-XX-...`), chuẩn Conventional Commits và checklist review PR của cả nhóm được quy định chi tiết tại [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | # | Họ tên | GitHub | Vai trò |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | 1 | Ngô Đình Nhật Anh | [@Nhatanhngo1412-gif](https://github.com/Nhatanhngo1412-gif) | Git master |
 | 2 | Nguyễn Lê Gia Huy | [@NH07D3V](https://github.com/NH07D3V) | Business analyst |
 | 3 | Phan Văn Mạnh | [@manhcot](https://github.com/manhcot) | Product Owner |
 | 4 | Nguyễn Việt Hưng | [@VietHungDev07](https://github.com/VietHungDev07) | Dev |
 | 5 | Nguyễn Đăng Khoa | [@Khoahehe0001](https://github.com/Khoahehe0001) | Project Manager |
 | 6 | Trịnh Khang Huy | [@RedR25](https://github.com/RedR25) | Mentor |
-
----
-
-Deadline nộp bài: **23:59 ngày 23/12/2026**. Tag `v1.0.0` trên `main` và ghi commit hash vào bài nộp.
-# HACK4BIZ 

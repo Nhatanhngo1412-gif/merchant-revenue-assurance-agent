@@ -1,0 +1,281 @@
+"""Database connection pool (SQLite / PostgreSQL / Cloudflare D1) & OpenAI-compatible LLM client."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from app.config.settings import AppSettings
+from app.core.exceptions import UpstreamLLMError
+
+
+def _to_python(val: Any) -> Any:
+    """Convert Cloudflare Pyodide JsProxy objects recursively into plain Python dicts/lists."""
+    if hasattr(val, "to_py"):
+        return val.to_py()
+    return val
+
+
+def _pg_sql(sql: str) -> str:
+    """Translate standard `?` positional placeholders into PostgreSQL `%s` placeholders."""
+    return sql.replace("?", "%s")
+
+
+class DatabaseClient:
+    """Unified async database client over SQLite (local/test), PostgreSQL (Docker), and D1 (Cloudflare)."""
+
+    def __init__(
+        self,
+        *,
+        backend: str,
+        sqlite_path: Path | None = None,
+        postgres_url: str | None = None,
+        d1_binding: Any | None = None,
+    ) -> None:
+        self.backend = backend
+        self.sqlite_path = sqlite_path
+        self.postgres_url = postgres_url
+        self.d1_binding = d1_binding
+        self._pg_pool: Any | None = None
+
+    @classmethod
+    def from_runtime(cls, settings: AppSettings, cf_env: Any | None = None) -> DatabaseClient:
+        d1 = getattr(cf_env, "DB", None) if cf_env is not None else None
+        if d1 is not None or settings.database_backend == "d1":
+            return cls(backend="d1", d1_binding=d1)
+        if settings.database_backend == "postgres" or settings.database_url.startswith(
+            ("postgresql://", "postgres://")
+        ):
+            return cls(backend="postgres", postgres_url=settings.database_url)
+        return cls(backend="sqlite", sqlite_path=settings.resolved_sqlite_path())
+
+    async def _ensure_pg_pool(self) -> Any:
+        if self._pg_pool is None:
+            from psycopg.rows import dict_row
+            from psycopg_pool import AsyncConnectionPool
+
+            self._pg_pool = AsyncConnectionPool(
+                conninfo=self.postgres_url or "",
+                min_size=1,
+                max_size=8,
+                open=False,
+                kwargs={"row_factory": dict_row},
+            )
+            await self._pg_pool.open()
+        return self._pg_pool
+
+    def _open_sqlite(self) -> sqlite3.Connection:
+        assert self.sqlite_path is not None
+        self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.sqlite_path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        return conn
+
+    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        if self.backend == "d1":
+            stmt = self.d1_binding.prepare(sql)
+            if params:
+                stmt = stmt.bind(*params)
+            res = await stmt.all()
+            rows = (
+                _to_python(res.results) if hasattr(res, "results") else _to_python(res).get("results", [])
+            )
+            return [dict(r) for r in rows]
+
+        if self.backend == "postgres":
+            pool = await self._ensure_pg_pool()
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(_pg_sql(sql), tuple(params))
+                    rows = await cur.fetchall()
+                    return [dict(r) for r in rows]
+
+        conn = self._open_sqlite()
+        try:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> dict[str, Any] | None:
+        rows = await self.fetch_all(sql, params)
+        return rows[0] if rows else None
+
+    async def execute(self, sql: str, params: Sequence[Any] = ()) -> None:
+        if self.backend == "d1":
+            stmt = self.d1_binding.prepare(sql)
+            if params:
+                stmt = stmt.bind(*params)
+            await stmt.run()
+            return
+
+        if self.backend == "postgres":
+            pool = await self._ensure_pg_pool()
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(_pg_sql(sql), tuple(params))
+                await conn.commit()
+            return
+
+        conn = self._open_sqlite()
+        try:
+            conn.execute(sql, tuple(params))
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def execute_script(self, statements: Sequence[str]) -> None:
+        if self.backend == "d1":
+            for stmt_sql in statements:
+                clean = stmt_sql.strip()
+                if clean:
+                    await self.d1_binding.prepare(clean).run()
+            return
+
+        if self.backend == "postgres":
+            pool = await self._ensure_pg_pool()
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    for stmt_sql in statements:
+                        clean = stmt_sql.strip()
+                        if clean:
+                            await cur.execute(clean)
+                await conn.commit()
+            return
+
+        conn = self._open_sqlite()
+        try:
+            for stmt_sql in statements:
+                clean = stmt_sql.strip()
+                if clean:
+                    conn.execute(clean)
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def close(self) -> None:
+        if self._pg_pool is not None:
+            await self._pg_pool.close()
+            self._pg_pool = None
+
+
+def normalize_chat_completions_url(base_url: str) -> str:
+    """Normalize any OpenAI-compatible Base URL into its exact `/chat/completions` endpoint."""
+    clean = (base_url or "https://api.openai.com/v1").strip().rstrip("/")
+    if clean.endswith("/chat/completions"):
+        return clean
+    return f"{clean}/chat/completions"
+
+
+class LLMRuntimeConfig:
+    """Effective per-request LLM configuration (from Custom API Settings tab or server .env)."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model: str,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        max_tokens: int = 1200,
+        max_tool_rounds: int = 5,
+        timeout_seconds: float = 22.0,
+        source: str = "env",
+    ) -> None:
+        self.base_url = base_url.strip() or "https://api.openai.com/v1"
+        self.endpoint = normalize_chat_completions_url(self.base_url)
+        self.api_key = api_key.strip()
+        self.model = model.strip() or "gpt-4o-mini"
+        self.temperature = max(0.0, min(1.0, float(temperature)))
+        self.top_p = max(0.1, min(1.0, float(top_p)))
+        self.max_tokens = max(128, min(4096, int(max_tokens)))
+        self.max_tool_rounds = max(1, min(8, int(max_tool_rounds)))
+        self.timeout_seconds = timeout_seconds
+        self.source = source
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(
+            self.api_key
+            and not self.api_key.startswith("your_")
+            and self.api_key not in {"sk-...", "none", "offline"}
+        )
+
+
+class LLMHttpClient:
+    """Async OpenAI-compatible Chat Completions + Function/Tool-Calling HTTP client."""
+
+    async def chat_completion(
+        self,
+        config: LLMRuntimeConfig,
+        *,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = "auto",
+    ) -> tuple[dict[str, Any], int]:
+        """Send 1 chat completion turn and return `(response_json, latency_ms)`."""
+        if not config.is_configured:
+            raise UpstreamLLMError("Chưa cấu hình API Key cho LLM Agent.")
+
+        payload: dict[str, Any] = {
+            "model": config.model,
+            "messages": messages,
+            "temperature": config.temperature,
+            "top_p": config.top_p,
+            "max_tokens": config.max_tokens,
+        }
+        if tools:
+            payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
+
+        headers = {
+            "Authorization": f"Bearer {config.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        t0 = time.perf_counter()
+        if sys.platform == "emscripten":
+            from pyodide.http import pyfetch
+
+            resp = await pyfetch(
+                config.endpoint,
+                method="POST",
+                headers=headers,
+                body=json.dumps(payload, ensure_ascii=False),
+            )
+            status = int(resp.status)
+            raw_text = await resp.string()
+        else:
+            import httpx
+
+            async with httpx.AsyncClient(timeout=config.timeout_seconds) as client:
+                resp = await client.post(config.endpoint, headers=headers, json=payload)
+                status = resp.status_code
+                raw_text = resp.text
+
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        if status >= 400:
+            snippet = raw_text[:320]
+            raise UpstreamLLMError(
+                f"LLM API trả mã lỗi HTTP {status} từ {config.endpoint}: {snippet}",
+                details={"http_status": status, "endpoint": config.endpoint},
+            )
+
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise UpstreamLLMError(f"Phản hồi từ {config.endpoint} không phải JSON hợp lệ.") from exc
+
+        if not isinstance(data, dict) or "choices" not in data:
+            raise UpstreamLLMError(
+                f"Phản hồi từ {config.endpoint} thiếu trường chuẩn 'choices' của OpenAI."
+            )
+        return data, latency_ms

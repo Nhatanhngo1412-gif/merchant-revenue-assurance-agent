@@ -1,0 +1,392 @@
+"""Integration tests covering API v1 flows, real Multi-Turn Agent Tool-Calling, RBAC 403, Maker-Checker 409, Consent, and CSV/XLSX Ingest."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from app.core.client import LLMHttpClient, LLMRuntimeConfig
+from app.core.exceptions import ToolNotAllowedError
+from app.dependencies import get_agent_service
+from app.services.agent_service import AgentService, ScopedReadOnlyToolset
+from tests.conftest import role_headers
+
+
+@pytest.mark.asyncio
+async def test_golden_situations_and_no_action_wait_guard(api_client: AsyncClient) -> None:
+    # Situation 1: ORD-00047 COD overdue on MCH-018
+    r_cod = await api_client.get(
+        "/api/v1/merchants/MCH-018/orders/ORD-00047",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert r_cod.status_code == 200
+    cod_sum = r_cod.json()["summary"]
+    assert cod_sum["root_cause_code"] == "COD_NOT_REMITTED"
+    assert cod_sum["priority"] == "P1"
+    assert cod_sum["open_exposure_vnd"] == 418_460
+
+    # Situation 2: ORD-02186 after 17:00 cut-off -> IN_TRANSIT / P4 / 0 VND -> blocks claim proposal (422)
+    r_wait = await api_client.get(
+        "/api/v1/merchants/MCH-018/orders/ORD-02186",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert r_wait.status_code == 200
+    wait_sum = r_wait.json()["summary"]
+    assert wait_sum["root_cause_code"] == "IN_TRANSIT"
+    assert wait_sum["priority"] == "P4"
+    assert wait_sum["open_exposure_vnd"] == 0
+    assert wait_sum["is_exception"] is False
+
+    block_prop = await api_client.post(
+        "/api/v1/merchants/MCH-018/approvals",
+        json={"order_id": "ORD-02186"},
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert block_prop.status_code == 422
+
+    # Situation 3: ORD-00373 on MCH-011 -> DUPLICATE_CAPTURE / P0 / 2 approvers
+    r_p0 = await api_client.get(
+        "/api/v1/merchants/MCH-011/orders/ORD-00373",
+        headers=role_headers("merchant_accountant", "MCH-011"),
+    )
+    assert r_p0.status_code == 200
+    p0_sum = r_p0.json()["summary"]
+    assert p0_sum["root_cause_code"] == "DUPLICATE_CAPTURE"
+    assert p0_sum["priority"] == "P0"
+    assert p0_sum["requires_two_approvers"] is True
+
+
+@pytest.mark.asyncio
+async def test_cross_tenant_isolation_blocks_with_403_and_audits(api_client: AsyncClient) -> None:
+    # MCH-018 accountant tries to read MCH-011 order ORD-00373 -> HTTP 403
+    cross = await api_client.get(
+        "/api/v1/merchants/MCH-011/orders/ORD-00373",
+        headers=role_headers("merchant_accountant", "MCH-018", "Lan Anh Kế toán"),
+    )
+    assert cross.status_code == 403
+
+    # Verify immutable security audit event was recorded on MCH-018
+    audits = await api_client.get(
+        "/api/v1/merchants/MCH-018/audit-events",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert audits.status_code == 200
+    actions = [e["action"] for e in audits.json()["events"]]
+    assert "cross_tenant_access_blocked" in actions
+
+
+@pytest.mark.asyncio
+async def test_maker_checker_dual_control_409_and_proof_closure(api_client: AsyncClient) -> None:
+    # Create 2-approver P0 case on MCH-011 ORD-00373 (or reuse seed APR-ORD-00373-SEED)
+    create_resp = await api_client.post(
+        "/api/v1/merchants/MCH-011/approvals",
+        json={"order_id": "ORD-00373"},
+        headers=role_headers("merchant_accountant", "MCH-011", "Kế toán A"),
+    )
+    assert create_resp.status_code == 200
+    apr_id = create_resp.json()["approval"]["approval_id"]
+    assert create_resp.json()["approval"]["required_approvers"] == 2
+
+    # Step 1 approval by Maker (Kế toán A) -> AWAITING_SECOND_APPROVER
+    s1 = await api_client.post(
+        f"/api/v1/merchants/MCH-011/approvals/{apr_id}/decide",
+        json={"decision": "approve", "note": "Đã kiểm tra sao kê VNPAY"},
+        headers=role_headers("merchant_accountant", "MCH-011", "Kế toán A"),
+    )
+    assert s1.status_code == 200
+    assert s1.json()["approval"]["status"] == "AWAITING_SECOND_APPROVER"
+
+    # Same actor tries Step 2 self-approval -> HTTP 409 Conflict!
+    self_approve = await api_client.post(
+        f"/api/v1/merchants/MCH-011/approvals/{apr_id}/decide",
+        json={"decision": "approve", "note": "Tự duyệt bước 2"},
+        headers=role_headers("merchant_owner", "MCH-011", "Kế toán A"),
+    )
+    assert self_approve.status_code == 409
+
+    # Distinct Merchant Owner signs Step 2 -> APPROVED
+    s2 = await api_client.post(
+        f"/api/v1/merchants/MCH-011/approvals/{apr_id}/decide",
+        json={"decision": "approve", "note": "Đồng ý hoàn tiền giao dịch trùng"},
+        headers=role_headers("merchant_owner", "MCH-011", "Chủ quán B"),
+    )
+    assert s2.status_code == 200
+    assert s2.json()["approval"]["status"] == "APPROVED"
+
+    # Attempt close with blank proof_ref -> HTTP 422
+    bad_close = await api_client.post(
+        f"/api/v1/merchants/MCH-011/approvals/{apr_id}/close",
+        json={"proof_ref": " "},
+        headers=role_headers("merchant_accountant", "MCH-011", "Kế toán A"),
+    )
+    assert bad_close.status_code == 422
+
+    # Close with valid proof_ref -> CLOSED
+    good_close = await api_client.post(
+        f"/api/v1/merchants/MCH-011/approvals/{apr_id}/close",
+        json={"proof_ref": "VNPAY-RF-20261202-09"},
+        headers=role_headers("merchant_accountant", "MCH-011", "Kế toán A"),
+    )
+    assert good_close.status_code == 200
+    assert good_close.json()["approval"]["status"] == "CLOSED"
+
+
+@pytest.mark.asyncio
+async def test_sme_lending_consent_gate_and_rm_portfolio(api_client: AsyncClient) -> None:
+    # 1. Default portfolio: MCH-018 SME Lending revenue is locked
+    port_before = await api_client.get(
+        "/api/v1/portfolio/overview",
+        headers=role_headers("bank_rm"),
+    )
+    assert port_before.status_code == 200
+    m18_before = next(m for m in port_before.json()["merchants"] if m["merchant_id"] == "MCH-018")
+    assert m18_before["sme_lending_locked"] is True
+    assert m18_before["verified_revenue_vnd"] is None
+
+    # 2. Bank RM attempting to toggle merchant consent -> HTTP 403
+    rm_toggle = await api_client.put(
+        "/api/v1/merchants/MCH-018/consents",
+        json={"scope": "SME_LENDING_VERIFIED_REVENUE", "granted": True},
+        headers=role_headers("bank_rm", "MCH-018"),
+    )
+    assert rm_toggle.status_code == 403
+
+    # 3. Merchant Owner grants consent -> Portfolio unlocks verified_revenue_vnd immediately
+    owner_toggle = await api_client.put(
+        "/api/v1/merchants/MCH-018/consents",
+        json={"scope": "SME_LENDING_VERIFIED_REVENUE", "granted": True},
+        headers=role_headers("merchant_owner", "MCH-018"),
+    )
+    assert owner_toggle.status_code == 200
+    assert owner_toggle.json()["consent"]["granted"] is True
+
+    port_after = await api_client.get(
+        "/api/v1/portfolio/overview",
+        headers=role_headers("bank_rm"),
+    )
+    m18_after = next(m for m in port_after.json()["merchants"] if m["merchant_id"] == "MCH-018")
+    assert m18_after["sme_lending_locked"] is False
+    assert isinstance(m18_after["verified_revenue_vnd"], int) and m18_after["verified_revenue_vnd"] > 0
+
+
+@pytest.mark.asyncio
+async def test_real_multi_turn_agent_tool_calling_and_guardrails(api_client: AsyncClient) -> None:
+    # Verify write-tool blocking directly on ScopedReadOnlyToolset
+    detail_resp = await api_client.get(
+        "/api/v1/merchants/MCH-018/orders/ORD-00047",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    toolset = ScopedReadOnlyToolset(merchant_id="MCH-018", order_id="ORD-00047", detail=detail_resp.json())
+    with pytest.raises(ToolNotAllowedError):
+        toolset.execute("tool_approve_refund_payout", {"order_id": "ORD-00047"})
+
+    # Mock multi-turn OpenAI tool-calling LLM client to verify live loop + post-LLM guardrails
+    class FakeToolCallingLLM(LLMHttpClient):
+        def __init__(self) -> None:
+            self.turn = 0
+
+        async def chat_completion(
+            self,
+            config: LLMRuntimeConfig,
+            *,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]] | None = None,
+            tool_choice: str | dict[str, Any] | None = "auto",
+        ) -> tuple[dict[str, Any], int]:
+            self.turn += 1
+            if self.turn == 1:
+                assert tools and len(tools) == 8
+                return (
+                    {
+                        "model": config.model,
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": None,
+                                    "tool_calls": [
+                                        {
+                                            "id": "call_1",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "tool_get_order",
+                                                "arguments": json.dumps({"order_id": "ORD-00047"}),
+                                            },
+                                        },
+                                        {
+                                            "id": "call_2",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "tool_get_carrier_cod",
+                                                "arguments": json.dumps({"order_id": "ORD-00047"}),
+                                            },
+                                        },
+                                        {
+                                            "id": "call_3",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "tool_get_reconciliation_verdict",
+                                                "arguments": json.dumps({"order_id": "ORD-00047"}),
+                                            },
+                                        },
+                                    ],
+                                }
+                            }
+                        ],
+                    },
+                    42,
+                )
+            # Turn 2: verify role="tool" outputs were fed back into messages, then emit JSON
+            tool_msgs = [m for m in messages if m.get("role") == "tool"]
+            assert len(tool_msgs) == 3
+            return (
+                {
+                    "model": config.model,
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "summary_vi": "Agent xác nhận ORD-00047 quá hạn COD J&T 418.460 ₫.",
+                                        "explanation_vi": "Đối chiếu hợp đồng CTR-0211, thanh toán PAY-000045 và vận đơn SHP-000003 cho thấy J&T chưa chuyển 418.460 ₫.",
+                                        "recommended_action_vi": "Gửi biên bản đối soát vận đơn SHP-000003 cho J&T Express.",
+                                        "approval_note_vi": "Cần 1 cấp phê duyệt vận hành giao vận.",
+                                        "claim_draft_vi": "Đề nghị J&T thanh toán đơn ORD-00047 (SHP-000003).",
+                                        "confidence": 0.97,
+                                        "cited_evidence_ids": [
+                                            "ORD-00047",
+                                            "CTR-0211",
+                                            "PAY-000045",
+                                            "SHP-000003",
+                                            "FAKE-999999",
+                                        ],
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            }
+                        }
+                    ],
+                },
+                38,
+            )
+
+    app = api_client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[get_agent_service] = lambda: AgentService(
+        app.state.db_client, llm_client=FakeToolCallingLLM()
+    )
+    try:
+        headers = {
+            **role_headers("merchant_accountant", "MCH-018"),
+            "X-RevGuard-LLM-Base-Url": "https://custom-llm.example.com/v1",
+            "X-RevGuard-LLM-Key": "sk-live-custom-test-key",
+            "X-RevGuard-LLM-Model": "gpt-4.1-mini",
+        }
+        # Test connection probe endpoint
+        probe = await api_client.post("/api/v1/agent/test-connection", headers=headers)
+        assert probe.status_code == 200
+        assert probe.json()["ok"] is True
+        assert probe.json()["tool_calling_supported"] is True
+
+        # Reset fake turn counter and run full multi-turn order investigation
+        app.dependency_overrides[get_agent_service] = lambda: AgentService(
+            app.state.db_client, llm_client=FakeToolCallingLLM()
+        )
+        inv_resp = await api_client.post(
+            "/api/v1/merchants/MCH-018/orders/ORD-00047/investigate",
+            json={"question": "Kiểm tra vận đơn J&T"},
+            headers=headers,
+        )
+        assert inv_resp.status_code == 200
+        inv = inv_resp.json()["investigation"]
+        assert inv["ai_mode"] == "live_tool_calling"
+        assert inv["llm_metadata"]["model"] == "gpt-4.1-mini"
+        assert len(inv["tool_trace"]) == 3
+        assert inv["open_exposure_vnd"] == 418_460
+        # Guardrail GR-04 stripped hallucinated FAKE-999999 from cited_evidence_ids!
+        assert "FAKE-999999" not in inv["cited_evidence_ids"]
+        assert "SHP-000003" in inv["cited_evidence_ids"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _build_minimal_xlsx_bytes() -> bytes:
+    """Create a minimal valid OpenXML .xlsx workbook in memory for pure-Python parser testing."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/sharedStrings.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="7" uniqueCount="7">'
+            "<si><t>order_id</t></si>"
+            "<si><t>channel</t></si>"
+            "<si><t>order_timestamp</t></si>"
+            "<si><t>order_value_vnd</t></si>"
+            "<si><t>ORD-XLSX-701</t></si>"
+            "<si><t>cod</t></si>"
+            "<si><t>2026-12-01 18:30:00</t></si>"
+            "</sst>",
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="s"><v>0</v></c>'
+            '<c r="B1" t="s"><v>1</v></c>'
+            '<c r="C1" t="s"><v>2</v></c>'
+            '<c r="D1" t="s"><v>3</v></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" t="s"><v>4</v></c>'
+            '<c r="B2" t="s"><v>5</v></c>'
+            '<c r="C2" t="s"><v>6</v></c>'
+            '<c r="D2"><v>500000</v></c>'
+            "</row>"
+            "</sheetData></worksheet>",
+        )
+    return buf.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_csv_and_xlsx_ingest_and_evidence_pack(api_client: AsyncClient) -> None:
+    sample = await api_client.get("/api/v1/ingest/sample.csv")
+    assert sample.status_code == 200
+
+    csv_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ingest",
+        files={"file": ("batch.csv", sample.text.encode("utf-8"), "text/csv")},
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert csv_resp.status_code == 200
+    assert csv_resp.json()["ingested_count"] == 3
+
+    xlsx_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ingest",
+        files={
+            "file": (
+                "after_cutoff.xlsx",
+                _build_minimal_xlsx_bytes(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert xlsx_resp.status_code == 200
+    xlsx_order = xlsx_resp.json()["orders"][0]
+    assert xlsx_order["order_id"] == "ORD-XLSX-701"
+    assert xlsx_order["root_cause_code"] == "IN_TRANSIT"
+    assert xlsx_order["open_exposure_vnd"] == 0
+
+    pack = await api_client.get(
+        "/api/v1/merchants/MCH-018/orders/ORD-00047/evidence-pack",
+        headers=role_headers("ops_auditor", "MCH-018"),
+    )
+    assert pack.status_code == 200
+    assert len(pack.json()["integrity_sha256"]) == 64

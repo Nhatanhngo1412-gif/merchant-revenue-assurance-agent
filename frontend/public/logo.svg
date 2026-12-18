@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 36" width="212" height="36" fill="none" role="img" aria-label="RevGuard — VPBank SME Revenue Assurance">
+  <defs>
+    <linearGradient id="vpb-logo-bg" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00A859" />
+      <stop offset="55%" stop-color="#008248" />
+      <stop offset="100%" stop-color="#045D56" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="32" height="32" rx="8" fill="url(#vpb-logo-bg)" />
+  <rect x="2.5" y="2.5" width="31" height="31" rx="7.5" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1" />
+  <g transform="translate(2, 2)" fill="#E30613" stroke="#FFFFFF" stroke-width="1.15" stroke-linejoin="round">
+    <path d="M15.25 12.5L11.2 7.45C10.8 6.95 10 7.24 10 7.92V13.35C10 14.28 10.37 15.17 11.03 15.83L15.25 20.05V12.5Z" />
+    <path d="M16.75 12.5L20.8 7.45C21.2 6.95 22 7.24 22 7.92V13.35C22 14.28 21.63 15.17 20.97 15.83L16.75 20.05V12.5Z" />
+    <path d="M15.25 21.65L10.05 16.45C9.18 15.58 8 15.1 6.77 15.1H5.68C5.04 15.1 4.71 15.85 5.12 16.34L12.42 25.02C13.14 25.87 14.16 26.38 15.25 26.45V21.65Z" />
+    <path d="M16.75 21.65L21.95 16.45C22.82 15.58 24 15.1 25.23 15.1H26.32C26.96 15.1 27.29 15.85 26.88 16.34L19.58 25.02C18.86 25.87 17.84 26.38 16.75 26.45V21.65Z" />
+  </g>
+  <text x="44" y="19" fill="#0B1F17" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16.5" font-weight="700" letter-spacing="-0.02em">RevGuard</text>
+  <text x="44" y="31" fill="#007A3D" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" letter-spacing="0.04em">VPBANK SME ASSURANCE</text>
+</svg>

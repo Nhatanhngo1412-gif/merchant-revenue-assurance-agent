@@ -1,0 +1,25 @@
+{
+  "name": "revguard-api",
+  "main": "worker_entry.py",
+  "compatibility_date": "2026-09-04",
+  "compatibility_flags": ["python_workers"],
+  "routes": [
+    {
+      "pattern": "api-revguard.onlydevs.online",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "APP_ENV": "production",
+    "DATABASE_BACKEND": "d1",
+    "LLM_BASE_URL": "https://api.openai.com/v1",
+    "LLM_MODEL": "gpt-4o-mini"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revguard-prod-db",
+      "database_id": "3c8f2c6b-847f-4e89-9cfb-2a1f0a26fd6e"
+    }
+  ]
+}

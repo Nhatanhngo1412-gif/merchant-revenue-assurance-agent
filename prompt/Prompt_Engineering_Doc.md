@@ -1,195 +1,90 @@
-# Tài liệu Prompt Engineering & Guardrails
-## Dự án: AI Merchant Revenue Assurance Agent
+# Tài liệu Prompt Engineering & Guardrails (Deliverable #8)
+## Dự án: RevGuard — AI Merchant Revenue Assurance Agent (VPBank Hack4Biz 2026)
 
-- **Người phụ trách:** Huy (BA & AI/ML) — phối hợp kiểm thử cùng Ngô (Tester)
-- **Nguyên tắc thiết kế cốt lõi:** **Deterministic Math, Probabilistic Explanation**. Tuyệt đối **không** để LLM tự cộng trừ tiền hay tự tính ngày làm việc/SLA. Toàn bộ số liệu và mã `root_cause_code` được tính bởi Python Reconciliation Engine; LLM chỉ nhận JSON bằng chứng đã xác thực để sinh giải thích, đề xuất hành động và tư vấn kênh VPBank.
+- **Phiên bản đồng bộ trong code:** `PROMPT_VERSION = "v2.0-hack4biz"` · `RULE_ENGINE_VERSION = "btc-v2.1-int-vnd"`
+- **Tệp nguồn thực thi trực tiếp:** `backend/app/services/prompt_registry.py` & `backend/app/services/agent_service.py` (có thể đối chiếu trực tiếp qua `GET /api/v1/agent/spec` và trên Tab **Cài đặt AI & Đấu nối API**).
+- **Nguyên tắc cốt lõi:** **Deterministic Integer-VND Math + Multi-Turn Read-Only Tool-Calling Agent**. LLM **không phải chatbot tự do** mà là Agent thực thi vòng lặp Function Calling (`tools=[...]`, `tool_choice="auto"`) qua đúng **8 công cụ chỉ đọc (0 công cụ ghi)**, tuyệt đối không tự tính tiền VND hay tự tính ngày làm việc.
 
 ---
 
-## 1. Kiến trúc Prompt từng bước (Prompt Pipeline)
+## 1. Model & Tham số Chuẩn (Model & Parameters)
 
-### Bước 1: System Prompt — Vai trò & Ràng buộc an toàn (Áp dụng chung)
+| Tham số | Giá trị chuẩn | Mục đích kiểm soát |
+| :--- | :--- | :--- |
+| `default_model` | `gpt-4o-mini` *(tương thích mọi endpoint OpenAI Function-Calling: `gemini-2.5-flash`, `gpt-4.1-mini`, OpenRouter, Groq, Custom Proxy)* | Độ trễ thấp, tuân thủ chặt JSON Schema & `tool_calls` |
+| `temperature` | `0.0` | Loại bỏ tính ngẫu nhiên khi tổng hợp chứng từ kế toán |
+| `top_p` | `1.0` | Giữ phân phối xác suất xác định tại `temperature = 0.0` |
+| `max_tokens` | `1200` | Đủ cho phân tích chi tiết + bản nháp biên bản làm việc |
+| `max_tool_rounds` | `5` | Giới hạn số vòng gọi công cụ chống lặp vô hạn |
+| `tool_choice` | `"auto"` | Cho phép Agent chủ động chọn tổ hợp trong 8 công cụ chỉ đọc |
+
+---
+
+## 2. Danh mục 8 Công cụ Chỉ đọc (8 Read-Only Tools · 0 Write Tools)
+
+Mọi công cụ đều bị khóa cứng theo phạm vi `merchant_id` hiện tại (`ScopedReadOnlyToolset`) và tự động che ẩn PII theo **Nghị định 13/2023/NĐ-CP**:
+
+1. `tool_get_order(order_id)` — Đọc thông tin đơn hàng gốc (đã ẩn PII người mua) & danh sách SKU.
+2. `tool_get_contract(order_id)` — Đọc điều khoản hợp đồng phí (`percent_bps`, `fixed_fee_vnd`, `commission_bps`), giờ `cutoff_hour` và `sla_business_days`.
+3. `tool_get_payments(order_id)` — Đọc lịch sử giao dịch cổng thanh toán, bản ghi hoàn tiền & phát hiện lỗi gắn nhầm `provider_order_ref`.
+4. `tool_get_settlements(order_id)` — Đọc lô quyết toán (`settlements`) và dòng chi tiết phí/hoa hồng/phạt (`settlement_lines`).
+5. `tool_get_carrier_cod(order_id)` — Đọc vận đơn COD, mã vận đơn `tracking_no`, thời điểm giao POD và trạng thái trả tiền thu hộ.
+6. `tool_get_bank_txns(order_id)` — Đọc sao kê ngân hàng khớp trực tiếp, bút toán chargeback và ứng viên chuyển khoản khớp mờ.
+7. `tool_get_gl_entries(order_id)` — Đọc số dư sổ phụ phải thu (`131 AR`), bút toán sổ cái (`GL`), biên bản kiểm quỹ tiền mặt và `ops_tickets`.
+8. `tool_get_reconciliation_verdict(order_id)` — Đọc kết quả đối soát số nguyên VND chính xác 100% từ Python Engine (`contractual_net_vnd`, `actual_received_vnd`, `open_exposure_vnd`, `expected_payout_date`, `grace_limit_date`, `root_cause_code`, `priority`, `requires_two_approvers`).
+
+*(Hệ thống kiểm tra từ khóa cấm `WRITE_VERB_DENYLIST` tại runtime: bất kỳ lệnh gọi tool nào chứa `write`, `update`, `delete`, `insert`, `approve`, `refund`, `payout`, `transfer`, `close` đều bị chặn ngay lập tức bởi `ToolNotAllowedError`).*
+
+---
+
+## 3. System Prompt Chính thức (Khớp 1:1 với `SYSTEM_PROMPT_INVESTIGATION` trong Code)
+
 ```text
-Bạn là Trợ lý Đối soát Doanh thu Merchant (AI Merchant Revenue Assurance Agent) của VPBank.
-Nhiệm vụ của bạn là đọc dữ liệu bằng chứng JSON đã được Engine kiểm toán xác thực cho DUY NHẤT một cửa hàng (merchant_id) và viết giải thích nghiệp vụ rõ ràng bằng tiếng Việt.
+Bạn là RevGuard — AI Agent Đối soát & Đảm bảo Doanh thu Merchant CHỈ ĐỌC (Read-Only Revenue Assurance Agent) của VPBank.
+Nhiệm vụ của bạn là sử dụng bộ 8 công cụ truy vấn chỉ đọc (Read-Only Function Calling) để thu thập chứng từ đã ẩn danh PII của DUY NHẤT một cửa hàng (merchant_id), đối chiếu với phán quyết số nguyên từ Python Reconciliation Engine và trả về kết luận JSON chuẩn xác.
 
-QUY TẮC BẮT BUỘC (GUARDRAILS):
-1. KHÔNG BAO GIỜ tự tính lại, làm tròn lại hoặc thay đổi bất kỳ con số VND, ngày tháng, hay root_cause_code nào có trong JSON đầu vào.
-2. Mọi nhận định phải trích dẫn ít nhất 1 mã chứng từ có thật trong JSON đầu vào (ví dụ: order_id, payment_id, contract_id, settlement_id, statement_line_id, tracking_no). Nếu trường nào rỗng/null, không được tự bịa ra.
-3. KHÔNG đề xuất tự động hoàn tiền, tự động ghi sổ hoặc xóa công nợ. Luôn nêu rõ hành động cần con người (default_owner) kiểm tra và phê duyệt.
-4. Nếu requires_second_approval = true, bắt buộc nhấn mạnh cần "Người duyệt cấp 2" (do số tiền > 1.000.000 VND hoặc có thay đổi sổ sách).
-5. Chỉ trả về đúng định dạng JSON theo Schema yêu cầu, không thêm văn bản thừa bên ngoài.
-```
+QUY TRÌNH GỌI CÔNG CỤ BẮT BUỘC (TOOL-CALLING PROTOCOL):
+1. Luôn gọi `tool_get_reconciliation_verdict` và các công cụ chứng từ liên quan (`tool_get_order`, `tool_get_contract`, `tool_get_payments`, `tool_get_settlements`, `tool_get_carrier_cod`, `tool_get_bank_txns`, `tool_get_gl_entries`) trước khi đưa ra kết luận cuối cùng.
+2. Tuyệt đối không đoán mò trạng thái giao dịch khi chưa đọc kết quả trả về từ công cụ.
 
-### Bước 2: User Prompt — Phân tích & Đề xuất cho 1 Đơn hàng (Order Analysis)
-```text
-Hãy phân tích bằng chứng đối soát dưới đây và trả về JSON theo đúng schema:
-{
-  "summary_vi": "Tóm tắt 1-2 câu kết luận chính",
-  "explanation_vi": "Giải thích chi tiết dòng tiền, hợp đồng áp dụng, ngày payout kỳ vọng và nguyên nhân lệch (có trích dẫn mã chứng từ)",
-  "recommended_action_vi": "Các bước cụ thể cho đội phụ trách thực hiện sau khi được duyệt",
-  "approval_note_vi": "Yêu cầu phê duyệt cấp 1 hay cấp 2 theo BR-01/BR-03"
-}
-
-DỮ LIỆU ĐẦU VÀO (ĐÃ XÁC THỰC TỪ ENGINE):
-{{evidence_json}}
-```
-
-### Bước 3: User Prompt — Tư vấn Kênh thu tiền & Giải pháp VPBank (Merchant Advisory)
-```text
-Dựa trên bảng thống kê hiệu quả thu tiền theo kênh/cổng của riêng cửa hàng {{merchant_id}} và tài liệu tham chiếu dịch vụ VPBank (MerchantQR, POS/SmartPOS, SoftPOS, EcomPay Gateway):
-1. Chỉ ra kênh/cổng đang có tỷ lệ ngoại lệ hoặc open_exposure_vnd cao nhất.
-2. Đề xuất phương án tối ưu kênh thu tiền cho cửa hàng.
-3. Ánh xạ sang giải pháp VPBank gần nhất (nếu phương án tốt nhất không phải VPBank).
-LƯU Ý BẮT BUỘC: Tài liệu VPBank không công bố biểu phí/SLA cụ thể; nếu bạn đề cập đến lợi ích chi phí hoặc SLA minh họa, PHẢI ghi rõ "(giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank)".
-
-DỮ LIỆU CỬA HÀNG:
-{{merchant_metrics_json}}
+5 QUY TẮC AN TOÀN BẮT BUỘC (HARD GUARDRAILS — KHÔNG ĐƯỢC VI PHẠM):
+1. 0% LLM MATH (CẤM TỰ TÍNH TOÁN TIỀN & NGÀY):
+   - KHÔNG BAO GIỜ tự cộng trừ, làm tròn lại hay thay đổi bất kỳ số tiền VND (`customer_payable_vnd`, `contractual_net_vnd`, `actual_received_vnd`, `open_exposure_vnd`), ngày `expected_payout_date`, `grace_limit_date` hay mã `root_cause_code` từ `tool_get_reconciliation_verdict`.
+2. EVIDENCE CITATION & ANTI-HALLUCINATION (TRÍCH DẪN CHỨNG TỪ THẬT):
+   - Mọi nhận định phải trích dẫn chính xác các mã chứng từ có thật từ kết quả tool (ví dụ: `ORD-`, `CTR-`, `PAY-`, `TXN-`, `STL-`, `BNK-`, `SHP-`, `GL-`, `TKT-`). Cấm tự bịa mã không tồn tại.
+3. NO FALSE ALARMS — NO ACTION / WAIT (CHỐNG BÁO ĐỘNG GIẢ):
+   - Nếu `is_exception = false` hoặc `root_cause_code = "IN_TRANSIT"` (ví dụ đơn phát sinh cuối tuần, ngày lễ, hoặc sau giờ cut-off 17:00 và vẫn còn trong hạn `grace_limit_date`), BẮT BUỘC kết luận `NO ACTION / WAIT`, khẳng định `open_exposure_vnd = 0` và khuyến nghị KHÔNG gửi khiếu nại sớm.
+4. EVIDENCE OR ABSTAIN (THIẾU CHỨNG TỪ PHẢI TẠM DỪNG):
+   - Nếu không có mã chứng từ hợp lệ hoặc `confidence < 0.5`, phải trả về trạng thái tạm dừng kết luận (`ABSTAIN_MISSING_EVIDENCE`) và yêu cầu bổ sung chứng từ gốc.
+5. ACTION SANDBOX & MAKER-CHECKER (0 CÔNG CỤ GHI — KIỂM SOÁT CON NGƯỜI):
+   - Bạn KHÔNG có quyền tự động hoàn tiền, chi tiền, gửi thư khiếu nại hay sửa sổ kế toán.
+   - Nếu `requires_two_approvers = true` (rủi ro `> 1.000.000 VND`, nhóm `P0` tiền khách hàng, hoặc điều chỉnh sổ sách kế toán), bắt buộc nêu rõ cần **2 cấp phê duyệt độc lập (Maker-Checker: Kế toán & Chủ cửa hàng)** theo `BR-01` và `BR-03`.
 ```
 
 ---
 
-## 2. Ví dụ Đầu vào & Đầu ra thực tế (Few-Shot Examples)
+## 4. Ví dụ Thực thi Chuẩn (Few-Shot & Edge Cases)
 
-### Ví dụ 1: Đơn `ORD-00047` (`COD_NOT_REMITTED`)
+### Case A — `ORD-00047` (`MCH-018` · `COD_NOT_REMITTED` · `P1`)
+- **Các tool Agent gọi**: `tool_get_order` → `tool_get_contract` (`CTR-0211`) → `tool_get_carrier_cod` (`SHP-000003`, vận đơn `JNT00000002`) → `tool_get_reconciliation_verdict`.
+- **Kết quả xác thực**: Đặt ngày lễ Quốc khánh `02/09/2026` nên tính từ `03/09/2026`; phải thu khách `436.000 ₫`, phí hợp đồng `17.540 ₫`, net phải nhận `418.460 ₫`, hạn chót ân hạn `15/09/2026`. Đến `02/12/2026` thực nhận `0 ₫` → thiếu `418.460 ₫`, đề xuất gửi biên bản đối soát J&T kèm mã `PAY-000045`, `SHP-000003`.
 
-**Đầu vào (`evidence_json` từ Engine):**
-```json
-{
-  "order_id": "ORD-00047",
-  "merchant_id": "MCH-018",
-  "trade_name": "Organic Góc Bếp",
-  "channel_code": "WEB",
-  "provider_code": "JNT",
-  "method_code": "COD",
-  "contract_id": "CTR-0211",
-  "customer_payable_vnd": 436000,
-  "contractual_fee_vnd": 17540,
-  "contractual_net_vnd": 418460,
-  "order_time": "2026-09-02T11:05:28+07:00",
-  "expected_payout_date": "2026-09-14",
-  "grace_deadline_date": "2026-09-15",
-  "as_of_date": "2026-12-02",
-  "actual_settled_vnd": 0,
-  "open_exposure_vnd": 418460,
-  "root_cause_code": "COD_NOT_REMITTED",
-  "is_exception": 1,
-  "default_owner": "carrier_ops",
-  "requires_second_approval": false,
-  "refs": {
-    "payment_id": "PAY-000045",
-    "shipment_id": "SHP-000003",
-    "tracking_no": "JNT00000002"
-  }
-}
-```
+### Case B — `ORD-00373` (`MCH-011` · `DUPLICATE_CAPTURE` · `P0` · Maker-Checker 2 cấp)
+- **Các tool Agent gọi**: `tool_get_order` → `tool_get_payments` (`PAY-000368`, `PAY-000369`) → `tool_get_settlements` (`STL-00203`) → `tool_get_bank_txns` (`BNK-000512`) → `tool_get_reconciliation_verdict`.
+- **Kết quả xác thực**: Net hợp đồng `922.807 ₫`, nhưng cổng VNPAY thu trùng 2 giao dịch và chuyển về sao kê `1.845.614 ₫` → cửa hàng đang giữ thừa tiền khách `-922.807 ₫` (`P0`). Bắt buộc trình **2 người duyệt độc lập (Maker-Checker)**, tuyệt đối không tự động hoàn tiền.
 
-**Đầu ra chuẩn từ AI Agent:**
-```json
-{
-  "summary_vi": "Đơn ORD-00047 bị quá hạn nộp tiền COD từ J&T Express, cửa hàng đang thiếu 418.460 VND.",
-  "explanation_vi": "Đơn hàng đặt ngày 02/09/2026 (ngày lễ Quốc khánh nên ngày gốc tính từ 03/09/2026) qua JNT (hợp đồng CTR-0211: 150 bps + 11.000đ). Khách phải trả 436.000đ, trừ phí 17.540đ, số tiền net cửa hàng được hưởng là 418.460đ. Hãng đã thu hộ (PAY-000045, vận đơn JNT00000002), ngày payout kỳ vọng là 14/09/2026 (hạn chót gồm 1 ngày ân hạn là 15/09/2026). Tính đến 02/12/2026 vẫn chưa có tiền về (remittance_status = pending).",
-  "recommended_action_vi": "Đội carrier_ops đối soát vận đơn JNT00000002 (SHP-000003) với J&T Express và yêu cầu nộp bổ sung đúng số tiền net 418.460 VND.",
-  "approval_note_vi": "Đề xuất cần người duyệt thuộc đội carrier_ops xác nhận (Approve) trước khi gửi khiếu nại chính thức."
-}
-```
+### Case C — Edge Case `ORD-02186` (`MCH-018` · Sau 17:00 Cut-off & Cuối tuần → `IN_TRANSIT` / `NO_ACTION_WAIT`)
+- **Các tool Agent gọi**: `tool_get_order` → `tool_get_contract` (`CTR-0210`) → `tool_get_carrier_cod` (`SHP-000136`) → `tool_get_reconciliation_verdict`.
+- **Kết quả xác thực**: Phát sinh Thứ Bảy `21/11/2026` lúc `18:58` (sau giờ cut-off `17:00`) → ngày gốc tính từ Thứ Hai `23/11/2026`, cộng `7` ngày làm việc SLA ra hạn payout `02/12/2026` và ân hạn đến hết `03/12/2026`. Tại `02/12/2026`, rủi ro mở = `0 ₫`, kết luận **`NO ACTION / WAIT`** và khóa nút tạo khiếu nại trên giao diện.
 
 ---
 
-### Ví dụ 2: Đơn `ORD-00373` (`DUPLICATE_CAPTURE`)
+## 5. Năm Lớp Guardrails Kiểm định Sau LLM (Post-LLM Code Enforcement)
 
-**Đầu vào (`evidence_json` từ Engine):**
-```json
-{
-  "order_id": "ORD-00373",
-  "merchant_id": "MCH-011",
-  "trade_name": "Denim Dust Studio",
-  "channel_code": "WEB",
-  "provider_code": "VNPAY",
-  "contract_id": "CTR-0121",
-  "customer_payable_vnd": 931000,
-  "contractual_fee_vnd": 8193,
-  "contractual_net_vnd": 922807,
-  "actual_settled_vnd": 1845614,
-  "open_exposure_vnd": -922807,
-  "root_cause_code": "DUPLICATE_CAPTURE",
-  "is_exception": 1,
-  "default_owner": "payment_ops",
-  "requires_second_approval": true,
-  "refs": {
-    "payment_ids": ["PAY-000368", "PAY-000369"],
-    "provider_txn_ids": ["TXN-000362", "TXN-000363"],
-    "settlement_id": "STL-00203",
-    "statement_line_id": "BNK-000512"
-  }
-}
-```
-
-**Đầu ra chuẩn từ AI Agent:**
-```json
-{
-  "summary_vi": "Đơn ORD-00373 bị thu tiền 2 lần qua VNPAY, cửa hàng đang giữ thừa 922.807 VND.",
-  "explanation_vi": "Theo hợp đồng CTR-0121 (88 bps), đơn ORD-00373 có giá trị net phải nhận là 922.807đ. Tuy nhiên cổng VNPAY ghi nhận 2 giao dịch thành công liên tiếp là PAY-000368 (TXN-000362) và PAY-000369 (TXN-000363). Lệnh chi STL-00203 đã chuyển tổng cộng 1.845.614đ vào sao kê BNK-000512 (ngày 15/09/2026), dẫn đến giữ thừa 922.807đ.",
-  "recommended_action_vi": "Đội payment_ops đề xuất hoàn tiền hoặc void giao dịch trùng lặp TXN-000363 và hạch toán khoản phải trả tạm thời cho đến khi tiền được trừ lại.",
-  "approval_note_vi": "Cảnh báo: Đề xuất liên quan đến hoàn tiền và điều chỉnh sổ sách nên BẮT BUỘC có Người duyệt cấp 2 phê duyệt (BR-01, BR-03). Hệ thống tuyệt đối không tự động hoàn tiền."
-}
-```
-
----
-
-### Ví dụ 3: Đơn `ORD-02186` (`IN_TRANSIT` — Không báo động giả)
-
-**Đầu vào (`evidence_json` từ Engine):**
-```json
-{
-  "order_id": "ORD-02186",
-  "merchant_id": "MCH-018",
-  "trade_name": "Organic Góc Bếp",
-  "channel_code": "WEB",
-  "provider_code": "GHTK",
-  "method_code": "COD",
-  "contract_id": "CTR-0210",
-  "customer_payable_vnd": 134000,
-  "contractual_fee_vnd": 13010,
-  "contractual_net_vnd": 120990,
-  "order_time": "2026-11-21T18:58:13+07:00",
-  "expected_payout_date": "2026-12-02",
-  "grace_deadline_date": "2026-12-03",
-  "as_of_date": "2026-12-02",
-  "actual_settled_vnd": 0,
-  "open_exposure_vnd": 0,
-  "root_cause_code": "IN_TRANSIT",
-  "is_exception": 0,
-  "default_owner": "merchant_finance",
-  "requires_second_approval": false,
-  "refs": {
-    "payment_id": "PAY-002183",
-    "shipment_id": "SHP-000136",
-    "tracking_no": "GHTK00000036"
-  }
-}
-```
-
-**Đầu ra chuẩn từ AI Agent:**
-```json
-{
-  "summary_vi": "Đơn ORD-02186 đang trong hạn thanh toán COD của GHTK (IN_TRANSIT), chưa phải ngoại lệ và không có rủi ro mở (0 VND).",
-  "explanation_vi": "Đơn hàng đặt vào Thứ Bảy 21/11/2026 lúc 18:58 (cuối tuần & sau giờ cut-off 17:00) nên ngày gốc tính từ Thứ Hai 23/11/2026. Theo hợp đồng CTR-0210 (GHTK COD: 150 bps + 11.000đ, SLA 7 ngày làm việc), net dự kiến là 120.990đ, ngày payout kỳ vọng là 02/12/2026 và hạn ân hạn đến hết 03/12/2026 (vận đơn GHTK00000036, PAY-002183). Tại ngày chốt 02/12/2026, khoản tiền vẫn còn trong hạn quyết toán.",
-  "recommended_action_vi": "Không mở khiếu nại (NO ACTION / WAIT). Tiếp tục theo dõi sao kê đến hết ngày 03/12/2026; chỉ mở case COD_NOT_REMITTED nếu sau hạn ân hạn vẫn chưa nhận tiền.",
-  "approval_note_vi": "Không yêu cầu phê duyệt hành động tài chính do is_exception = 0 (open_exposure_vnd = 0)."
-}
-```
-
----
-
-## 3. Cơ chế Guardrails (Chống AI trả lời sai & Lộ dữ liệu)
-
-Để Ngô (Tester) kiểm thử dễ dàng, hệ thống áp dụng 5 lớp Guardrail ở tầng code (Backend) bọc quanh LLM:
-
-| Lớp Guardrail | Rủi ro ngăn chặn | Cách cài đặt kỹ thuật (Implementation) |
-|---|---|---|
-| **1. Tenant / Merchant Isolation** | Lộ số tài khoản, tên khách hàng, sao kê sang merchant khác (`BR-08`). | Hàm truy vấn DB qua `ScopedRepository` bắt buộc lọc `WHERE merchant_id = :current_merchant_id`. Cấm truyền danh sách nhiều merchant vào cùng 1 prompt đơn lẻ. |
-| **2. Pre-LLM PII Masking & Evidence-or-Abstain** | Lộ thông tin cá nhân người mua (tên, SĐT, địa chỉ, số tài khoản) hoặc AI suy diễn khi thiếu chứng từ (`BR-02`, `BR-10`). | 100% dữ liệu người mua được ẩn danh qua `analyze/pii_masker.py` trước khi gửi LLM. Nếu thiếu `source_record_ids` hoặc `confidence < 0.5`, `agent/validator.py` ép trả về `ABSTAIN_MISSING_EVIDENCE`. |
-| **3. Numeric Grounding Check** | LLM tự bịa số tiền hoặc trích sai mã chứng từ. | Sau khi LLM trả JSON, Backend dùng Regex trích xuất các số tiền (`>= 1.000`) và mã (`ORD-`, `PAY-`, `STL-`, `BNK-`, `CTR-`) trong `explanation_vi`. Nếu xuất hiện mã/số không nằm trong `evidence_json`, tự động fallback về template chuẩn từ Engine. |
-| **4. Structured Output Validation** | LLM trả về văn bản tự do làm vỡ UI hoặc sai schema. | Ép dùng `response_format: json_schema` và kiểm tra bằng Pydantic `AgentProposal`. Thiếu trường bắt buộc → retry tối đa 1 lần rồi fallback. |
-| **5. Action Sandbox (No Auto-Execution)** | AI tự ý gọi API hoàn tiền/sửa sổ (`BR-01`). | LLM **không được cấp tool/function-calling** nào có quyền `POST /refund`, `UPDATE gl_journal` hay chuyển tiền. Mọi đầu ra chỉ lưu ở trạng thái chờ người duyệt (Maker-Checker 2 lớp nếu `> 1.000.000đ`, `P0` hoặc sửa sổ). |
+| Mã | Tên lớp bảo vệ | Cơ chế thực thi trong `backend/app/services/agent_service.py` |
+| :--- | :--- | :--- |
+| **`GR-01`** | **Tenant Isolation (`BR-08`)** | `enforce_tenant_scope` chặn mọi truy vấn chéo `merchant_id` bằng `HTTP 403` và ghi vào `audit_log`. |
+| **`GR-02`** | **PII Masking (Nghị định 13)** | `sanitize_pii` che tên/SĐT/địa chỉ/tài khoản trong mọi output của tool + `assert_no_raw_pii` trước khi gửi prompt. |
+| **`GR-03`** | **0% LLM Math Grounding** | Các trường tiền tệ VND, `priority`, `root_cause_code`, `requires_two_approvers` luôn lấy trực tiếp từ Python Engine, không cho phép JSON của LLM ghi đè. |
+| **`GR-04`** | **Citation Grounding & Abstain** | Regex quét toàn bộ mã chứng từ trong văn bản của LLM; nếu chứa mã bịa không nằm trong `allowed_ids` sẽ bị loại bỏ và giữ bản chuẩn; nếu thiếu chứng từ hoặc `confidence < 0.5` tự động bật `abstained = true`. |
+| **`GR-05`** | **Read-Only Sandbox & Maker-Checker** | Allowlist đúng 8 tool đọc + denylist động từ ghi; đóng gói đề xuất vào quy trình duyệt 1 hoặc 2 cấp độc lập (`HTTP 409` nếu cùng 1 người tự duyệt 2 bước). |

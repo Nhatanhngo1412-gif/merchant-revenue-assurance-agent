@@ -1,0 +1,68 @@
+"""Typed application configuration powered by pydantic-settings."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+class AppSettings(BaseSettings):
+    """Centralized typed settings for Local, Docker PostgreSQL, and Cloudflare Workers + D1."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "RevGuard — VPBank AI Merchant Revenue Assurance Agent"
+    app_version: str = "2.0.0"
+    app_env: Literal["development", "staging", "production", "test"] = "development"
+    api_v1_prefix: str = "/api/v1"
+
+    database_backend: Literal["auto", "sqlite", "postgres", "d1"] = "auto"
+    database_url: str = Field(default="sqlite:///./backend/data/revguard.db")
+    dataset_dir: str = Field(default="")
+    sandbox_as_of_date: str = "2026-12-02"
+
+    llm_provider: str = "openai_compatible"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+    llm_temperature: float = 0.0
+    llm_top_p: float = 1.0
+    llm_max_tokens: int = 1200
+    llm_max_tool_rounds: int = 5
+    llm_timeout_seconds: float = 22.0
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+
+    def resolved_dataset_dir(self) -> Path:
+        if self.dataset_dir:
+            return Path(self.dataset_dir).resolve()
+        return (_default_repo_root() / "dataset").resolve()
+
+    def resolved_sqlite_path(self) -> Path:
+        raw = self.database_url
+        if raw.startswith("sqlite:///"):
+            rel = raw[len("sqlite:///") :]
+            p = Path(rel)
+            if p.is_absolute():
+                return p
+            return (_default_repo_root() / p).resolve()
+        return (_default_repo_root() / "backend" / "data" / "revguard.db").resolve()
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> AppSettings:
+    """Return cached singleton AppSettings."""
+    return AppSettings()

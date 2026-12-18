@@ -1,0 +1,300 @@
+import { Eye, EyeOff, PlugZap, RotateCcw, Save, Trash2 } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
+import { useAgentConfig } from "../../../providers/AgentConfigProvider";
+import { useI18n } from "../../../providers/I18nProvider";
+import { ApiClientError } from "../../../shared/http/apiClient";
+import {
+  CustomLLMConfig,
+  LLM_PRESET_DEFAULTS,
+  LLMProviderPreset,
+} from "../../../shared/storage/tokenStore";
+import { PromptAndToolsInspector } from "../components/PromptAndToolsInspector";
+import { useAgentSpec, useProbeLLMConnectionMutation } from "../hooks";
+import { TestConnectionResponse } from "../types";
+
+export function AgentSettingsPage() {
+  const { t } = useI18n();
+  const { llmConfig, previousConfig, saveLLMConfig, clearApiKey, handleUndo } = useAgentConfig();
+  const specQuery = useAgentSpec();
+  const probeMutation = useProbeLLMConnectionMutation();
+
+  const [draft, setDraft] = useState<CustomLLMConfig>(llmConfig);
+  const [showKey, setShowKey] = useState(false);
+  const [probeResult, setProbeResult] = useState<TestConnectionResponse | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setDraft(llmConfig);
+  }, [llmConfig]);
+
+  const isDirty =
+    draft.preset !== llmConfig.preset ||
+    draft.baseUrl !== llmConfig.baseUrl ||
+    draft.apiKey !== llmConfig.apiKey ||
+    draft.model !== llmConfig.model ||
+    draft.temperature !== llmConfig.temperature ||
+    draft.maxToolRounds !== llmConfig.maxToolRounds;
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  const handlePresetChange = (preset: LLMProviderPreset) => {
+    if (preset === "offline") {
+      setDraft((prev) => ({ ...prev, preset: "offline" }));
+      return;
+    }
+    const meta = LLM_PRESET_DEFAULTS[preset];
+    setDraft((prev) => ({
+      ...prev,
+      preset,
+      baseUrl: preset === "custom" ? prev.baseUrl : meta.baseUrl,
+      model: preset === "custom" ? prev.model : meta.defaultModel,
+    }));
+  };
+
+  const handleSaveForm = (e: FormEvent) => {
+    e.preventDefault();
+    saveLLMConfig(draft);
+    setStatusBanner({
+      kind: "success",
+      text:
+        draft.preset === "offline"
+          ? "Đã chuyển sang chế độ Deterministic 8-Tool Offline."
+          : `Đã lưu cấu hình Agent (${draft.model} @ ${draft.baseUrl}) trong phiên trình duyệt.`,
+    });
+    void specQuery.refetch();
+  };
+
+  const handleTestProbe = async () => {
+    setStatusBanner(null);
+    setProbeResult(null);
+    saveLLMConfig(draft);
+    try {
+      const res = await probeMutation.mutateAsync({
+        baseUrl: draft.baseUrl,
+        apiKey: draft.apiKey,
+        model: draft.model,
+        temperature: draft.temperature,
+        maxToolRounds: draft.maxToolRounds,
+      });
+      setProbeResult(res);
+      setStatusBanner({
+        kind: "success",
+        text: `Kết nối thành công tới ${res.responded_model} (${res.latency_ms}ms) · Hỗ trợ tool_calls: ${res.tool_calling_supported ? "CÓ" : "CHƯA GỌI TOOL"}.`,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : "Không thể kết nối tới LLM Endpoint đã nhập.";
+      setStatusBanner({ kind: "error", text: msg });
+    }
+  };
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">{t("settingsTitle")}</h1>
+          <p className="page-subtitle">{t("settingsSubtitle")}</p>
+        </div>
+        {previousConfig ? (
+          <button type="button" className="btn btn-sm btn-has-icon" onClick={handleUndo}>
+            <RotateCcw size={14} aria-hidden="true" />
+            Hoàn tác cấu hình trước (Undo)
+          </button>
+        ) : null}
+      </div>
+
+      {statusBanner ? (
+        <div className={`banner ${statusBanner.kind}`} role="alert">
+          <span>{statusBanner.text}</span>
+        </div>
+      ) : null}
+
+      <div className="split-grid">
+        <form className="section-block form-grid" onSubmit={handleSaveForm}>
+          <h2 className="section-title">Đấu nối Custom OpenAI-Compatible API</h2>
+
+          <div className="field">
+            <label className="field-label" htmlFor="llm-preset">
+              Nhà cung cấp / Chế độ chạy Agent
+            </label>
+            <select
+              id="llm-preset"
+              className="select"
+              value={draft.preset}
+              onChange={(e) => handlePresetChange(e.target.value as LLMProviderPreset)}
+            >
+              <option value="openai">OpenAI Official (gpt-4o-mini / gpt-4.1-mini)</option>
+              <option value="gemini">Google Gemini (OpenAI-Compatible Endpoint)</option>
+              <option value="openrouter">OpenRouter (Đa model)</option>
+              <option value="groq">Groq Cloud (Llama 3.3 70B Tool-Use)</option>
+              <option value="custom">Custom Proxy / Self-Hosted vLLM / Azure / DeepSeek</option>
+              <option value="offline">Chế độ Deterministic 8-Tool Offline (Không dùng API Key)</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="llm-base-url">
+              Base URL (tự động gắn `/chat/completions`)
+            </label>
+            <input
+              id="llm-base-url"
+              name="llm_base_url"
+              type="url"
+              className="input mono"
+              spellCheck={false}
+              disabled={draft.preset === "offline"}
+              value={draft.baseUrl}
+              onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+              placeholder="https://api.openai.com/v1"
+            />
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="llm-api-key">
+              API Key (Chỉ lưu trong `sessionStorage` trình duyệt của bạn, không lưu DB server)
+            </label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                id="llm-api-key"
+                name="llm_api_key"
+                type={showKey ? "text" : "password"}
+                className="input mono"
+                style={{ flex: 1 }}
+                spellCheck={false}
+                disabled={draft.preset === "offline"}
+                value={draft.apiKey}
+                onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+                placeholder="sk-… hoặc AIza…"
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label={showKey ? "Ẩn API Key" : "Hiện API Key"}
+                onClick={() => setShowKey((v) => !v)}
+              >
+                {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 10 }}>
+            <div className="field">
+              <label className="field-label" htmlFor="llm-model-id">
+                Model ID
+              </label>
+              <input
+                id="llm-model-id"
+                name="llm_model_id"
+                type="text"
+                className="input mono"
+                spellCheck={false}
+                disabled={draft.preset === "offline"}
+                value={draft.model}
+                onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+                placeholder="gpt-4o-mini"
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="llm-temp">
+                Temperature
+              </label>
+              <input
+                id="llm-temp"
+                type="number"
+                step="0.1"
+                min="0"
+                max="1"
+                className="input tabular"
+                disabled={draft.preset === "offline"}
+                value={draft.temperature}
+                onChange={(e) =>
+                  setDraft({ ...draft, temperature: Number(e.target.value) || 0 })
+                }
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="llm-rounds">
+                Max Tool Rounds
+              </label>
+              <input
+                id="llm-rounds"
+                type="number"
+                min="1"
+                max="8"
+                className="input tabular"
+                disabled={draft.preset === "offline"}
+                value={draft.maxToolRounds}
+                onChange={(e) =>
+                  setDraft({ ...draft, maxToolRounds: Number(e.target.value) || 5 })
+                }
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
+            <button type="submit" className="btn btn-primary btn-has-icon">
+              <Save size={14} aria-hidden="true" />
+              Lưu cấu hình Agent
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-has-icon"
+              disabled={draft.preset === "offline" || probeMutation.isPending}
+              onClick={() => void handleTestProbe()}
+            >
+              <PlugZap size={14} aria-hidden="true" />
+              {probeMutation.isPending
+                ? "Đang thử gọi Tool-Call…"
+                : "Test Kết nối & Tool-Calling"}
+            </button>
+
+            {llmConfig.apiKey ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-has-icon"
+                onClick={() => {
+                  clearApiKey();
+                  setStatusBanner({
+                    kind: "success",
+                    text: "Đã xóa API Key khỏi phiên trình duyệt.",
+                  });
+                }}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Xóa Key
+              </button>
+            ) : null}
+          </div>
+
+          {probeResult ? (
+            <div>
+              <span className="field-label" style={{ display: "block", marginBottom: 4 }}>
+                Kết quả bắt tay Tool-Calling trực tiếp
+              </span>
+              <pre className="code-box" translate="no">
+                {JSON.stringify(probeResult, null, 2)}
+              </pre>
+            </div>
+          ) : null}
+        </form>
+
+        {specQuery.data ? <PromptAndToolsInspector spec={specQuery.data} /> : null}
+      </div>
+    </>
+  );
+}

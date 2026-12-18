@@ -1,0 +1,845 @@
+import { formatVnd, sanitizePii } from "./contractMath";
+import {
+  DEFAULT_MODEL_PARAMETERS,
+  GUARDRAIL_POLICIES,
+  OPENAI_READONLY_TOOLS,
+  PROMPT_VERSION,
+  READONLY_TOOL_NAMES,
+  RULE_ENGINE_VERSION,
+  SYSTEM_PROMPT_ADVISORY,
+  SYSTEM_PROMPT_INVESTIGATION,
+  WRITE_VERB_DENYLIST,
+} from "./promptRegistry";
+
+export class RevGuardHttpError extends Error {
+  statusCode: number;
+  errorCode: string;
+  details: Record<string, unknown>;
+
+  constructor(
+    statusCode: number,
+    errorCode: string,
+    message: string,
+    details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.statusCode = statusCode;
+    this.errorCode = errorCode;
+    this.details = details;
+  }
+}
+
+export interface LLMRuntimeConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+  maxToolRounds: number;
+  source: string;
+}
+
+export interface ToolCallStep {
+  step: number;
+  tool_name: string;
+  mode: "READ_ONLY";
+  arguments: Record<string, unknown>;
+  status: string;
+  duration_ms: number;
+  cited_records: string[];
+  summary: string;
+  output_preview: Record<string, unknown>;
+}
+
+export function isLlmConfigured(cfg: LLMRuntimeConfig): boolean {
+  return Boolean(cfg.apiKey.trim() && cfg.baseUrl.trim() && cfg.model.trim());
+}
+
+export function llmEndpoint(cfg: LLMRuntimeConfig): string {
+  const base = cfg.baseUrl.trim().replace(/\/+$/, "");
+  if (base.endsWith("/chat/completions")) return base;
+  return `${base}/chat/completions`;
+}
+
+function extractJsonObject(rawText: string): Record<string, unknown> | null {
+  if (!rawText) return null;
+  let cleaned = rawText.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+async function callOpenAiCompatibleChat(
+  cfg: LLMRuntimeConfig,
+  messages: Record<string, unknown>[],
+  withTools: boolean,
+): Promise<{ data: Record<string, unknown>; latencyMs: number }> {
+  const payload: Record<string, unknown> = {
+    model: cfg.model,
+    messages,
+    temperature: cfg.temperature,
+    max_tokens: cfg.maxTokens,
+  };
+  if (withTools) {
+    payload.tools = OPENAI_READONLY_TOOLS;
+    payload.tool_choice = "auto";
+  }
+
+  const t0 = Date.now();
+  let resp: Response;
+  try {
+    resp = await fetch(llmEndpoint(cfg), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    throw new RevGuardHttpError(
+      502,
+      "UPSTREAM_LLM_ERROR",
+      `Không thể kết nối tới LLM endpoint (${llmEndpoint(cfg)}): ${String(err)}`,
+    );
+  }
+  const latencyMs = Math.max(1, Date.now() - t0);
+  const text = await resp.text();
+  if (!resp.ok) {
+    throw new RevGuardHttpError(
+      502,
+      "UPSTREAM_LLM_ERROR",
+      `LLM API trả mã lỗi HTTP ${resp.status}: ${text.slice(0, 280)}`,
+      { upstream_status: resp.status, endpoint: llmEndpoint(cfg) },
+    );
+  }
+  try {
+    return { data: JSON.parse(text) as Record<string, unknown>, latencyMs };
+  } catch {
+    throw new RevGuardHttpError(502, "UPSTREAM_LLM_ERROR", "LLM API trả về dữ liệu không phải JSON hợp lệ.");
+  }
+}
+
+export class ScopedReadOnlyToolset {
+  merchantId: string;
+  orderId: string;
+  detail: Record<string, any>;
+  summary: Record<string, any>;
+
+  constructor(merchantId: string, orderId: string, detail: Record<string, any>) {
+    this.merchantId = merchantId;
+    this.orderId = orderId;
+    this.detail = detail;
+    this.summary = detail.summary;
+  }
+
+  execute(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): { payload: Record<string, unknown>; citedIds: string[]; summaryVi: string } {
+    const clean = (toolName || "").trim();
+    const lower = clean.toLowerCase();
+    if (WRITE_VERB_DENYLIST.some((v) => lower.includes(v)) || !READONLY_TOOL_NAMES.has(clean)) {
+      throw new RevGuardHttpError(
+        400,
+        "TOOL_NOT_ALLOWED",
+        `Chặn công cụ '${clean}': Agent chỉ được cấp quyền 8 công cụ đọc chứng từ (0 công cụ ghi).`,
+      );
+    }
+
+    const reqOid = String(args.order_id || this.orderId).trim();
+    if (reqOid !== this.orderId) {
+      return {
+        payload: {
+          error: `Phạm vi phiên điều tra đang khóa trên đơn ${this.orderId} của ${this.merchantId}.`,
+          allowed_order_id: this.orderId,
+        },
+        citedIds: [],
+        summaryVi: `Từ chối đọc ngoài đơn ${this.orderId}`,
+      };
+    }
+
+    const rec = this.summary;
+    if (clean === "tool_get_order") {
+      const payload = sanitizePii({
+        order_id: rec.order_id,
+        merchant_id: rec.merchant_id,
+        merchant_name: rec.merchant_name,
+        channel_code: rec.channel_code,
+        channel_order_ref: rec.channel_order_ref,
+        order_time: rec.order_time,
+        fulfillment_status: rec.fulfillment_status,
+        oms_payment_status: rec.oms_payment_status,
+        gmv_vnd: rec.gmv_vnd,
+        customer_payable_vnd: rec.customer_payable_vnd,
+        buyer_masked: rec.buyer_masked,
+        items: this.detail.items ?? [],
+      });
+      return {
+        payload,
+        citedIds: [rec.order_id],
+        summaryVi: `Đơn ${rec.order_id} (${rec.channel_code}) · Khách trả ${formatVnd(rec.customer_payable_vnd)} · Đã che PII (${rec.buyer_masked?.name ?? "Khách lẻ"})`,
+      };
+    }
+
+    if (clean === "tool_get_contract") {
+      const contract = this.detail.contract ?? null;
+      const cid = rec.contract_id ?? null;
+      const payload = sanitizePii({
+        found: contract !== null,
+        contract_id: cid,
+        assumed_card_rail: Boolean(rec.assumed_card_rail),
+        contract,
+        breakdown: rec.breakdown ?? {},
+      });
+      return {
+        payload,
+        citedIds: cid ? [String(cid)] : [],
+        summaryVi: contract
+          ? `Hợp đồng ${cid} · Net kỳ vọng ${formatVnd(rec.contractual_net_vnd)} · Hạn ${rec.expected_payout_date || "T+0"}`
+          : "Giao dịch tiền mặt / không áp dụng hợp đồng trả sau",
+      };
+    }
+
+    if (clean === "tool_get_payments") {
+      const pays = sanitizePii((this.detail.payments ?? []) as Record<string, any>[]);
+      const refunds = sanitizePii((this.detail.refunds ?? []) as Record<string, any>[]);
+      const citedIds = [
+        ...pays.map((p) => String(p.payment_id)),
+        ...refunds.map((r) => String(r.refund_id)),
+      ];
+      return {
+        payload: {
+          count: pays.length,
+          payments: pays,
+          refunds,
+          mapping_issue: this.detail.mapping_issue ?? null,
+        },
+        citedIds,
+        summaryVi: `Đọc ${pays.length} bản ghi cổng ${rec.provider_code} & ${refunds.length} bản ghi hoàn tiền`,
+      };
+    }
+
+    if (clean === "tool_get_settlements") {
+      const sts = sanitizePii((this.detail.settlements ?? []) as Record<string, any>[]);
+      const slines = sanitizePii((this.detail.settlement_lines ?? []) as Record<string, any>[]);
+      return {
+        payload: {
+          settlement_count: sts.length,
+          settlements: sts,
+          settlement_lines: slines,
+        },
+        citedIds: sts.map((s) => String(s.settlement_id)),
+        summaryVi: `Đối chiếu ${sts.length} lô quyết toán (${slines.length} dòng chi tiết phí/hoa hồng)`,
+      };
+    }
+
+    if (clean === "tool_get_carrier_cod") {
+      const cod = sanitizePii(this.detail.cod_shipment ?? null);
+      const citedIds = cod?.shipment_id ? [String(cod.shipment_id)] : [];
+      return {
+        payload: { found: cod !== null, cod_shipment: cod },
+        citedIds,
+        summaryVi: cod
+          ? `Vận đơn ${cod.tracking_no} (${cod.shipment_id}) · Trạng thái trả COD: ${cod.remittance_status}`
+          : "Đơn hàng không sử dụng vận đơn thu hộ COD",
+      };
+    }
+
+    if (clean === "tool_get_bank_txns") {
+      const blines = sanitizePii((this.detail.bank_lines ?? []) as Record<string, any>[]);
+      const cands = sanitizePii((rec.transfer_candidates ?? []) as Record<string, any>[]);
+      const citedIds = [
+        ...blines.map((b) => String(b.statement_line_id)),
+        ...cands.map((c) => String(c.statement_line_id)),
+      ];
+      return {
+        payload: {
+          matched_bank_lines: blines,
+          fuzzy_transfer_candidates: cands,
+          actual_received_vnd: rec.actual_received_vnd,
+        },
+        citedIds,
+        summaryVi: `Đọc ${blines.length} dòng sao kê khớp trực tiếp & ${cands.length} ứng viên chuyển khoản khớp mờ`,
+      };
+    }
+
+    if (clean === "tool_get_gl_entries") {
+      const ar = sanitizePii((this.detail.ar_subledger ?? {}) as Record<string, any>);
+      const gl = sanitizePii((this.detail.gl_entries ?? []) as Record<string, any>[]);
+      const tickets = sanitizePii((this.detail.ops_tickets ?? []) as Record<string, any>[]);
+      const cashShort = sanitizePii(this.detail.cash_shortage ?? null);
+      const glIds = Array.from(new Set(gl.map((g) => g.journal_id).filter(Boolean)))
+        .map(String)
+        .sort()
+        .slice(0, 2);
+      const ticketIds = tickets
+        .map((t) => t.ticket_id)
+        .filter(Boolean)
+        .map(String);
+      const openAr = Number(ar.open_ar_vnd ?? 0);
+      return {
+        payload: {
+          ar_subledger: ar,
+          gl_entries: gl,
+          cash_shortage: cashShort,
+          ops_tickets: tickets,
+        },
+        citedIds: [...glIds, ...ticketIds],
+        summaryVi: `Sổ phụ AR mở ${formatVnd(openAr)} · ${gl.length} bút toán GL · ${tickets.length} ticket vận hành`,
+      };
+    }
+
+    const verdict = {
+      order_id: rec.order_id,
+      merchant_id: rec.merchant_id,
+      as_of_date: "2026-12-02",
+      root_cause_code: rec.root_cause_code,
+      root_cause_name_vi: rec.root_cause_name_vi,
+      root_cause_definition_vi: rec.root_cause_definition_vi,
+      priority: rec.priority,
+      is_exception: rec.is_exception,
+      customer_payable_vnd: rec.customer_payable_vnd,
+      contractual_net_vnd: rec.contractual_net_vnd,
+      actual_received_vnd: rec.actual_received_vnd,
+      open_exposure_vnd: rec.open_exposure_vnd,
+      expected_payout_date: rec.expected_payout_date,
+      grace_limit_date: rec.grace_limit_date,
+      overdue_days: rec.overdue_days,
+      default_owner: rec.default_owner,
+      default_owner_vi: rec.default_owner_vi,
+      default_action_vi: rec.default_action_vi,
+      requires_two_approvers: rec.requires_two_approvers,
+      verified_evidence_ids: rec.evidence_ids,
+      rule_version: RULE_ENGINE_VERSION,
+    };
+    return {
+      payload: verdict,
+      citedIds: ((rec.evidence_ids ?? []) as string[]).slice(0, 6),
+      summaryVi: `Phán quyết số nguyên: ${rec.root_cause_code} (${rec.priority}) · Chênh lệch ${formatVnd(rec.open_exposure_vnd)} · ${rec.requires_two_approvers ? "2 cấp duyệt" : "1 cấp duyệt"}`,
+    };
+  }
+}
+
+export function getAgentSpecification(cfg: LLMRuntimeConfig) {
+  return {
+    prompt_version: PROMPT_VERSION,
+    rule_engine_version: RULE_ENGINE_VERSION,
+    readonly_tools_count: OPENAI_READONLY_TOOLS.length,
+    write_tools_count: 0,
+    model_parameters: {
+      ...DEFAULT_MODEL_PARAMETERS,
+      active_base_url: cfg.baseUrl,
+      active_model: cfg.model,
+      active_temperature: cfg.temperature,
+      active_max_tool_rounds: cfg.maxToolRounds,
+      has_api_key: isLlmConfigured(cfg),
+      config_source: cfg.source,
+    },
+    system_prompt_investigation: SYSTEM_PROMPT_INVESTIGATION,
+    system_prompt_advisory: SYSTEM_PROMPT_ADVISORY,
+    tools: OPENAI_READONLY_TOOLS,
+    guardrails: GUARDRAIL_POLICIES,
+  };
+}
+
+export async function probeCustomLlmConnection(cfg: LLMRuntimeConfig) {
+  if (!isLlmConfigured(cfg)) {
+    throw new RevGuardHttpError(
+      502,
+      "UPSTREAM_LLM_ERROR",
+      "Vui lòng nhập API Key trong Tab Cài đặt AI & API trước khi kiểm tra kết nối.",
+    );
+  }
+  const messages = [
+    {
+      role: "system",
+      content:
+        "Bạn là RevGuard Read-Only Agent. Khi người dùng yêu cầu kiểm tra đơn hàng, BẮT BUỘC gọi công cụ `tool_get_order` hoặc `tool_get_reconciliation_verdict`.",
+    },
+    {
+      role: "user",
+      content:
+        "Kiểm tra kết nối hệ thống: hãy gọi công cụ đọc thông tin cho mã đơn ORD-00047.",
+    },
+  ];
+  const { data, latencyMs } = await callOpenAiCompatibleChat(cfg, messages, true);
+  const choices = (data.choices as Record<string, any>[]) ?? [{}];
+  const msg = choices[0]?.message ?? {};
+  const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+  const calledNames = toolCalls
+    .map((tc: Record<string, any>) => String(tc?.function?.name ?? ""))
+    .filter(Boolean);
+
+  return {
+    ok: true,
+    endpoint: llmEndpoint(cfg),
+    requested_model: cfg.model,
+    responded_model: String(data.model || cfg.model),
+    latency_ms: latencyMs,
+    tool_calling_supported: calledNames.length > 0,
+    called_tools: calledNames,
+    assistant_preview: String(msg.content || "").slice(0, 240),
+    usage: (data.usage as Record<string, unknown>) ?? {},
+    prompt_version: PROMPT_VERSION,
+  };
+}
+
+function buildDeterministicSynthesis(detail: Record<string, any>, question: string) {
+  const rec = detail.summary;
+  const oid = String(rec.order_id);
+  const toolset = new ScopedReadOnlyToolset(String(rec.merchant_id), oid, detail);
+
+  const detTrace: ToolCallStep[] = OPENAI_READONLY_TOOLS.map((spec, idx) => {
+    const tName = spec.function.name;
+    const res = toolset.execute(tName, { order_id: oid });
+    return {
+      step: idx + 1,
+      tool_name: tName,
+      mode: "READ_ONLY",
+      arguments: { order_id: oid },
+      status: "ok",
+      duration_ms: 1,
+      cited_records: res.citedIds,
+      summary: res.summaryVi,
+      output_preview: res.payload,
+    };
+  });
+
+  const evidenceIds: string[] = Array.isArray(rec.evidence_ids) ? rec.evidence_ids.map(String) : [];
+  const citedAll = evidenceIds.length > 0 ? evidenceIds : [oid];
+  const abstained = evidenceIds.length === 0 && rec.method_code !== "CASH";
+  const citedStr = citedAll.slice(0, 5).join(", ");
+  const cod = detail.cod_shipment;
+  const tickets = Array.isArray(detail.ops_tickets) ? detail.ops_tickets : [];
+
+  if (abstained) {
+    return {
+      abstained: true,
+      confidence: 0.35,
+      cited_evidence_ids: [] as string[],
+      summary_vi: `Tạm dừng kết luận (ABSTAIN) cho đơn ${oid} do thiếu chứng từ đối chiếu gốc.`,
+      explanation_vi: `Hệ thống không tìm thấy bản ghi hợp đồng/thanh toán hợp lệ cho đơn ${oid}. Yêu cầu kế toán bổ sung chứng từ gốc trước khi xử lý.`,
+      recommended_action_vi: "Tạm dừng xử lý — bổ sung chứng từ gốc (BR-02).",
+      approval_note_vi: "Chưa tạo đề xuất phê duyệt cho tới khi đủ chứng từ.",
+      claim_draft_vi: "",
+      deterministic_trace: detTrace,
+    };
+  }
+
+  if (!rec.is_exception) {
+    const summaryVi =
+      rec.root_cause_code === "IN_TRANSIT"
+        ? `Đơn ${oid} đang trong hạn thanh toán SLA/cut-off (${rec.root_cause_code}), rủi ro mở 0 ₫ — KHÔNG báo động giả.`
+        : `Đơn ${oid} đã khớp dòng tiền hợp đồng (${formatVnd(rec.actual_received_vnd)}), rủi ro mở 0 ₫.`;
+    const explanationVi =
+      `Đơn ${oid} (${rec.merchant_name} · ${rec.provider_code}) có giá trị net hợp đồng ${formatVnd(rec.contractual_net_vnd)}. ` +
+      (rec.root_cause_code === "IN_TRANSIT"
+        ? `Giao dịch nằm trong chu kỳ quyết toán dự kiến ngày ${rec.expected_payout_date} (hạn chót gồm ân hạn: ${rec.grace_limit_date}) do quy tắc ngày làm việc Việt Nam & giờ cut-off. `
+        : `Đã ghi nhận đủ ${formatVnd(rec.actual_received_vnd)} đúng điều khoản hợp đồng. `) +
+      `Chứng từ xác thực: ${citedStr}.`;
+
+    return {
+      abstained: false,
+      confidence: 0.98,
+      cited_evidence_ids: citedAll,
+      summary_vi: summaryVi,
+      explanation_vi: explanationVi,
+      recommended_action_vi:
+        "NO ACTION / WAIT — Không mở khiếu nại; tiếp tục theo dõi tự động đến hết hạn ân hạn.",
+      approval_note_vi:
+        "Không yêu cầu phê duyệt tài chính do is_exception = false (open_exposure_vnd = 0 ₫).",
+      claim_draft_vi: "",
+      deterministic_trace: detTrace,
+    };
+  }
+
+  const gapAbs = formatVnd(Math.abs(Number(rec.open_exposure_vnd)));
+  const gapPhrase =
+    rec.open_exposure_vnd > 0
+      ? `đang thiếu ${formatVnd(rec.open_exposure_vnd)}`
+      : rec.open_exposure_vnd < 0
+        ? `đang giữ thừa ${gapAbs} cần hoàn trả/đối trừ`
+        : "tiền ngân hàng đã khớp nhưng sổ phụ kế toán AR chưa cấn trừ";
+
+  let extra = "";
+  if (
+    rec.root_cause_code === "TRANSFER_UNMATCHED" &&
+    Array.isArray(rec.transfer_candidates) &&
+    rec.transfer_candidates.length > 0
+  ) {
+    const top = rec.transfer_candidates[0];
+    extra = ` Khớp mờ tìm thấy dòng sao kê ${top.statement_line_id} (${top.booking_date}, ${formatVnd(top.amount_vnd)}, độ tin cậy ${top.confidence_pct}%).`;
+  } else if (rec.root_cause_code === "ORDER_MAPPING_ERROR" && detail.mapping_issue) {
+    const mi = detail.mapping_issue;
+    extra = ` Giao dịch ${mi.payment_id} mang mã tham chiếu ${mi.provider_order_ref} của đơn ${mi.true_order_id} nhưng OMS gắn nhầm sang ${mi.oms_order_id}.`;
+  }
+  if (tickets.length > 0) {
+    const tk = tickets[0];
+    extra += ` Ghi chú ticket cũ (${tk.ticket_id}, trạng thái ${tk.status}): "${tk.latest_note || tk.symptom || ""}".`;
+  }
+
+  const summaryVi = `Đơn ${oid} phát sinh ngoại lệ ${rec.root_cause_code} (${rec.priority}): ${gapPhrase}.`;
+  let explanationVi =
+    `Theo hợp đồng ${rec.contract_id || "áp dụng"} trên kênh ${rec.provider_code}, đơn ${oid} ` +
+    `(khách trả ${formatVnd(rec.customer_payable_vnd)}) có số tiền net phải nhận là ${formatVnd(rec.contractual_net_vnd)} ` +
+    `(hạn quyết toán ${rec.expected_payout_date || "T+0"}, hạn chót ${rec.grace_limit_date || "T+0"}). ` +
+    `Đến ngày chốt 02/12/2026 thực nhận ${formatVnd(rec.actual_received_vnd)}, dẫn tới ${gapPhrase} — ${rec.root_cause_name_vi}.${extra} ` +
+    `Chứng từ gốc đã kiểm chứng: ${citedStr}.`;
+
+  const approvalNoteVi = rec.requires_two_approvers
+    ? "BẮT BUỘC phê duyệt 2 cấp độc lập (Maker-Checker: Kế toán lập/duyệt bước 1, Chủ cửa hàng duyệt bước 2) theo BR-01 & BR-03."
+    : `Yêu cầu 1 cấp phê duyệt bởi bộ phận ${rec.default_owner_vi} trước khi thực hiện.`;
+
+  let refExtra = "";
+  if (cod?.tracking_no) {
+    refExtra = `, vận đơn ${cod.tracking_no} (${cod.shipment_id})`;
+  } else if (Array.isArray(detail.payments) && detail.payments.length > 0) {
+    const p0 = detail.payments[0];
+    refExtra = `, mã giao dịch ${p0.provider_txn_id} (${p0.payment_id})`;
+  }
+
+  let claimDraftVi = "";
+  if (rec.open_exposure_vnd > 0) {
+    claimDraftVi =
+      `Kính gửi bộ phận đối soát ${rec.provider_code},\n` +
+      `Đề nghị kiểm tra và thanh toán bổ sung cho đơn ${oid} (tham chiếu ${rec.channel_order_ref}${refExtra}).\n` +
+      `- Net hợp đồng (${rec.contract_id || "SLA"}): ${formatVnd(rec.contractual_net_vnd)}\n` +
+      `- Thực nhận đến 02/12/2026: ${formatVnd(rec.actual_received_vnd)}\n` +
+      `- Số tiền đề nghị thanh toán bổ sung: ${formatVnd(rec.open_exposure_vnd)} (${rec.root_cause_name_vi}).\n` +
+      `Căn cứ chứng từ: ${citedStr}.`;
+  } else if (rec.open_exposure_vnd < 0) {
+    claimDraftVi =
+      `[Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — ${rec.merchant_name}]\n` +
+      `- Đơn hàng: ${oid} (${rec.provider_code}${refExtra}) · Mã lỗi: ${rec.root_cause_code} (${rec.priority})\n` +
+      `- Số tiền giữ thừa: ${gapAbs}\n` +
+      `- Chứng từ căn cứ: ${citedStr} · Trình duyệt Maker-Checker 2 cấp độc lập.`;
+  } else {
+    claimDraftVi =
+      `[Phiếu điều chỉnh bút toán sổ phụ kế toán — ${rec.merchant_name}]\n` +
+      `- Đơn hàng: ${oid} · Tiền ngân hàng đã về đủ ${formatVnd(rec.actual_received_vnd)}\n` +
+      `- Đề xuất hạch toán: ${rec.default_action_vi} (${rec.root_cause_code})\n` +
+      `- Chứng từ căn cứ: ${citedStr}.`;
+  }
+
+  const qClean = (question || "").trim().toLowerCase();
+  if (
+    qClean &&
+    ["2 người", "hai người", "maker", "checker", "duyệt"].some((k) => qClean.includes(k))
+  ) {
+    explanationVi = `${approvalNoteVi} ${explanationVi}`;
+  }
+
+  return {
+    abstained: false,
+    confidence: 0.96,
+    cited_evidence_ids: citedAll,
+    summary_vi: summaryVi,
+    explanation_vi: explanationVi,
+    recommended_action_vi: `[${rec.default_owner_vi}] ${rec.default_action_vi}`,
+    approval_note_vi: approvalNoteVi,
+    claim_draft_vi: claimDraftVi,
+    deterministic_trace: detTrace,
+  };
+}
+
+function applyPostLlmGuardrails(
+  baseline: ReturnType<typeof buildDeterministicSynthesis>,
+  llmJson: Record<string, unknown>,
+  allowedIds: Set<string>,
+) {
+  const merged = { ...baseline };
+  if (Array.isArray(llmJson.cited_evidence_ids)) {
+    const verified = Array.from(
+      new Set(
+        llmJson.cited_evidence_ids
+          .map((cid) => String(cid).trim())
+          .filter((cid) => allowedIds.has(cid)),
+      ),
+    );
+    if (verified.length > 0) {
+      merged.cited_evidence_ids = verified;
+    }
+  }
+
+  const idPattern = /\b(?:ORD|CTR|PAY|TXN|STL|BNK|SHP|GL|TKT|REF)-\d{3,8}\b/g;
+  const textKeys = [
+    "summary_vi",
+    "explanation_vi",
+    "recommended_action_vi",
+    "approval_note_vi",
+    "claim_draft_vi",
+  ] as const;
+
+  for (const key of textKeys) {
+    const val = llmJson[key];
+    if (typeof val === "string" && val.trim()) {
+      const mentioned = Array.from(val.matchAll(idPattern)).map((m) => m[0]);
+      const hasHallucinatedId = mentioned.some((id) => !allowedIds.has(id));
+      if (!hasHallucinatedId) {
+        merged[key] = sanitizePii(val.trim());
+      }
+    }
+  }
+
+  if (llmJson.confidence !== undefined) {
+    const num = Number(llmJson.confidence);
+    if (!Number.isNaN(num)) {
+      merged.confidence = Math.max(0, Math.min(1, num));
+    }
+  }
+
+  if (merged.confidence < 0.5 || merged.cited_evidence_ids.length === 0) {
+    merged.abstained = true;
+  }
+  return merged;
+}
+
+async function runLiveToolCallingLoop(params: {
+  toolset: ScopedReadOnlyToolset;
+  detail: Record<string, any>;
+  llmConfig: LLMRuntimeConfig;
+  question: string;
+  customSystemPrompt?: string | null;
+}): Promise<{
+  parsed: Record<string, unknown>;
+  trace: ToolCallStep[];
+  meta: { model: string; tool_rounds: number; total_latency_ms: number };
+}> {
+  const rec = params.detail.summary;
+  const sysPrompt = (params.customSystemPrompt || "").trim() || SYSTEM_PROMPT_INVESTIGATION;
+  let userTask =
+    `Hãy điều tra đối soát toàn diện cho đơn hàng \`${rec.order_id}\` của cửa hàng ` +
+    `\`${rec.merchant_id}\` (${rec.merchant_name}). ` +
+    "Bắt buộc gọi các công cụ chỉ đọc để kiểm tra hợp đồng, thanh toán, quyết toán/COD, sao kê, " +
+    "sổ kế toán và `tool_get_reconciliation_verdict` trước khi trả về JSON kết luận chuẩn.";
+  if (params.question.trim()) {
+    userTask += `\nCâu hỏi trọng tâm từ người dùng: ${params.question.trim()}`;
+  }
+
+  const messages: Record<string, unknown>[] = [
+    { role: "system", content: sysPrompt },
+    { role: "user", content: userTask },
+  ];
+
+  const trace: ToolCallStep[] = [];
+  let totalLatency = 0;
+  let respondedModel = params.llmConfig.model;
+  let verdictCalled = false;
+  let finalContent = "";
+
+  for (let round = 1; round <= params.llmConfig.maxToolRounds; round += 1) {
+    const { data, latencyMs } = await callOpenAiCompatibleChat(params.llmConfig, messages, true);
+    totalLatency += latencyMs;
+    if (data.model) respondedModel = String(data.model);
+    const choice = ((data.choices as Record<string, any>[]) ?? [{}])[0] ?? {};
+    const msg = choice.message ?? {};
+    const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+
+    if (toolCalls.length === 0) {
+      finalContent = String(msg.content || "");
+      break;
+    }
+
+    messages.push({
+      role: "assistant",
+      content: msg.content ?? null,
+      tool_calls: toolCalls,
+    });
+
+    for (const tc of toolCalls) {
+      const fn = tc?.function ?? {};
+      const tName = String(fn.name ?? "");
+      let parsedArgs: Record<string, unknown> = { order_id: rec.order_id };
+      try {
+        parsedArgs =
+          typeof fn.arguments === "string"
+            ? (JSON.parse(fn.arguments || "{}") as Record<string, unknown>)
+            : ((fn.arguments as Record<string, unknown>) ?? { order_id: rec.order_id });
+      } catch {
+        parsedArgs = { order_id: rec.order_id };
+      }
+
+      const t0 = Date.now();
+      const res = params.toolset.execute(tName, parsedArgs);
+      const durMs = Math.max(1, Date.now() - t0);
+      if (tName === "tool_get_reconciliation_verdict") {
+        verdictCalled = true;
+      }
+
+      trace.push({
+        step: trace.length + 1,
+        tool_name: tName,
+        mode: "READ_ONLY",
+        arguments: parsedArgs,
+        status: "ok",
+        duration_ms: durMs,
+        cited_records: res.citedIds,
+        summary: res.summaryVi,
+        output_preview: res.payload,
+      });
+
+      messages.push({
+        role: "tool",
+        tool_call_id: String(tc.id || `call_${trace.length}`),
+        name: tName,
+        content: JSON.stringify(res.payload),
+      });
+    }
+  }
+
+  if (!verdictCalled) {
+    const res = params.toolset.execute("tool_get_reconciliation_verdict", {
+      order_id: rec.order_id,
+    });
+    trace.push({
+      step: trace.length + 1,
+      tool_name: "tool_get_reconciliation_verdict",
+      mode: "READ_ONLY",
+      arguments: { order_id: rec.order_id },
+      status: "ok",
+      duration_ms: 1,
+      cited_records: res.citedIds,
+      summary: res.summaryVi,
+      output_preview: res.payload,
+    });
+  }
+
+  if (!finalContent) {
+    messages.push({
+      role: "user",
+      content:
+        "Đã thu thập đủ chứng từ từ công cụ. Hãy xuất JSON kết luận cuối cùng theo đúng schema quy định.",
+    });
+    const { data, latencyMs } = await callOpenAiCompatibleChat(params.llmConfig, messages, false);
+    totalLatency += latencyMs;
+    const choice = ((data.choices as Record<string, any>[]) ?? [{}])[0] ?? {};
+    finalContent = String(choice.message?.content || "");
+  }
+
+  return {
+    parsed: extractJsonObject(finalContent) ?? {},
+    trace,
+    meta: {
+      model: respondedModel,
+      tool_rounds: trace.length,
+      total_latency_ms: totalLatency,
+    },
+  };
+}
+
+export async function runOrderInvestigationEngine(params: {
+  actorName: string;
+  merchantId: string;
+  orderId: string;
+  detail: Record<string, any>;
+  llmConfig: LLMRuntimeConfig;
+  question?: string;
+  customSystemPrompt?: string | null;
+}) {
+  const rec = params.detail.summary;
+  const question = (params.question || "").trim();
+  const toolset = new ScopedReadOnlyToolset(params.merchantId, params.orderId, params.detail);
+  let baseline = buildDeterministicSynthesis(params.detail, question);
+
+  let aiMode = "deterministic_fallback";
+  let liveTrace: ToolCallStep[] = [];
+  const llmMetadata: {
+    provider_endpoint: string | null;
+    model: string;
+    tool_rounds: number;
+    total_latency_ms: number;
+    fallback_reason: string | null;
+  } = {
+    provider_endpoint: isLlmConfigured(params.llmConfig) ? llmEndpoint(params.llmConfig) : null,
+    model: isLlmConfigured(params.llmConfig) ? params.llmConfig.model : "deterministic-engine-v2",
+    tool_rounds: 0,
+    total_latency_ms: 0,
+    fallback_reason: null,
+  };
+
+  if (isLlmConfigured(params.llmConfig) && !baseline.abstained) {
+    try {
+      const live = await runLiveToolCallingLoop({
+        toolset,
+        detail: params.detail,
+        llmConfig: params.llmConfig,
+        question,
+        customSystemPrompt: params.customSystemPrompt,
+      });
+      aiMode = "live_tool_calling";
+      liveTrace = live.trace;
+      llmMetadata.model = live.meta.model;
+      llmMetadata.tool_rounds = live.meta.tool_rounds;
+      llmMetadata.total_latency_ms = live.meta.total_latency_ms;
+      const allowedIds = new Set<string>([
+        params.orderId,
+        ...((rec.evidence_ids ?? []) as string[]).map(String),
+      ]);
+      baseline = applyPostLlmGuardrails(baseline, live.parsed, allowedIds);
+    } catch (err) {
+      if (err instanceof RevGuardHttpError && err.errorCode === "TOOL_NOT_ALLOWED") {
+        throw err;
+      }
+      llmMetadata.fallback_reason = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  const finalTrace = liveTrace.length > 0 ? liveTrace : baseline.deterministic_trace;
+  return {
+    order_id: params.orderId,
+    merchant_id: params.merchantId,
+    merchant_name: rec.merchant_name,
+    actor: params.actorName,
+    question,
+    ai_mode: aiMode,
+    prompt_version: PROMPT_VERSION,
+    rule_version: RULE_ENGINE_VERSION,
+    abstained: baseline.abstained,
+    pii_masked: true,
+    readonly_tools_used: finalTrace.length,
+    root_cause_code: rec.root_cause_code,
+    root_cause_name_vi: rec.root_cause_name_vi,
+    priority: rec.priority,
+    is_exception: rec.is_exception,
+    default_owner: rec.default_owner,
+    default_owner_vi: rec.default_owner_vi,
+    customer_payable_vnd: rec.customer_payable_vnd,
+    contractual_net_vnd: rec.contractual_net_vnd,
+    actual_received_vnd: rec.actual_received_vnd,
+    open_exposure_vnd: rec.open_exposure_vnd,
+    expected_payout_date: rec.expected_payout_date,
+    grace_limit_date: rec.grace_limit_date,
+    requires_two_approvers: rec.requires_two_approvers,
+    confidence: baseline.confidence,
+    cited_evidence_ids: baseline.cited_evidence_ids,
+    summary_vi: baseline.summary_vi,
+    explanation_vi: baseline.explanation_vi,
+    recommended_action_vi: baseline.recommended_action_vi,
+    approval_note_vi: baseline.approval_note_vi,
+    claim_draft_vi: baseline.claim_draft_vi,
+    tool_trace: finalTrace,
+    transfer_candidates: rec.transfer_candidates ?? [],
+    llm_metadata: llmMetadata,
+  };
+}

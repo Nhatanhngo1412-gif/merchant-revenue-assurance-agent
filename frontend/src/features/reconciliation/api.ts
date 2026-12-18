@@ -1,0 +1,33 @@
+import { apiRequest } from "../../shared/http/apiClient";
+import {
+  MerchantDirectoryResponseSchema,
+  WorkspaceResponse,
+  WorkspaceResponseSchema,
+} from "./types";
+
+export function fetchMerchantDirectory() {
+  return apiRequest("/api/v1/merchants", MerchantDirectoryResponseSchema);
+}
+
+export interface WorkspaceFilters {
+  onlyExceptions?: boolean;
+  priority?: string;
+  channelGroup?: string;
+  query?: string;
+}
+
+export function fetchMerchantWorkspace(
+  merchantId: string,
+  filters: WorkspaceFilters = {},
+): Promise<WorkspaceResponse> {
+  const params = new URLSearchParams();
+  if (filters.onlyExceptions) params.set("only_exceptions", "true");
+  if (filters.priority) params.set("priority", filters.priority);
+  if (filters.channelGroup) params.set("channel_group", filters.channelGroup);
+  if (filters.query && filters.query.trim()) params.set("q", filters.query.trim());
+  const qs = params.toString();
+  return apiRequest(
+    `/api/v1/merchants/${merchantId}/workspace${qs ? `?${qs}` : ""}`,
+    WorkspaceResponseSchema,
+  );
+}
