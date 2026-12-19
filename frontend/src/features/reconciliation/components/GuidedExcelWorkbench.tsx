@@ -91,7 +91,7 @@ export function GuidedExcelWorkbench() {
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [investigation, setInvestigation] = useState<InvestigationPayload | null>(null);
   const [createdApproval, setCreatedApproval] = useState<CreatedApprovalCard | null>(null);
-  const [expandedTraceStep, setExpandedTraceStep] = useState<number | null>(1);
+  const [expandedTraceStep, setExpandedTraceStep] = useState<number | null>(null);
   const [copiedClaim, setCopiedClaim] = useState(false);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -137,7 +137,7 @@ export function GuidedExcelWorkbench() {
     setActiveOrderId(null);
     setInvestigation(null);
     setCreatedApproval(null);
-    setExpandedTraceStep(1);
+    setExpandedTraceStep(null);
     setErrorMsg(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -210,7 +210,7 @@ export function GuidedExcelWorkbench() {
         createProposal,
       });
       setInvestigation(res.investigation);
-      setExpandedTraceStep(res.investigation.tool_trace[0]?.step ?? 1);
+      setExpandedTraceStep(null);
       if (createProposal && res.approval && typeof res.approval === "object") {
         const ap = res.approval as Record<string, unknown>;
         setCreatedApproval({
@@ -732,9 +732,16 @@ export function GuidedExcelWorkbench() {
                 rootCauseCode={investigation.root_cause_code}
                 label={investigation.root_cause_name_vi}
               />
-              <span className="meta-tag">
+              <span
+                className="meta-tag"
+                title={
+                  investigation.ai_mode === "live_tool_calling"
+                    ? `Mô hình: ${investigation.llm_metadata.model}`
+                    : "Chế độ kiểm tra nội bộ"
+                }
+              >
                 {investigation.ai_mode === "live_tool_calling"
-                  ? `AI trực tiếp · ${investigation.llm_metadata.model}`
+                  ? "AI đang hoạt động"
                   : "Chế độ nội bộ (chưa gắn API)"}
               </span>
             </div>
@@ -785,7 +792,7 @@ export function GuidedExcelWorkbench() {
           </div>
 
           <div className="split-grid">
-            {/* LEFT: Records opened by AI */}
+            {/* LEFT: Records opened by AI (Plain Vietnamese first, raw JSON hidden behind optional toggle) */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
               <h3 className="section-title">
                 Các hồ sơ AI vừa mở ra đối chiếu ({investigation.tool_trace.length} mục)
@@ -800,33 +807,61 @@ export function GuidedExcelWorkbench() {
                         type="button"
                         className="trace-summary-btn"
                         aria-expanded={isOpen}
+                        title={`Nhấn để xem dữ liệu kỹ thuật (${step.tool_name})`}
                         onClick={() => setExpandedTraceStep(isOpen ? null : step.step)}
                       >
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          {isOpen ? (
-                            <ChevronDown size={14} aria-hidden="true" />
-                          ) : (
-                            <ChevronRight size={14} aria-hidden="true" />
-                          )}
-                          <strong style={{ fontWeight: 600 }}>
-                            {step.step}. {friendlyTitle}
-                          </strong>
-                          <code
-                            className="mono"
-                            style={{ fontSize: 11, color: "var(--fg-muted)" }}
-                            translate="no"
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                            minWidth: 0,
+                            flex: 1,
+                          }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            {isOpen ? (
+                              <ChevronDown size={14} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight size={14} aria-hidden="true" />
+                            )}
+                            <strong style={{ fontWeight: 600 }}>
+                              {step.step}. {friendlyTitle}
+                            </strong>
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              color: "var(--fg-secondary)",
+                              paddingLeft: 20,
+                            }}
                           >
-                            {step.tool_name}
-                          </code>
-                        </span>
-                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                          {step.duration_ms}ms
+                            {step.summary}
+                          </span>
+                        </div>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: "var(--brand-primary)",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Check size={13} aria-hidden="true" />
+                          Đã xem
                         </span>
                       </button>
                       {isOpen ? (
                         <div style={{ padding: "0 12px 10px 32px" }}>
-                          <div style={{ fontSize: 12, color: "var(--fg-secondary)", marginBottom: 6 }}>
-                            {step.summary}
+                          <div style={{ fontSize: 11.5, color: "var(--fg-muted)", marginBottom: 6 }}>
+                            Dữ liệu kỹ thuật:{" "}
+                            <code className="mono" translate="no">
+                              {step.tool_name}
+                            </code>{" "}
+                            · {step.duration_ms}ms
                             {step.cited_records.length > 0 ? (
                               <>
                                 {" "}

@@ -198,7 +198,7 @@ export class ScopedReadOnlyToolset {
       return {
         payload,
         citedIds: [rec.order_id],
-        summaryVi: `Đơn ${rec.order_id} (${rec.channel_code}) · Khách trả ${formatVnd(rec.customer_payable_vnd)} · Đã che PII (${rec.buyer_masked?.name ?? "Khách lẻ"})`,
+        summaryVi: `Đơn ${rec.order_id} · Khách trả ${formatVnd(rec.customer_payable_vnd)} · Đã ẩn tên & SĐT khách (${rec.buyer_masked?.name ?? "Khách lẻ"})`,
       };
     }
 
@@ -216,8 +216,8 @@ export class ScopedReadOnlyToolset {
         payload,
         citedIds: cid ? [String(cid)] : [],
         summaryVi: contract
-          ? `Hợp đồng ${cid} · Net kỳ vọng ${formatVnd(rec.contractual_net_vnd)} · Hạn ${rec.expected_payout_date || "T+0"}`
-          : "Giao dịch tiền mặt / không áp dụng hợp đồng trả sau",
+          ? `Hợp đồng ${cid} · Đáng ra nhận ${formatVnd(rec.contractual_net_vnd)} · Hẹn về ${rec.expected_payout_date || "trong ngày"}`
+          : "Bán tiền mặt tại quầy, không qua hợp đồng thu hộ",
       };
     }
 
@@ -236,7 +236,9 @@ export class ScopedReadOnlyToolset {
           mapping_issue: this.detail.mapping_issue ?? null,
         },
         citedIds,
-        summaryVi: `Đọc ${pays.length} bản ghi cổng ${rec.provider_code} & ${refunds.length} bản ghi hoàn tiền`,
+        summaryVi:
+          `Có ${pays.length} giao dịch qua ${rec.provider_code}` +
+          (refunds.length > 0 ? ` và ${refunds.length} lượt hoàn tiền` : ", chưa có hoàn tiền"),
       };
     }
 
@@ -250,19 +252,30 @@ export class ScopedReadOnlyToolset {
           settlement_lines: slines,
         },
         citedIds: sts.map((s) => String(s.settlement_id)),
-        summaryVi: `Đối chiếu ${sts.length} lô quyết toán (${slines.length} dòng chi tiết phí/hoa hồng)`,
+        summaryVi:
+          sts.length > 0
+            ? `Đã kiểm tra ${sts.length} đợt chuyển tiền gộp (${slines.length} dòng chi tiết phí)`
+            : "Chưa có đợt chuyển tiền gộp nào cho đơn này",
       };
     }
 
     if (clean === "tool_get_carrier_cod") {
       const cod = sanitizePii(this.detail.cod_shipment ?? null);
       const citedIds = cod?.shipment_id ? [String(cod.shipment_id)] : [];
+      let codMsg = "Đơn này không dùng dịch vụ thu hộ giao hàng";
+      if (cod) {
+        const waybill = cod.tracking_no || cod.waybill_no || rec.channel_order_ref;
+        const rawStatus = String(cod.remittance_status || cod.remit_status || "").toLowerCase();
+        const statusVi =
+          rawStatus === "remitted" || rawStatus === "paid" || rawStatus === "settled"
+            ? "đã chuyển tiền về quán"
+            : "chưa chuyển tiền về quán";
+        codMsg = `Vận đơn ${waybill} (${cod.shipment_id}) · Tiền thu hộ ${statusVi}`;
+      }
       return {
         payload: { found: cod !== null, cod_shipment: cod },
         citedIds,
-        summaryVi: cod
-          ? `Vận đơn ${cod.tracking_no} (${cod.shipment_id}) · Trạng thái trả COD: ${cod.remittance_status}`
-          : "Đơn hàng không sử dụng vận đơn thu hộ COD",
+        summaryVi: codMsg,
       };
     }
 
@@ -273,6 +286,12 @@ export class ScopedReadOnlyToolset {
         ...blines.map((b) => String(b.statement_line_id)),
         ...cands.map((c) => String(c.statement_line_id)),
       ];
+      const bankMsg =
+        blines.length > 0
+          ? `Khớp ${blines.length} dòng tiền về trên sao kê ngân hàng`
+          : cands.length > 0
+            ? `Chưa khớp trực tiếp, tìm thấy ${cands.length} khoản chuyển tương tự trên sao kê`
+            : "Chưa ghi nhận tiền về trên sao kê ngân hàng";
       return {
         payload: {
           matched_bank_lines: blines,
@@ -280,7 +299,7 @@ export class ScopedReadOnlyToolset {
           actual_received_vnd: rec.actual_received_vnd,
         },
         citedIds,
-        summaryVi: `Đọc ${blines.length} dòng sao kê khớp trực tiếp & ${cands.length} ứng viên chuyển khoản khớp mờ`,
+        summaryVi: bankMsg,
       };
     }
 
@@ -298,6 +317,9 @@ export class ScopedReadOnlyToolset {
         .filter(Boolean)
         .map(String);
       const openAr = Number(ar.open_ar_vnd ?? 0);
+      const glMsg =
+        `Công nợ đang theo dõi: ${formatVnd(openAr)} · ${gl.length} dòng sổ sách` +
+        (tickets.length > 0 ? ` · ${tickets.length} ghi chú kiểm tra` : "");
       return {
         payload: {
           ar_subledger: ar,
@@ -306,7 +328,7 @@ export class ScopedReadOnlyToolset {
           ops_tickets: tickets,
         },
         citedIds: [...glIds, ...ticketIds],
-        summaryVi: `Sổ phụ AR mở ${formatVnd(openAr)} · ${gl.length} bút toán GL · ${tickets.length} ticket vận hành`,
+        summaryVi: glMsg,
       };
     }
 
@@ -333,10 +355,15 @@ export class ScopedReadOnlyToolset {
       verified_evidence_ids: rec.evidence_ids,
       rule_version: RULE_ENGINE_VERSION,
     };
+    const approvalDesc = rec.requires_two_approvers
+      ? "cần 2 người duyệt"
+      : rec.is_exception
+        ? "cần 1 người duyệt"
+        : "chưa cần duyệt";
     return {
       payload: verdict,
       citedIds: ((rec.evidence_ids ?? []) as string[]).slice(0, 6),
-      summaryVi: `Phán quyết số nguyên: ${rec.root_cause_code} (${rec.priority}) · Chênh lệch ${formatVnd(rec.open_exposure_vnd)} · ${rec.requires_two_approvers ? "2 cấp duyệt" : "1 cấp duyệt"}`,
+      summaryVi: `Kết quả: ${rec.root_cause_name_vi} · Chênh lệch ${formatVnd(rec.open_exposure_vnd)} · ${approvalDesc}`,
     };
   }
 }
@@ -450,14 +477,14 @@ function buildDeterministicSynthesis(detail: Record<string, any>, question: stri
   if (!rec.is_exception) {
     const summaryVi =
       rec.root_cause_code === "IN_TRANSIT"
-        ? `Đơn ${oid} đang trong hạn thanh toán SLA/cut-off (${rec.root_cause_code}), rủi ro mở 0 ₫ — KHÔNG báo động giả.`
-        : `Đơn ${oid} đã khớp dòng tiền hợp đồng (${formatVnd(rec.actual_received_vnd)}), rủi ro mở 0 ₫.`;
+        ? `Đơn ${oid} vẫn còn trong thời gian chờ tiền về — chưa phát sinh chênh lệch.`
+        : `Đơn ${oid} đã nhận đủ ${formatVnd(rec.actual_received_vnd)} đúng theo hợp đồng.`;
     const explanationVi =
-      `Đơn ${oid} (${rec.merchant_name} · ${rec.provider_code}) có giá trị net hợp đồng ${formatVnd(rec.contractual_net_vnd)}. ` +
+      `Đơn tại ${rec.merchant_name} qua ${rec.provider_code} có số tiền dự kiến nhận sau trừ phí là ${formatVnd(rec.contractual_net_vnd)}. ` +
       (rec.root_cause_code === "IN_TRANSIT"
-        ? `Giao dịch nằm trong chu kỳ quyết toán dự kiến ngày ${rec.expected_payout_date} (hạn chót gồm ân hạn: ${rec.grace_limit_date}) do quy tắc ngày làm việc Việt Nam & giờ cut-off. `
-        : `Đã ghi nhận đủ ${formatVnd(rec.actual_received_vnd)} đúng điều khoản hợp đồng. `) +
-      `Chứng từ xác thực: ${citedStr}.`;
+        ? `Tiền dự kiến về ngày ${rec.expected_payout_date} (hạn cuối ${rec.grace_limit_date} do tính theo ngày làm việc và mốc chốt 17:00). `
+        : `Tài khoản đã nhận đủ ${formatVnd(rec.actual_received_vnd)}, khớp hoàn toàn với biểu phí hợp đồng. `) +
+      `Chứng từ đã kiểm tra: ${citedStr}.`;
 
     return {
       abstained: false,
@@ -466,9 +493,10 @@ function buildDeterministicSynthesis(detail: Record<string, any>, question: stri
       summary_vi: summaryVi,
       explanation_vi: explanationVi,
       recommended_action_vi:
-        "NO ACTION / WAIT — Không mở khiếu nại; tiếp tục theo dõi tự động đến hết hạn ân hạn.",
-      approval_note_vi:
-        "Không yêu cầu phê duyệt tài chính do is_exception = false (open_exposure_vnd = 0 ₫).",
+        rec.root_cause_code === "IN_TRANSIT"
+          ? `Chưa cần gửi khiếu nại — tiếp tục chờ đến hết ngày ${rec.grace_limit_date || rec.expected_payout_date}, nếu quá hạn hệ thống sẽ tự nhắc.`
+          : "Không cần xử lý thêm, đơn hàng đã khớp tiền.",
+      approval_note_vi: "Không cần gửi người duyệt vì chưa có khoản chênh lệch.",
       claim_draft_vi: "",
       deterministic_trace: detTrace,
     };
@@ -479,8 +507,8 @@ function buildDeterministicSynthesis(detail: Record<string, any>, question: stri
     rec.open_exposure_vnd > 0
       ? `đang thiếu ${formatVnd(rec.open_exposure_vnd)}`
       : rec.open_exposure_vnd < 0
-        ? `đang giữ thừa ${gapAbs} cần hoàn trả/đối trừ`
-        : "tiền ngân hàng đã khớp nhưng sổ phụ kế toán AR chưa cấn trừ";
+        ? `đang giữ thừa ${gapAbs} của khách, cần hoàn trả hoặc đối trừ`
+        : "tiền ngân hàng đã về đủ nhưng sổ kế toán chưa cấn trừ xong";
 
   let extra = "";
   if (
@@ -489,31 +517,32 @@ function buildDeterministicSynthesis(detail: Record<string, any>, question: stri
     rec.transfer_candidates.length > 0
   ) {
     const top = rec.transfer_candidates[0];
-    extra = ` Khớp mờ tìm thấy dòng sao kê ${top.statement_line_id} (${top.booking_date}, ${formatVnd(top.amount_vnd)}, độ tin cậy ${top.confidence_pct}%).`;
+    extra = ` Tìm thấy khoản chuyển khoản tương tự ${top.statement_line_id} (${top.booking_date}, ${formatVnd(top.amount_vnd)}, mức khớp ${top.confidence_pct}%).`;
   } else if (rec.root_cause_code === "ORDER_MAPPING_ERROR" && detail.mapping_issue) {
     const mi = detail.mapping_issue;
-    extra = ` Giao dịch ${mi.payment_id} mang mã tham chiếu ${mi.provider_order_ref} của đơn ${mi.true_order_id} nhưng OMS gắn nhầm sang ${mi.oms_order_id}.`;
+    extra = ` Giao dịch ${mi.payment_id} mang mã ${mi.provider_order_ref} của đơn ${mi.true_order_id} nhưng bị gắn nhầm sang đơn ${mi.oms_order_id}.`;
   }
   if (tickets.length > 0) {
     const tk = tickets[0];
-    extra += ` Ghi chú ticket cũ (${tk.ticket_id}, trạng thái ${tk.status}): "${tk.latest_note || tk.symptom || ""}".`;
+    extra += ` Ghi chú kiểm tra cũ (${tk.ticket_id}): "${tk.latest_note || tk.symptom || ""}".`;
   }
 
-  const summaryVi = `Đơn ${oid} phát sinh ngoại lệ ${rec.root_cause_code} (${rec.priority}): ${gapPhrase}.`;
+  const summaryVi = `Đơn ${oid} (${rec.root_cause_name_vi}): ${gapPhrase}.`;
   let explanationVi =
-    `Theo hợp đồng ${rec.contract_id || "áp dụng"} trên kênh ${rec.provider_code}, đơn ${oid} ` +
-    `(khách trả ${formatVnd(rec.customer_payable_vnd)}) có số tiền net phải nhận là ${formatVnd(rec.contractual_net_vnd)} ` +
-    `(hạn quyết toán ${rec.expected_payout_date || "T+0"}, hạn chót ${rec.grace_limit_date || "T+0"}). ` +
-    `Đến ngày chốt 02/12/2026 thực nhận ${formatVnd(rec.actual_received_vnd)}, dẫn tới ${gapPhrase} — ${rec.root_cause_name_vi}.${extra} ` +
-    `Chứng từ gốc đã kiểm chứng: ${citedStr}.`;
+    `Theo hợp đồng ${rec.contract_id || "đang áp dụng"} với ${rec.provider_code}, đơn ${oid} ` +
+    `(khách trả ${formatVnd(rec.customer_payable_vnd)}) đáng ra nhận về ${formatVnd(rec.contractual_net_vnd)}, ` +
+    `hẹn về ngày ${rec.expected_payout_date || "trong ngày"} (hạn cuối ${rec.grace_limit_date || "trong ngày"}). ` +
+    `Đến ngày 02/12/2026 tài khoản mới ghi nhận ${formatVnd(rec.actual_received_vnd)}, dẫn tới ${gapPhrase}.${extra} ` +
+    `Chứng từ đã đối chiếu: ${citedStr}.`;
 
   const approvalNoteVi = rec.requires_two_approvers
-    ? "BẮT BUỘC phê duyệt 2 cấp độc lập (Maker-Checker: Kế toán lập/duyệt bước 1, Chủ cửa hàng duyệt bước 2) theo BR-01 & BR-03."
-    : `Yêu cầu 1 cấp phê duyệt bởi bộ phận ${rec.default_owner_vi} trước khi thực hiện.`;
+    ? "Cần 2 người ký duyệt lần lượt (Kế toán duyệt bước 1, Chủ cửa hàng duyệt bước 2) trước khi thực hiện."
+    : `Cần 1 người phụ trách (${rec.default_owner_vi}) xác nhận trước khi gửi đi.`;
 
   let refExtra = "";
-  if (cod?.tracking_no) {
-    refExtra = `, vận đơn ${cod.tracking_no} (${cod.shipment_id})`;
+  const waybill = cod?.tracking_no || cod?.waybill_no;
+  if (cod && waybill) {
+    refExtra = `, vận đơn ${waybill} (${cod.shipment_id})`;
   } else if (Array.isArray(detail.payments) && detail.payments.length > 0) {
     const p0 = detail.payments[0];
     refExtra = `, mã giao dịch ${p0.provider_txn_id} (${p0.payment_id})`;
@@ -523,23 +552,23 @@ function buildDeterministicSynthesis(detail: Record<string, any>, question: stri
   if (rec.open_exposure_vnd > 0) {
     claimDraftVi =
       `Kính gửi bộ phận đối soát ${rec.provider_code},\n` +
-      `Đề nghị kiểm tra và thanh toán bổ sung cho đơn ${oid} (tham chiếu ${rec.channel_order_ref}${refExtra}).\n` +
-      `- Net hợp đồng (${rec.contract_id || "SLA"}): ${formatVnd(rec.contractual_net_vnd)}\n` +
-      `- Thực nhận đến 02/12/2026: ${formatVnd(rec.actual_received_vnd)}\n` +
-      `- Số tiền đề nghị thanh toán bổ sung: ${formatVnd(rec.open_exposure_vnd)} (${rec.root_cause_name_vi}).\n` +
-      `Căn cứ chứng từ: ${citedStr}.`;
+      `Cửa hàng đề nghị kiểm tra và chuyển bổ sung tiền cho đơn ${oid} (mã tham chiếu ${rec.channel_order_ref}${refExtra}).\n` +
+      `- Số tiền đáng ra nhận theo hợp đồng (${rec.contract_id || "đang áp dụng"}): ${formatVnd(rec.contractual_net_vnd)}\n` +
+      `- Số tiền đã nhận đến 02/12/2026: ${formatVnd(rec.actual_received_vnd)}\n` +
+      `- Số tiền đề nghị thanh toán thêm: ${formatVnd(rec.open_exposure_vnd)} (${rec.root_cause_name_vi}).\n` +
+      `Chứng từ kèm theo: ${citedStr}.`;
   } else if (rec.open_exposure_vnd < 0) {
     claimDraftVi =
-      `[Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — ${rec.merchant_name}]\n` +
-      `- Đơn hàng: ${oid} (${rec.provider_code}${refExtra}) · Mã lỗi: ${rec.root_cause_code} (${rec.priority})\n` +
-      `- Số tiền giữ thừa: ${gapAbs}\n` +
-      `- Chứng từ căn cứ: ${citedStr} · Trình duyệt Maker-Checker 2 cấp độc lập.`;
+      `Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — ${rec.merchant_name}\n` +
+      `- Mã đơn: ${oid} (${rec.provider_code}${refExtra}) · Lý do: ${rec.root_cause_name_vi}\n` +
+      `- Số tiền giữ thừa cần hoàn: ${gapAbs}\n` +
+      `- Chứng từ đối chiếu: ${citedStr} (cần Kế toán và Chủ cửa hàng duyệt 2 bước).`;
   } else {
     claimDraftVi =
-      `[Phiếu điều chỉnh bút toán sổ phụ kế toán — ${rec.merchant_name}]\n` +
-      `- Đơn hàng: ${oid} · Tiền ngân hàng đã về đủ ${formatVnd(rec.actual_received_vnd)}\n` +
-      `- Đề xuất hạch toán: ${rec.default_action_vi} (${rec.root_cause_code})\n` +
-      `- Chứng từ căn cứ: ${citedStr}.`;
+      `Phiếu điều chỉnh sổ kế toán — ${rec.merchant_name}\n` +
+      `- Mã đơn: ${oid} · Tiền ngân hàng đã về đủ ${formatVnd(rec.actual_received_vnd)}\n` +
+      `- Đề xuất xử lý: ${rec.default_action_vi}\n` +
+      `- Chứng từ đối chiếu: ${citedStr}.`;
   }
 
   const qClean = (question || "").trim().toLowerCase();

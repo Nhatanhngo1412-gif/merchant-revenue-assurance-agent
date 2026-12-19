@@ -104,7 +104,7 @@ class ScopedReadOnlyToolset:
             return (
                 payload,
                 [rec["order_id"]],
-                f"Đơn {rec['order_id']} ({rec['channel_code']}) · Khách trả {format_vnd(rec['customer_payable_vnd'])} · Đã che PII ({rec['buyer_masked']['name']})",
+                f"Đơn {rec['order_id']} · Khách trả {format_vnd(rec['customer_payable_vnd'])} · Đã ẩn tên & SĐT khách ({rec['buyer_masked']['name']})",
             )
 
         if clean_name == "tool_get_contract":
@@ -121,9 +121,9 @@ class ScopedReadOnlyToolset:
             )
             cited = [cid] if cid else []
             msg = (
-                f"Hợp đồng {cid} · Net kỳ vọng {format_vnd(rec['contractual_net_vnd'])} · Hạn {rec['expected_payout_date'] or 'T+0'}"
+                f"Hợp đồng {cid} · Đáng ra nhận {format_vnd(rec['contractual_net_vnd'])} · Hẹn về {rec['expected_payout_date'] or 'trong ngày'}"
                 if contract
-                else "Giao dịch tiền mặt / không áp dụng hợp đồng trả sau"
+                else "Bán tiền mặt tại quầy, không qua hợp đồng thu hộ"
             )
             return payload, cited, msg
 
@@ -139,7 +139,8 @@ class ScopedReadOnlyToolset:
                     "mapping_issue": self.detail.get("mapping_issue"),
                 },
                 cited,
-                f"Đọc {len(pays)} bản ghi cổng {rec['provider_code']} & {len(refunds)} bản ghi hoàn tiền",
+                f"Có {len(pays)} giao dịch qua {rec['provider_code']}"
+                + (f" và {len(refunds)} lượt hoàn tiền" if refunds else ", chưa có hoàn tiền"),
             )
 
         if clean_name == "tool_get_settlements":
@@ -149,23 +150,39 @@ class ScopedReadOnlyToolset:
             return (
                 {"settlement_count": len(sts), "settlements": sts, "settlement_lines": slines},
                 cited,
-                f"Đối chiếu {len(sts)} lô quyết toán ({len(slines)} dòng chi tiết phí/hoa hồng)",
+                (
+                    f"Đã kiểm tra {len(sts)} đợt chuyển tiền gộp ({len(slines)} dòng chi tiết phí)"
+                    if sts
+                    else "Chưa có đợt chuyển tiền gộp nào cho đơn này"
+                ),
             )
 
         if clean_name == "tool_get_carrier_cod":
             cod = sanitize_pii(self.detail.get("cod_shipment"))
             cited = [cod["shipment_id"]] if cod and cod.get("shipment_id") else []
-            msg = (
-                f"Vận đơn {cod.get('tracking_no')} ({cod.get('shipment_id')}) · Trạng thái trả COD: {cod.get('remittance_status')}"
-                if cod
-                else "Đơn hàng không sử dụng vận đơn thu hộ COD"
-            )
+            if cod:
+                waybill = cod.get("tracking_no") or cod.get("waybill_no") or rec["channel_order_ref"]
+                raw_status = str(cod.get("remittance_status") or cod.get("remit_status") or "").lower()
+                status_vi = (
+                    "đã chuyển tiền về quán"
+                    if raw_status in {"remitted", "paid", "settled"}
+                    else "chưa chuyển tiền về quán"
+                )
+                msg = f"Vận đơn {waybill} ({cod.get('shipment_id')}) · Tiền thu hộ {status_vi}"
+            else:
+                msg = "Đơn này không dùng dịch vụ thu hộ giao hàng"
             return {"found": cod is not None, "cod_shipment": cod}, cited, msg
 
         if clean_name == "tool_get_bank_txns":
             blines = sanitize_pii(self.detail.get("bank_lines", []))
             cands = sanitize_pii(rec.get("transfer_candidates", []))
             cited = [b["statement_line_id"] for b in blines] + [c["statement_line_id"] for c in cands]
+            if blines:
+                bank_msg = f"Khớp {len(blines)} dòng tiền về trên sao kê ngân hàng"
+            elif cands:
+                bank_msg = f"Chưa khớp trực tiếp, tìm thấy {len(cands)} khoản chuyển tương tự trên sao kê"
+            else:
+                bank_msg = "Chưa ghi nhận tiền về trên sao kê ngân hàng"
             return (
                 {
                     "matched_bank_lines": blines,
@@ -173,7 +190,7 @@ class ScopedReadOnlyToolset:
                     "actual_received_vnd": rec["actual_received_vnd"],
                 },
                 cited,
-                f"Đọc {len(blines)} dòng sao kê khớp trực tiếp & {len(cands)} ứng viên chuyển khoản khớp mờ",
+                bank_msg,
             )
 
         if clean_name == "tool_get_gl_entries":
@@ -185,6 +202,9 @@ class ScopedReadOnlyToolset:
                 t["ticket_id"] for t in tickets if t.get("ticket_id")
             ]
             open_ar = int(ar.get("open_ar_vnd") or 0)
+            gl_msg = f"Công nợ đang theo dõi: {format_vnd(open_ar)} · {len(gl)} dòng sổ sách"
+            if tickets:
+                gl_msg += f" · {len(tickets)} ghi chú kiểm tra"
             return (
                 {
                     "ar_subledger": ar,
@@ -193,7 +213,7 @@ class ScopedReadOnlyToolset:
                     "ops_tickets": tickets,
                 },
                 cited,
-                f"Sổ phụ AR mở {format_vnd(open_ar)} · {len(gl)} bút toán GL · {len(tickets)} ticket vận hành",
+                gl_msg,
             )
 
         # tool_get_reconciliation_verdict
@@ -220,10 +240,15 @@ class ScopedReadOnlyToolset:
             "verified_evidence_ids": rec["evidence_ids"],
             "rule_version": RULE_ENGINE_VERSION,
         }
+        approval_desc = (
+            "cần 2 người duyệt"
+            if rec["requires_two_approvers"]
+            else ("cần 1 người duyệt" if rec["is_exception"] else "chưa cần duyệt")
+        )
         return (
             verdict,
             list(rec["evidence_ids"])[:6],
-            f"Phán quyết số nguyên: {rec['root_cause_code']} ({rec['priority']}) · Chênh lệch {format_vnd(rec['open_exposure_vnd'])} · {'2 cấp duyệt' if rec['requires_two_approvers'] else '1 cấp duyệt'}",
+            f"Kết quả: {rec['root_cause_name_vi']} · Chênh lệch {format_vnd(rec['open_exposure_vnd'])} · {approval_desc}",
         )
 
 
@@ -659,18 +684,23 @@ class AgentService(BaseService):
 
         if not rec["is_exception"]:
             summary_vi = (
-                f"Đơn {oid} đang trong hạn thanh toán SLA/cut-off ({rec['root_cause_code']}), rủi ro mở 0 ₫ — KHÔNG báo động giả."
+                f"Đơn {oid} vẫn còn trong thời gian chờ tiền về — chưa phát sinh chênh lệch."
                 if rec["root_cause_code"] == "IN_TRANSIT"
-                else f"Đơn {oid} đã khớp dòng tiền hợp đồng ({format_vnd(rec['actual_received_vnd'])}), rủi ro mở 0 ₫."
+                else f"Đơn {oid} đã nhận đủ {format_vnd(rec['actual_received_vnd'])} đúng theo hợp đồng."
             )
             explanation_vi = (
-                f"Đơn {oid} ({rec['merchant_name']} · {rec['provider_code']}) có giá trị net hợp đồng {format_vnd(rec['contractual_net_vnd'])}. "
+                f"Đơn tại {rec['merchant_name']} qua {rec['provider_code']} có số tiền dự kiến nhận sau trừ phí là {format_vnd(rec['contractual_net_vnd'])}. "
                 + (
-                    f"Giao dịch nằm trong chu kỳ quyết toán dự kiến ngày {rec['expected_payout_date']} (hạn chót gồm ân hạn: {rec['grace_limit_date']}) do quy tắc ngày làm việc Việt Nam & giờ cut-off. "
+                    f"Tiền dự kiến về ngày {rec['expected_payout_date']} (hạn cuối {rec['grace_limit_date']} do tính theo ngày làm việc và mốc chốt 17:00). "
                     if rec["root_cause_code"] == "IN_TRANSIT"
-                    else f"Đã ghi nhận đủ {format_vnd(rec['actual_received_vnd'])} đúng điều khoản hợp đồng. "
+                    else f"Tài khoản đã nhận đủ {format_vnd(rec['actual_received_vnd'])}, khớp hoàn toàn với biểu phí hợp đồng. "
                 )
-                + f"Chứng từ xác thực: {cited_str}."
+                + f"Chứng từ đã kiểm tra: {cited_str}."
+            )
+            recommended_wait = (
+                f"Chưa cần gửi khiếu nại — tiếp tục chờ đến hết ngày {rec['grace_limit_date'] or rec['expected_payout_date']}, nếu quá hạn hệ thống sẽ tự nhắc."
+                if rec["root_cause_code"] == "IN_TRANSIT"
+                else "Không cần xử lý thêm, đơn hàng đã khớp tiền."
             )
             return {
                 "abstained": False,
@@ -678,8 +708,8 @@ class AgentService(BaseService):
                 "cited_evidence_ids": cited_all,
                 "summary_vi": summary_vi,
                 "explanation_vi": explanation_vi,
-                "recommended_action_vi": "NO ACTION / WAIT — Không mở khiếu nại; tiếp tục theo dõi tự động đến hết hạn ân hạn.",
-                "approval_note_vi": "Không yêu cầu phê duyệt tài chính do is_exception = false (open_exposure_vnd = 0 ₫).",
+                "recommended_action_vi": recommended_wait,
+                "approval_note_vi": "Không cần gửi người duyệt vì chưa có khoản chênh lệch.",
                 "claim_draft_vi": "",
                 "deterministic_trace": det_trace,
             }
@@ -689,42 +719,41 @@ class AgentService(BaseService):
             f"đang thiếu {format_vnd(rec['open_exposure_vnd'])}"
             if rec["open_exposure_vnd"] > 0
             else (
-                f"đang giữ thừa {gap_abs} cần hoàn trả/đối trừ"
+                f"đang giữ thừa {gap_abs} của khách, cần hoàn trả hoặc đối trừ"
                 if rec["open_exposure_vnd"] < 0
-                else "tiền ngân hàng đã khớp nhưng sổ phụ kế toán AR chưa cấn trừ"
+                else "tiền ngân hàng đã về đủ nhưng sổ kế toán chưa cấn trừ xong"
             )
         )
 
         extra = ""
         if rec["root_cause_code"] == "TRANSFER_UNMATCHED" and rec.get("transfer_candidates"):
             top = rec["transfer_candidates"][0]
-            extra = f" Khớp mờ tìm thấy dòng sao kê {top['statement_line_id']} ({top['booking_date']}, {format_vnd(top['amount_vnd'])}, độ tin cậy {top['confidence_pct']}%)."
+            extra = f" Tìm thấy khoản chuyển khoản tương tự {top['statement_line_id']} ({top['booking_date']}, {format_vnd(top['amount_vnd'])}, mức khớp {top['confidence_pct']}%)."
         elif rec["root_cause_code"] == "ORDER_MAPPING_ERROR" and detail.get("mapping_issue"):
             mi = detail["mapping_issue"]
-            extra = f" Giao dịch {mi['payment_id']} mang mã tham chiếu {mi['provider_order_ref']} của đơn {mi['true_order_id']} nhưng OMS gắn nhầm sang {mi['oms_order_id']}."
+            extra = f" Giao dịch {mi['payment_id']} mang mã {mi['provider_order_ref']} của đơn {mi['true_order_id']} nhưng bị gắn nhầm sang đơn {mi['oms_order_id']}."
         if tickets:
             tk = tickets[0]
-            extra += f' Ghi chú ticket cũ ({tk["ticket_id"]}, trạng thái {tk.get("status")}): "{tk.get("latest_note") or tk.get("symptom") or ""}".'
+            extra += f' Ghi chú kiểm tra cũ ({tk["ticket_id"]}): "{tk.get("latest_note") or tk.get("symptom") or ""}".'
 
-        summary_vi = (
-            f"Đơn {oid} phát sinh ngoại lệ {rec['root_cause_code']} ({rec['priority']}): {gap_phrase}."
-        )
+        summary_vi = f"Đơn {oid} ({rec['root_cause_name_vi']}): {gap_phrase}."
         explanation_vi = (
-            f"Theo hợp đồng {rec['contract_id'] or 'áp dụng'} trên kênh {rec['provider_code']}, đơn {oid} "
-            f"(khách trả {format_vnd(rec['customer_payable_vnd'])}) có số tiền net phải nhận là {format_vnd(rec['contractual_net_vnd'])} "
-            f"(hạn quyết toán {rec['expected_payout_date'] or 'T+0'}, hạn chót {rec['grace_limit_date'] or 'T+0'}). "
-            f"Đến ngày chốt 02/12/2026 thực nhận {format_vnd(rec['actual_received_vnd'])}, dẫn tới {gap_phrase} — {rec['root_cause_name_vi']}.{extra} "
-            f"Chứng từ gốc đã kiểm chứng: {cited_str}."
+            f"Theo hợp đồng {rec['contract_id'] or 'đang áp dụng'} với {rec['provider_code']}, đơn {oid} "
+            f"(khách trả {format_vnd(rec['customer_payable_vnd'])}) đáng ra nhận về {format_vnd(rec['contractual_net_vnd'])}, "
+            f"hẹn về ngày {rec['expected_payout_date'] or 'trong ngày'} (hạn cuối {rec['grace_limit_date'] or 'trong ngày'}). "
+            f"Đến ngày 02/12/2026 tài khoản mới ghi nhận {format_vnd(rec['actual_received_vnd'])}, dẫn tới {gap_phrase}.{extra} "
+            f"Chứng từ đã đối chiếu: {cited_str}."
         )
         approval_note_vi = (
-            "BẮT BUỘC phê duyệt 2 cấp độc lập (Maker-Checker: Kế toán lập/duyệt bước 1, Chủ cửa hàng duyệt bước 2) theo BR-01 & BR-03."
+            "Cần 2 người ký duyệt lần lượt (Kế toán duyệt bước 1, Chủ cửa hàng duyệt bước 2) trước khi thực hiện."
             if rec["requires_two_approvers"]
-            else f"Yêu cầu 1 cấp phê duyệt bởi bộ phận {rec['default_owner_vi']} trước khi thực hiện."
+            else f"Cần 1 người phụ trách ({rec['default_owner_vi']}) xác nhận trước khi gửi đi."
         )
 
         ref_extra = ""
-        if cod and cod.get("tracking_no"):
-            ref_extra = f", vận đơn {cod['tracking_no']} ({cod['shipment_id']})"
+        waybill = (cod.get("tracking_no") or cod.get("waybill_no")) if cod else None
+        if cod and waybill:
+            ref_extra = f", vận đơn {waybill} ({cod['shipment_id']})"
         elif detail.get("payments"):
             p0 = detail["payments"][0]
             ref_extra = f", mã giao dịch {p0['provider_txn_id']} ({p0['payment_id']})"
@@ -732,25 +761,25 @@ class AgentService(BaseService):
         if rec["open_exposure_vnd"] > 0:
             claim_draft_vi = (
                 f"Kính gửi bộ phận đối soát {rec['provider_code']},\n"
-                f"Đề nghị kiểm tra và thanh toán bổ sung cho đơn {oid} (tham chiếu {rec['channel_order_ref']}{ref_extra}).\n"
-                f"- Net hợp đồng ({rec['contract_id'] or 'SLA'}): {format_vnd(rec['contractual_net_vnd'])}\n"
-                f"- Thực nhận đến 02/12/2026: {format_vnd(rec['actual_received_vnd'])}\n"
-                f"- Số tiền đề nghị thanh toán bổ sung: {format_vnd(rec['open_exposure_vnd'])} ({rec['root_cause_name_vi']}).\n"
-                f"Căn cứ chứng từ: {cited_str}."
+                f"Cửa hàng đề nghị kiểm tra và chuyển bổ sung tiền cho đơn {oid} (mã tham chiếu {rec['channel_order_ref']}{ref_extra}).\n"
+                f"- Số tiền đáng ra nhận theo hợp đồng ({rec['contract_id'] or 'đang áp dụng'}): {format_vnd(rec['contractual_net_vnd'])}\n"
+                f"- Số tiền đã nhận đến 02/12/2026: {format_vnd(rec['actual_received_vnd'])}\n"
+                f"- Số tiền đề nghị thanh toán thêm: {format_vnd(rec['open_exposure_vnd'])} ({rec['root_cause_name_vi']}).\n"
+                f"Chứng từ kèm theo: {cited_str}."
             )
         elif rec["open_exposure_vnd"] < 0:
             claim_draft_vi = (
-                f"[Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — {rec['merchant_name']}]\n"
-                f"- Đơn hàng: {oid} ({rec['provider_code']}{ref_extra}) · Mã lỗi: {rec['root_cause_code']} ({rec['priority']})\n"
-                f"- Số tiền giữ thừa: {gap_abs}\n"
-                f"- Chứng từ căn cứ: {cited_str} · Trình duyệt Maker-Checker 2 cấp độc lập."
+                f"Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — {rec['merchant_name']}\n"
+                f"- Mã đơn: {oid} ({rec['provider_code']}{ref_extra}) · Lý do: {rec['root_cause_name_vi']}\n"
+                f"- Số tiền giữ thừa cần hoàn: {gap_abs}\n"
+                f"- Chứng từ đối chiếu: {cited_str} (cần Kế toán và Chủ cửa hàng duyệt 2 bước)."
             )
         else:
             claim_draft_vi = (
-                f"[Phiếu điều chỉnh bút toán sổ phụ kế toán — {rec['merchant_name']}]\n"
-                f"- Đơn hàng: {oid} · Tiền ngân hàng đã về đủ {format_vnd(rec['actual_received_vnd'])}\n"
-                f"- Đề xuất hạch toán: {rec['default_action_vi']} ({rec['root_cause_code']})\n"
-                f"- Chứng từ căn cứ: {cited_str}."
+                f"Phiếu điều chỉnh sổ kế toán — {rec['merchant_name']}\n"
+                f"- Mã đơn: {oid} · Tiền ngân hàng đã về đủ {format_vnd(rec['actual_received_vnd'])}\n"
+                f"- Đề xuất xử lý: {rec['default_action_vi']}\n"
+                f"- Chứng từ đối chiếu: {cited_str}."
             )
 
         q_clean = (question or "").strip().lower()

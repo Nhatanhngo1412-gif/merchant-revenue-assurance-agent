@@ -484,8 +484,8 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     // Step 3: Run 8-Tool Offline AI Agent on P0 order
     await user.click(screen.getByRole("button", { name: /Nhờ AI kiểm tra/i }));
     expect(await screen.findByText(/Chế độ nội bộ \(chưa gắn API\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/tool_get_order/)).toBeInTheDocument();
-    expect(screen.getByText(/tool_get_bank_txns/)).toBeInTheDocument();
+    expect(screen.getByText(/1\. Xem hồ sơ đơn hàng/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Soát sao kê ngân hàng/i)).toBeInTheDocument();
 
     // Step 4: Submit to 2-Level Maker-Checker
     await user.click(
