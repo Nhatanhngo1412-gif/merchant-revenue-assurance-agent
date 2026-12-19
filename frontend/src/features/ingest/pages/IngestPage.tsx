@@ -9,7 +9,7 @@ export function IngestPage() {
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">{t("ingestTitle")}</h1>
-          <span className="meta-tag">.xlsx · .csv · 4 bước Web & AI</span>
+          <span className="meta-tag">Hỗ trợ file Excel (.xlsx) và CSV</span>
         </div>
       </div>
 

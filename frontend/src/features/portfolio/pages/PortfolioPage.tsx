@@ -31,8 +31,8 @@ export function PortfolioPage() {
       <section className="section-block">
         <h1 className="page-title">{t("portfolioTitle")}</h1>
         <p style={{ margin: 0, color: "var(--fg-secondary)", fontSize: 13 }}>
-          Chỉ dành cho <strong>Chuyên viên QHKH VPBank</strong> hoặc <strong>Kiểm toán</strong> (cô
-          lập dữ liệu BR-08).
+          Mục này chỉ mở cho <strong>Chuyên viên ngân hàng VPBank</strong> hoặc{" "}
+          <strong>Kiểm toán viên</strong> để bảo mật riêng tư từng cửa hàng.
         </p>
         <div>
           <button
@@ -40,7 +40,7 @@ export function PortfolioPage() {
             className="btn btn-primary"
             onClick={() => switchRole("bank_rm")}
           >
-            Chuyển sang Chuyên viên VPBank RM
+            Đổi sang Chuyên viên VPBank
           </button>
         </div>
       </section>
@@ -54,7 +54,7 @@ export function PortfolioPage() {
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">{t("portfolioTitle")}</h1>
-          <span className="meta-tag">2.400 đơn chuẩn</span>
+          <span className="meta-tag">2.400 đơn mẫu</span>
         </div>
         <button
           type="button"
@@ -62,7 +62,7 @@ export function PortfolioPage() {
           onClick={() => void handleTestRmConsentBlock()}
         >
           <ShieldAlert size={13} aria-hidden="true" />
-          Test chặn RM bật Consent (403)
+          Thử tự bật quyền chia sẻ (sẽ bị chặn)
         </button>
       </div>
 
@@ -81,23 +81,23 @@ export function PortfolioPage() {
               <span className="summary-meta">{data.totals.total_orders} đơn</span>
             </div>
             <div className="summary-cell">
-              <span className="summary-label">Tổng GMV</span>
+              <span className="summary-label">Tổng doanh số</span>
               <span className="summary-value">{formatVnd(data.totals.total_gmv_vnd, locale)}</span>
-              <span className="summary-meta">SME & Hộ kinh doanh</span>
+              <span className="summary-meta">Doanh nghiệp nhỏ & Hộ kinh doanh</span>
             </div>
             <div className="summary-cell">
-              <span className="summary-label">Chênh lệch phát hiện</span>
+              <span className="summary-label">Tiền lệch phát hiện</span>
               <span className="summary-value danger">
                 {formatVnd(data.totals.total_leakage_vnd, locale)}
               </span>
-              <span className="summary-meta">{data.totals.total_exceptions} ngoại lệ</span>
+              <span className="summary-meta">{data.totals.total_exceptions} đơn cần soát</span>
             </div>
             <div className="summary-cell">
-              <span className="summary-label">Consent Vay SME</span>
+              <span className="summary-label">Mở chia sẻ vay vốn</span>
               <span className="summary-value brand">
                 {data.totals.consented_lending_count}/{data.totals.merchant_count}
               </span>
-              <span className="summary-meta">{data.totals.aml_alert_count} tín hiệu AML</span>
+              <span className="summary-meta">{data.totals.aml_alert_count} giao dịch cần lưu ý</span>
             </div>
           </section>
 
@@ -111,7 +111,7 @@ export function PortfolioPage() {
                   className={`seg-tab${viewTab === "merchants" ? " is-active" : ""}`}
                   onClick={() => setViewTab("merchants")}
                 >
-                  40 Cửa hàng SME
+                  Danh sách 40 cửa hàng
                 </button>
                 <button
                   type="button"
@@ -120,7 +120,7 @@ export function PortfolioPage() {
                   className={`seg-tab${viewTab === "aml" ? " is-active" : ""}`}
                   onClick={() => setViewTab("aml")}
                 >
-                  Dòng tiền trộn lẫn AML ({data.aml_alerts.length})
+                  Giao dịch ngoài bán hàng ({data.aml_alerts.length})
                 </button>
               </div>
             </div>
@@ -141,11 +141,11 @@ export function PortfolioPage() {
                         Khớp
                       </th>
                       <th scope="col" className="num">
-                        Rò rỉ
+                        Tiền lệch
                       </th>
-                      <th scope="col">VPBank Fit</th>
+                      <th scope="col">Gợi ý dịch vụ</th>
                       <th scope="col" className="num">
-                        Doanh thu vay SME
+                        Doanh thu vay vốn
                       </th>
                     </tr>
                   </thead>
@@ -182,7 +182,7 @@ export function PortfolioPage() {
                           {m.sme_lending_locked || m.verified_revenue_vnd === null ? (
                             <span className="prio-badge prio-P2">
                               <Lock size={12} aria-hidden="true" />
-                              Khóa Consent
+                              Chưa mở chia sẻ
                             </span>
                           ) : (
                             <span className="prio-badge prio-P4">

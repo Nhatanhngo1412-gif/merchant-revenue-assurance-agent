@@ -5,16 +5,16 @@ import { ConsentRecord } from "../types";
 
 const SCOPE_LABELS: Record<string, { title: string; desc: string }> = {
   SME_LENDING_VERIFIED_REVENUE: {
-    title: "Chia sẻ Doanh thu Xác thực Xét Vay SME",
-    desc: "Mặc định khóa · Chỉ chia sẻ tổng doanh thu sạch (ẩn 100% PII Nghị định 13) cho VPBank RM.",
+    title: "Chia sẻ doanh thu sạch để xét hạn mức vay",
+    desc: "Mặc định khóa. Khi bật, ngân hàng chỉ thấy tổng doanh thu đã kiểm chứng và hoàn toàn không thấy tên hay số điện thoại khách mua.",
   },
   RECONCILIATION: {
-    title: "Đối soát Tự động 6 Nhóm Kênh Thu",
-    desc: "Đọc bảng kê bán hàng, quyết toán ví/sàn, COD và sao kê của riêng cửa hàng.",
+    title: "Tự động đối soát tiền hàng theo 6 kênh bán",
+    desc: "Đọc bảng kê bán hàng, ví điện tử, tiền thu hộ giao hàng và sao kê của riêng cửa hàng bạn.",
   },
   VPBANK_PRODUCT_FIT: {
-    title: "Gợi ý Giải pháp Thu hộ VPBank Fit",
-    desc: "Phân tích lệch phí để đề xuất MerchantQR, SmartPOS, SoftPOS, EcomPay.",
+    title: "Gợi ý giải pháp thu tiền giúp giảm phí",
+    desc: "Dựa trên mức phí đang trả để gợi ý phương án tiết kiệm hơn như MerchantQR, SmartPOS hay SoftPOS.",
   },
 };
 
@@ -29,7 +29,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
 
   return (
     <section className="section-block">
-      <h2 className="section-title">Quyền Chia sẻ Dữ liệu (Chủ cửa hàng độc quyền)</h2>
+      <h2 className="section-title">Quyền chia sẻ dữ liệu (chỉ Chủ cửa hàng được bật tắt)</h2>
 
       {confirmRevokeScope ? (
         <div

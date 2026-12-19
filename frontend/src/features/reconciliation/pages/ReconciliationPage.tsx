@@ -14,11 +14,11 @@ import { LedgerSummaryStrip } from "../components/LedgerSummaryStrip";
 import { useMerchantWorkspace } from "../hooks";
 
 const SHORT_GOLDEN_VI: Record<string, string> = {
-  "ORD-00047": "COD quá hạn",
-  "ORD-00373": "Thu trùng P0",
-  "ORD-02186": "Sau 17:00 · Chờ",
-  "ORD-00412": "Vượt phí",
-  "ORD-00509": "Lệch sổ AR",
+  "ORD-00047": "Trễ tiền thu hộ",
+  "ORD-00373": "Thu trùng tiền khách",
+  "ORD-02186": "Sau 17h · Đang chờ",
+  "ORD-00412": "Bị trừ vượt phí",
+  "ORD-00509": "Lệch sổ kế toán",
 };
 
 export function ReconciliationPage() {
@@ -58,11 +58,11 @@ export function ReconciliationPage() {
   const priorityOptions: SelectOption[] = useMemo(
     () => [
       { value: "", label: t("allPriorities") },
-      { value: "P0", code: "P0", label: "Tiền khách (24h)" },
-      { value: "P1", code: "P1", label: "COD & Tiền mặt" },
-      { value: "P2", code: "P2", label: "Lệch phí đối tác" },
-      { value: "P3", code: "P3", label: "Sổ nội bộ AR" },
-      { value: "P4", code: "P4", label: "Khớp / Trong hạn" },
+      { value: "P0", label: "Khẩn cấp · Tiền khách hàng" },
+      { value: "P1", label: "Ưu tiên cao · Thu hộ & Quầy" },
+      { value: "P2", label: "Cần xử lý · Lệch phí đối tác" },
+      { value: "P3", label: "Kiểm tra sổ · Ghi nhận nội bộ" },
+      { value: "P4", label: "Ổn định · Đã khớp hoặc chờ về" },
     ],
     [t],
   );
@@ -282,10 +282,10 @@ export function ReconciliationPage() {
                           label={row.root_cause_name_vi}
                         />
                         {row.is_exception && row.overdue_days > 0 ? (
-                          <span className="meta-tag tabular">{row.overdue_days}d</span>
+                          <span className="meta-tag tabular">Trễ {row.overdue_days} ngày</span>
                         ) : null}
                         {row.requires_two_approvers ? (
-                          <span className="meta-tag">2 cấp</span>
+                          <span className="meta-tag">2 người duyệt</span>
                         ) : null}
                       </div>
                     </td>
@@ -335,7 +335,7 @@ export function ReconciliationPage() {
                 className={`seg-tab${bottomTab === "channels" ? " is-active" : ""}`}
                 onClick={() => setBottomTab("channels")}
               >
-                6 Nhóm kênh thu ({data.channels_6.length})
+                Theo 6 kênh bán ({data.channels_6.length})
               </button>
               <button
                 type="button"
@@ -344,7 +344,7 @@ export function ReconciliationPage() {
                 className={`seg-tab${bottomTab === "vpbank" ? " is-active" : ""}`}
                 onClick={() => setBottomTab("vpbank")}
               >
-                Giải pháp VPBank Fit ({data.vpbank_fit.length})
+                Gợi ý dịch vụ VPBank ({data.vpbank_fit.length})
               </button>
             </div>
           </div>
@@ -376,7 +376,7 @@ export function ReconciliationPage() {
                         className="th-sort-btn"
                         onClick={() => setChannelSortAsc((v) => !v)}
                       >
-                        Chênh lệch mở {channelSortAsc ? "↑" : "↓"}
+                        Tiền đang lệch {channelSortAsc ? "↑" : "↓"}
                       </button>
                     </th>
                   </tr>

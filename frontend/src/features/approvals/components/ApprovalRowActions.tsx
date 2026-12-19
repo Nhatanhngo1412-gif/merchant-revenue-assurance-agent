@@ -75,12 +75,12 @@ export function ApprovalRowActions({
           {item.status === "PENDING" ? (
             <>
               <Check size={13} aria-hidden="true" />
-              Duyệt Bước 1 (Maker)
+              Kế toán duyệt (Bước 1)
             </>
           ) : (
             <>
               <CheckCheck size={13} aria-hidden="true" />
-              Duyệt Bước 2 (Checker)
+              Chủ quán duyệt (Bước 2)
             </>
           )}
         </button>

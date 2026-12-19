@@ -178,15 +178,14 @@ export function WorkspaceShell() {
               </span>
               <span
                 className={`nav-engine-tag${effectiveLive ? " is-live" : ""}`}
-                translate="no"
               >
                 {effectiveLive ? (
                   <>
                     <span className="nav-live-dot" aria-hidden="true" />
-                    Live
+                    {t("agentLive")}
                   </>
                 ) : (
-                  "8-Tool"
+                  t("agentOffline")
                 )}
               </span>
             </NavLink>

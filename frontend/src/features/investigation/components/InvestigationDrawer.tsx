@@ -102,7 +102,7 @@ export function InvestigationDrawer({
       if (createProposal && res.approval) {
         setFeedback({
           kind: "success",
-          text: `Đã trình hồ sơ Maker-Checker (${String(res.approval.approval_id ?? "")}).`,
+          text: `Đã gửi phiếu duyệt xử lý (${String(res.approval.approval_id ?? "")}).`,
         });
       }
     } catch (err) {
@@ -123,7 +123,7 @@ export function InvestigationDrawer({
       URL.revokeObjectURL(url);
       setFeedback({
         kind: "success",
-        text: `Evidence Pack SHA-256: ${pack.integrity_sha256.slice(0, 16)}…`,
+        text: `Đã tải hồ sơ chứng từ (mã kiểm chứng: ${pack.integrity_sha256.slice(0, 12)}…).`,
       });
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : "Lỗi tải Evidence Pack.";
@@ -216,10 +216,10 @@ export function InvestigationDrawer({
                   </span>
                   <span className="summary-meta">
                     {summary.requires_two_approvers
-                      ? "Maker-Checker 2 cấp"
+                      ? "Cần 2 người duyệt"
                       : summary.is_exception
-                        ? "Duyệt 1 cấp"
-                        : "NO ACTION / WAIT"}
+                        ? "Cần 1 người duyệt"
+                        : "Đang chờ tiền về"}
                   </span>
                 </div>
               </div>
@@ -258,16 +258,15 @@ export function InvestigationDrawer({
                 >
                   <h3 className="section-title">
                     <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
-                    AI Agent (8 Read-Only Tools)
+                    Trợ lý AI tra cứu chứng từ
                   </h3>
                   {investigation ? (
                     <span
                       className={`prio-badge ${investigation.ai_mode === "live_tool_calling" ? "prio-P4" : "prio-P3"}`}
-                      translate="no"
                     >
                       {investigation.ai_mode === "live_tool_calling"
-                        ? `LIVE TOOL-CALL · ${investigation.llm_metadata.model} · ${investigation.llm_metadata.total_latency_ms}ms`
-                        : "DETERMINISTIC 8-TOOL"}
+                        ? `AI trực tiếp · ${investigation.llm_metadata.model}`
+                        : "Chế độ nội bộ"}
                     </span>
                   ) : null}
                 </div>
@@ -279,8 +278,8 @@ export function InvestigationDrawer({
                     style={{ flex: 1, minWidth: 200 }}
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Câu hỏi tuỳ chọn cho Agent…"
-                    aria-label="Câu hỏi tuỳ chọn cho Agent"
+                    placeholder="Đặt câu hỏi thêm cho trợ lý AI (nếu cần)…"
+                    aria-label="Đặt câu hỏi thêm cho trợ lý AI"
                   />
                   <button
                     type="button"
@@ -298,8 +297,8 @@ export function InvestigationDrawer({
                     {investigation.llm_metadata.fallback_reason ? (
                       <div className="banner error">
                         <span>
-                          API lỗi ({investigation.llm_metadata.fallback_reason}) — đã dùng
-                          Deterministic Engine.
+                          Kết nối AI tạm gián đoạn ({investigation.llm_metadata.fallback_reason}) —
+                          hệ thống tự chuyển sang chế độ nội bộ để không ngắt quãng.
                         </span>
                       </div>
                     ) : null}
@@ -365,7 +364,7 @@ export function InvestigationDrawer({
                           className={`seg-tab${activeArtifactTab === "trace" ? " is-active" : ""}`}
                           onClick={() => setActiveArtifactTab("trace")}
                         >
-                          Vết Tool ({investigation.tool_trace.length})
+                          Hồ sơ đã tra ({investigation.tool_trace.length})
                         </button>
                         {investigation.claim_draft_vi ? (
                           <button
@@ -375,7 +374,7 @@ export function InvestigationDrawer({
                             className={`seg-tab${activeArtifactTab === "draft" ? " is-active" : ""}`}
                             onClick={() => setActiveArtifactTab("draft")}
                           >
-                            Biên bản nháp
+                            Thư gửi đối tác
                           </button>
                         ) : null}
                       </div>

@@ -456,11 +456,11 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       </AppProviders>,
     );
 
-    // Step 0: Blank slate starts at 0 orders and highlights open AI API slot
+    // Step 0: Blank slate starts at 0 orders and highlights built-in AI mode
     expect(
-      await screen.findByRole("heading", { name: /Web trắng \(0 đơn\)/i }),
+      await screen.findByRole("heading", { name: /Chưa có đơn hàng nào/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Đã chừa sẵn cổng API AI/i)).toBeInTheDocument();
+    expect(screen.getByText(/Trợ lý AI đang chạy chế độ nội bộ/i)).toBeInTheDocument();
 
     // Upload a CSV file -> Step 1 Raw Preview appears before Rules Engine
     const csvContent = [
@@ -469,31 +469,31 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       "ORD-XLSX-902,cod,GHTK,GHTK-902,2026-12-01 18:40:00,420000,0",
     ].join("\n");
     const file = new File([csvContent], "sample.csv", { type: "text/csv" });
-    const fileInput = screen.getByLabelText(/Chọn tệp bảng kê Excel hoặc CSV/i);
+    const fileInput = screen.getByLabelText(/Chọn file bảng kê Excel hoặc CSV/i);
     await user.upload(fileInput, file);
 
-    expect(await screen.findByText(/BƯỚC 1 · CSV/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Bước 1 · CSV/i)).toBeInTheDocument();
     expect(screen.getByText(/ORD-XLSX-904/)).toBeInTheDocument();
 
     // Step 2: Run Deterministic Rules Engine (0% AI)
     await user.click(
-      screen.getByRole("button", { name: /Bước 2: Chạy Lõi Luật Cố định/i }),
+      screen.getByRole("button", { name: /Bước 2: Soát tiền theo hợp đồng/i }),
     );
-    expect(await screen.findByText(/BƯỚC 2 · BAT-TEST999/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Bước 2 · BAT-TEST999/i)).toBeInTheDocument();
 
     // Step 3: Run 8-Tool Offline AI Agent on P0 order
-    await user.click(screen.getByRole("button", { name: /Chạy AI Agent/i }));
-    expect(await screen.findByText(/8-TOOL NỘI BỘ \(CHƯA GẮN API AI\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/#1 tool_get_order/)).toBeInTheDocument();
-    expect(screen.getByText(/#2 tool_get_bank_txns/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Nhờ AI kiểm tra/i }));
+    expect(await screen.findByText(/Chế độ nội bộ \(chưa gắn API\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/tool_get_order/)).toBeInTheDocument();
+    expect(screen.getByText(/tool_get_bank_txns/)).toBeInTheDocument();
 
     // Step 4: Submit to 2-Level Maker-Checker
     await user.click(
       screen.getByRole("button", {
-        name: /Bước 4: Trình duyệt Maker-Checker \(2 cấp bắt buộc\)/i,
+        name: /Bước 4: Gửi người duyệt \(cần 2 người ký\)/i,
       }),
     );
-    expect(await screen.findByText(/Bước 4 đã tạo hồ sơ/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Bước 4: Đã tạo phiếu duyệt/i)).toBeInTheDocument();
     expect(screen.getAllByText(/APR-XLSX-904/).length).toBeGreaterThanOrEqual(1);
   });
 
@@ -508,29 +508,29 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
 
     expect(await screen.findByText(/Organic Góc Bếp/)).toBeInTheDocument();
 
-    // Switch top tab to Kho 40 cửa hàng BTC
-    await user.click(screen.getByRole("tab", { name: /Kho 40 cửa hàng BTC/i }));
+    // Switch top tab to Dữ liệu mẫu 40 cửa hàng
+    await user.click(screen.getByRole("tab", { name: /Dữ liệu mẫu 40 cửa hàng/i }));
 
     // Open P4 after-cutoff order ORD-02186 via golden button -> claim button must be disabled!
-    const waitGoldenBtn = await screen.findByRole("button", { name: /ORD-02186 · Sau 17:00/i });
+    const waitGoldenBtn = await screen.findByRole("button", { name: /ORD-02186 · Sau 17h/i });
     await user.click(waitGoldenBtn);
 
     const lockedBtn = await screen.findByRole("button", {
-      name: /Khóa khiếu nại giả/i,
+      name: /Chưa cần khiếu nại/i,
     });
     expect(lockedBtn).toBeDisabled();
 
     // Close drawer and investigate P1 COD order ORD-00047
     await user.click(screen.getByRole("button", { name: /Đóng/i }));
-    await user.click(screen.getByRole("button", { name: /ORD-00047 · COD/i }));
+    await user.click(screen.getByRole("button", { name: /ORD-00047 · Trễ tiền thu hộ/i }));
 
     const runBtn = await screen.findByRole("button", {
-      name: /Chạy Agent Điều tra \(8 Tools\)/i,
+      name: /Nhờ AI tra cứu chứng từ/i,
     });
     await user.click(runBtn);
 
     expect(
-      await screen.findByText(/LIVE TOOL-CALL · gpt-4o-mini/i),
+      await screen.findByText(/AI trực tiếp · gpt-4o-mini/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/#1 tool_get_carrier_cod/)).toBeInTheDocument();
     expect(screen.getByText(/#2 tool_get_reconciliation_verdict/)).toBeInTheDocument();
@@ -545,11 +545,11 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       </AppProviders>,
     );
 
-    expect(await screen.findByText(/v2.0-hack4biz · 8 READ \/ 0 WRITE/)).toBeInTheDocument();
+    expect(await screen.findByText(/8 nguồn chỉ đọc · 0 quyền ghi/)).toBeInTheDocument();
 
     // Open CustomSelect combobox and choose Google Gemini
     const presetCombobox = screen.getByRole("combobox", {
-      name: /Nhà cung cấp \/ Chế độ chạy Agent/i,
+      name: /Nhà cung cấp \/ Chế độ chạy/i,
     });
     await user.click(presetCombobox);
     await user.click(screen.getByRole("option", { name: /Gemini/i }));
@@ -558,7 +558,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     await user.clear(keyInput);
     await user.type(keyInput, "AIzaSyCustomHack4BizKey");
 
-    await user.click(screen.getByRole("button", { name: /Test Kết nối & Tool-Calling/i }));
+    await user.click(screen.getByRole("button", { name: /Kiểm tra kết nối AI/i }));
 
     await waitFor(() => {
       expect(
@@ -572,14 +572,14 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     expect(probeCallHeader).toBeDefined();
     expect(probeCallHeader?.["X-RevGuard-LLM-Model"]).toBe("gemini-2.5-flash");
 
-    // Switch segmented inspector tab to System Prompt
-    await user.click(screen.getByRole("tab", { name: /System Prompt/i }));
+    // Switch segmented inspector tab to Hướng dẫn AI
+    await user.click(screen.getByRole("tab", { name: /Hướng dẫn AI/i }));
     expect(await screen.findByText(/Bạn là RevGuard — AI Agent Đối soát/i)).toBeInTheDocument();
 
     // Toggle VI -> EN
     await user.click(screen.getByRole("button", { name: /Chuyển đổi ngôn ngữ/i }));
     expect(
-      await screen.findByText(/Tool-Calling AI Agent & Custom LLM API Settings/i),
+      await screen.findByText(/AI Assistant Settings/i),
     ).toBeInTheDocument();
   });
 });

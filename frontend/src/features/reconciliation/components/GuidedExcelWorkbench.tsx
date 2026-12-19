@@ -46,15 +46,26 @@ interface CreatedApprovalCard {
 }
 
 const CHANNEL_LABEL_VI: Record<string, string> = {
-  cod: "COD Giao vận",
-  card: "Thẻ POS / Web",
-  pos: "Thẻ POS / Web",
+  cod: "Giao hàng thu hộ",
+  card: "Quẹt thẻ POS / Web",
+  pos: "Quẹt thẻ POS / Web",
   ewallet: "Ví điện tử & QR cổng",
-  vietqr: "VietQR & Chuyển khoản",
-  qr: "VietQR & Chuyển khoản",
-  marketplace: "Sàn TMĐT",
-  shopee: "Sàn TMĐT",
-  cash: "Tiền mặt",
+  vietqr: "Chuyển khoản VietQR",
+  qr: "Chuyển khoản VietQR",
+  marketplace: "Sàn thương mại điện tử",
+  shopee: "Sàn thương mại điện tử",
+  cash: "Tiền mặt tại quầy",
+};
+
+const TOOL_LABEL_VI: Record<string, string> = {
+  tool_get_order: "Xem hồ sơ đơn hàng",
+  tool_get_contract: "Tra biểu phí hợp đồng",
+  tool_get_payments: "Kiểm tra giao dịch thanh toán",
+  tool_get_settlements: "Đọc bảng kê chuyển tiền",
+  tool_get_carrier_cod: "Đối chiếu vận đơn giao hàng",
+  tool_get_bank_txns: "Soát sao kê ngân hàng",
+  tool_get_gl_entries: "Kiểm tra sổ sách kế toán",
+  tool_get_reconciliation_verdict: "Lấy kết quả chênh lệch đã tính",
 };
 
 export function GuidedExcelWorkbench() {
@@ -146,7 +157,7 @@ export function GuidedExcelWorkbench() {
       const parsed = await parseSpreadsheetPreview(file);
       if (parsed.rows.length === 0) {
         setPreview(null);
-        setErrorMsg("Tệp không có dòng dữ liệu giao dịch nào. Vui lòng kiểm tra lại dòng tiêu đề.");
+        setErrorMsg("File vừa chọn chưa có dòng đơn hàng nào. Bạn kiểm tra lại dòng tiêu đề nhé.");
         return;
       }
       setPreview(parsed);
@@ -155,7 +166,7 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Không thể xem trước tệp tải lên. Kiểm tra định dạng .xlsx hoặc .csv.",
+          : "Không đọc được file này. Hệ thống chỉ nhận file Excel (.xlsx) hoặc CSV.",
       );
     }
   };
@@ -181,7 +192,7 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Chạy Lõi Luật Cố định thất bại. Vui lòng kiểm tra kết nối máy chủ.",
+          : "Chưa tính đối soát được cho file này. Bạn thử lại hoặc kiểm tra kết nối máy chủ.",
       );
     }
   };
@@ -213,7 +224,7 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Không thể chạy AI Agent điều tra đơn hàng này.",
+          : "Trợ lý AI chưa kiểm tra được đơn hàng này.",
       );
     }
   };
@@ -237,37 +248,37 @@ export function GuidedExcelWorkbench() {
   const stepsMeta = [
     {
       num: 1,
-      title: "Nạp Excel thô",
-      desc: preview ? `${preview.rows.length} dòng · Lọc PII` : "Web trắng (0 đơn)",
+      title: "Tải bảng kê",
+      desc: preview ? `Đã đọc ${preview.rows.length} đơn` : "Chưa có đơn hàng",
       done: Boolean(batchResult),
       active: currentStage === 1,
     },
     {
       num: 2,
-      title: "Luật cố định (0% AI)",
+      title: "Tính tiền & soát lệch",
       desc: batchResult
-        ? `${batchResult.exception_count} lệch · ${batchResult.clean_or_wait_count} an toàn`
-        : "Số nguyên VND",
+        ? `${batchResult.exception_count} đơn lệch · ${batchResult.clean_or_wait_count} ổn định`
+        : "Tính theo hợp đồng",
       done: Boolean(investigation || createdApproval),
       active: currentStage === 2,
     },
     {
       num: 3,
-      title: "AI Agent (8 Tools)",
+      title: "Trợ lý AI kiểm tra",
       desc: investigation
-        ? `${investigation.readonly_tools_used} tool · ${investigation.order_id}`
+        ? `Đã xem ${investigation.readonly_tools_used} nguồn`
         : effectiveLive
-          ? `Live · ${activeModelName.split("/").pop() ?? activeModelName}`
-          : "8-Tool nội bộ",
+          ? "Đã nối AI trực tiếp"
+          : "Chế độ nội bộ",
       done: Boolean(createdApproval),
       active: currentStage === 3,
     },
     {
       num: 4,
-      title: "Người duyệt & Audit",
+      title: "Người duyệt & lưu sổ",
       desc: createdApproval
-        ? `${createdApproval.approvalId} (${createdApproval.requiredApprovers} cấp)`
-        : "Duyệt 1–2 cấp",
+        ? `Phiếu ${createdApproval.approvalId}`
+        : "Cần 1–2 người duyệt",
       done: Boolean(createdApproval),
       active: currentStage === 4,
     },
@@ -275,8 +286,8 @@ export function GuidedExcelWorkbench() {
 
   return (
     <div className="guided-workbench">
-      {/* 4-Step Pipeline Stepper */}
-      <ol className="guided-stepper" aria-label="Tiến trình vận hành 4 bước Web và AI Agent">
+      {/* 4-Step Progress Bar */}
+      <ol className="guided-stepper" aria-label="4 bước kiểm tra tiền hàng cùng trợ lý AI">
         {stepsMeta.map((step) => (
           <li
             key={step.num}
@@ -294,29 +305,29 @@ export function GuidedExcelWorkbench() {
         ))}
       </ol>
 
-      {/* AI API Connection Slot Notice + Reset Action */}
+      {/* AI Connection Status Strip */}
       <div className="ai-slot-bar">
         <div className="ai-slot-info">
           <Bot size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
           {effectiveLive ? (
             <span>
-              <strong>AI API đang kết nối:</strong>{" "}
+              <strong>Trợ lý AI đang kết nối trực tiếp</strong>{" "}
               <span className="mono" translate="no">
-                {activeModelName}
+                ({activeModelName})
               </span>{" "}
-              (8 công cụ chỉ đọc, 0% can thiệp tính tiền).
+              — chỉ mở hồ sơ đối chiếu, không tự tính hay sửa tiền.
             </span>
           ) : (
             <span>
-              <strong>Đã chừa sẵn cổng API AI:</strong> Chưa gắn Key — đang chạy{" "}
-              <strong>8-Tool Nội bộ</strong>, sẵn sàng cắm OpenAI / Gemini / Groq sau.
+              <strong>Trợ lý AI đang chạy chế độ nội bộ</strong> — chưa cần gắn khóa API, vẫn tra
+              cứu đầy đủ chứng từ và sẵn sàng nối thêm API khi cần.
             </span>
           )}
         </div>
         <div className="ai-slot-actions">
           <Link to="/settings" className="btn btn-sm btn-has-icon">
             <Settings2 size={13} aria-hidden="true" />
-            {effectiveLive ? "Đổi API AI" : "Cắm API Key AI sau"}
+            {effectiveLive ? "Cài đặt AI" : "Gắn khóa API sau"}
           </Link>
           {selectedFile || batchResult ? (
             <button
@@ -325,43 +336,39 @@ export function GuidedExcelWorkbench() {
               onClick={handleResetToBlank}
             >
               <RotateCcw size={13} aria-hidden="true" />
-              Làm mới về Web trắng
+              Làm mới từ đầu
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Live Session KPI Strip (starts at 0 orders on Blank Slate!) */}
-      <section className="summary-strip" aria-label="Tổng hợp phiên đối soát Excel">
+      {/* Live Session Summary Strip */}
+      <section className="summary-strip" aria-label="Tóm tắt lô bảng kê đang kiểm tra">
         <div className="summary-cell">
-          <div className="summary-label">Đơn trong phiên</div>
+          <div className="summary-label">Số đơn trong phiên</div>
           <div className="summary-value tabular">
             {batchResult ? batchMetrics.totalOrders : preview ? preview.rows.length : 0}
           </div>
           <div className="summary-meta">
             {batchResult
-              ? `${batchMetrics.exceptions} ngoại lệ · ${batchMetrics.cleanOrWait} khớp/chờ`
+              ? `${batchMetrics.exceptions} đơn lệch · ${batchMetrics.cleanOrWait} ổn định`
               : preview
-                ? "Chưa chạy Lõi Luật (chờ Bước 2)"
-                : "Web trắng — chưa nạp bảng kê"}
+                ? "Mới đọc file, chưa đối soát"
+                : "Chưa tải bảng kê nào"}
           </div>
         </div>
         <div className="summary-cell">
-          <div className="summary-label">Phải nhận theo HĐ</div>
-          <div className="summary-value mono">
-            {formatVnd(batchMetrics.expectedNet, locale)}
-          </div>
-          <div className="summary-meta">Tính bằng số nguyên VND (0% AI)</div>
+          <div className="summary-label">Đáng ra nhận theo hợp đồng</div>
+          <div className="summary-value mono">{formatVnd(batchMetrics.expectedNet, locale)}</div>
+          <div className="summary-meta">Tính bằng công thức cố định</div>
         </div>
         <div className="summary-cell">
-          <div className="summary-label">Thực nhận sao kê</div>
-          <div className="summary-value mono">
-            {formatVnd(batchMetrics.actualReceived, locale)}
-          </div>
-          <div className="summary-meta">Đối chiếu dòng tiền ngân hàng</div>
+          <div className="summary-label">Thực nhận trên sao kê</div>
+          <div className="summary-value mono">{formatVnd(batchMetrics.actualReceived, locale)}</div>
+          <div className="summary-meta">Tiền đã về tài khoản cửa hàng</div>
         </div>
         <div className="summary-cell">
-          <div className="summary-label">Chênh lệch mở</div>
+          <div className="summary-label">Tiền đang chênh lệch</div>
           <div
             className="summary-value mono"
             style={{
@@ -372,10 +379,10 @@ export function GuidedExcelWorkbench() {
           </div>
           <div className="summary-meta">
             {createdApproval
-              ? `Đã trình duyệt ${createdApproval.approvalId}`
+              ? `Đã lập phiếu ${createdApproval.approvalId}`
               : investigation
-                ? `AI đã đọc ${investigation.readonly_tools_used} nguồn chứng từ`
-                : "Sẵn sàng kiểm tra từng chặng"}
+                ? `AI đã xem ${investigation.readonly_tools_used} nguồn chứng từ`
+                : "Chọn file để bắt đầu đối chiếu"}
           </div>
         </div>
       </section>
@@ -393,15 +400,15 @@ export function GuidedExcelWorkbench() {
         type="file"
         className="sr-only"
         accept=".xlsx,.xlsm,.csv"
-        aria-label="Chọn tệp bảng kê Excel hoặc CSV để bắt đầu đối soát"
+        aria-label="Chọn file bảng kê Excel hoặc CSV để bắt đầu đối soát"
         onChange={(e) => void handleSelectFile(e.target.files?.[0] ?? null)}
       />
 
-      {/* STEP 0: BLANK SLATE UPLOAD ZONE */}
+      {/* STEP 0: EMPTY UPLOAD ZONE */}
       {!preview && !batchResult ? (
         <section
           className={`guided-dropzone${isDragging ? " is-dragging" : ""}`}
-          aria-label="Khu vực tải lên bảng kê Excel từ web trắng"
+          aria-label="Khu vực tải file bảng kê Excel"
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -414,11 +421,11 @@ export function GuidedExcelWorkbench() {
           </div>
           <div className="guided-dropzone-text">
             <h2 className="guided-dropzone-title">
-              Web trắng (0 đơn) — Tải tệp Excel / CSV lên để xem trình tự vận hành
+              Chưa có đơn hàng nào — Tải file Excel hoặc CSV lên để bắt đầu
             </h2>
             <p className="guided-dropzone-sub">
-              Kéo thả tệp bảng kê vào đây hoặc tải ngay tệp mẫu 4 tình huống chuẩn BTC (COD quá hạn,
-              sau 17:00 chờ về, vượt phí thẻ, thu trùng P0 cần duyệt 2 cấp).
+              Kéo thả bảng kê vào đây, hoặc tải sẵn file mẫu gồm 4 tình huống thường gặp: trễ tiền
+              thu hộ, đơn sau 17h còn trong hạn, bị trừ phí vượt hợp đồng và đơn thu trùng tiền khách.
             </p>
           </div>
 
@@ -429,34 +436,36 @@ export function GuidedExcelWorkbench() {
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={14} aria-hidden="true" />
-              Chọn tệp Excel / CSV từ máy
+              Chọn file từ máy tính
             </button>
 
             <a className="btn btn-has-icon" href={getSampleXlsxUrl()} download>
               <Download size={14} aria-hidden="true" />
-              Tải Excel mẫu 4 tình huống (.xlsx)
+              Tải file Excel mẫu (.xlsx)
             </a>
 
             <a className="btn btn-ghost btn-has-icon" href={getSampleCsvUrl()} download>
               <Download size={14} aria-hidden="true" />
-              Tải CSV mẫu (.csv)
+              Tải file CSV mẫu (.csv)
             </a>
           </div>
         </section>
       ) : null}
 
-      {/* STEP 1: RAW EXCEL PREVIEW (BEFORE RULES ENGINE) */}
+      {/* STEP 1: RAW SPREADSHEET PREVIEW */}
       {preview && !batchResult ? (
-        <section className="ledger-sheet" aria-label="Bước 1 — Dữ liệu thô đọc từ bảng kê">
+        <section className="ledger-sheet" aria-label="Bước 1 — Dữ liệu vừa đọc từ bảng kê">
           <div className="ledger-toolbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="meta-tag mono" translate="no">
-                BƯỚC 1 · {preview.fileType.toUpperCase()}
+                Bước 1 · {preview.fileType.toUpperCase()}
               </span>
               <strong>{preview.filename}</strong>
-              <span className="meta-tag tabular">{preview.rows.length} dòng thô</span>
+              <span className="meta-tag tabular">{preview.rows.length} đơn hàng</span>
               <span className="meta-tag">
-                PII NĐ 13: {preview.totalPiiMasked > 0 ? `đã che ${preview.totalPiiMasked} trường` : "sạch"}
+                {preview.totalPiiMasked > 0
+                  ? `Đã ẩn ${preview.totalPiiMasked} thông tin cá nhân`
+                  : "Không lộ thông tin khách"}
               </span>
             </div>
 
@@ -466,7 +475,7 @@ export function GuidedExcelWorkbench() {
                 className="btn btn-sm"
                 onClick={() => fileInputRef.current?.click()}
               >
-                Đổi tệp khác
+                Chọn file khác
               </button>
               <button
                 type="button"
@@ -476,8 +485,8 @@ export function GuidedExcelWorkbench() {
               >
                 <Play size={14} aria-hidden="true" />
                 {uploadMutation.isPending
-                  ? "Đang chạy Lõi Luật cố định…"
-                  : "Bước 2: Chạy Lõi Luật Cố định (0% AI tính tiền)"}
+                  ? "Đang tính tiền & soát lệch…"
+                  : "Bước 2: Soát tiền theo hợp đồng"}
               </button>
             </div>
           </div>
@@ -485,42 +494,42 @@ export function GuidedExcelWorkbench() {
           {!canUpload ? (
             <div className="banner error" role="alert" style={{ margin: "10px 14px 0" }}>
               <span>
-                Vai trò hiện tại chỉ có quyền xem, không được nạp tệp giao dịch cho cửa hàng.
+                Vai trò hiện tại chỉ có quyền xem, chưa tải bảng kê cho cửa hàng được.
               </span>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => switchRole("merchant_accountant")}
               >
-                Chuyển sang Kế toán cửa hàng
+                Đổi sang Kế toán cửa hàng
               </button>
             </div>
           ) : null}
 
           <div className="guided-callout">
             <span>
-              <strong>Chưa đối soát:</strong> Hệ thống mới đọc dữ liệu thô từ bảng kê của cửa hàng{" "}
+              Dữ liệu vừa đọc từ bảng kê của cửa hàng{" "}
               <strong className="mono" translate="no">
                 {session.merchantId}
               </strong>
-              . Bấm nút xanh phía trên để Lõi Luật Cố định tính phí hợp đồng bằng số nguyên VND và tách
-              đơn ngoại lệ.
+              , chưa chạy đối soát. Bấm nút xanh để hệ thống tự tính phí theo hợp đồng và lọc ra
+              những đơn đang lệch tiền.
             </span>
           </div>
 
-          <div className="table-scroll" role="region" aria-label="Bảng dữ liệu thô đọc từ tệp" tabIndex={0}>
+          <div className="table-scroll" role="region" aria-label="Bảng đơn hàng vừa đọc từ file" tabIndex={0}>
             <table className="ledger-table">
               <thead>
                 <tr>
                   <th scope="col">#</th>
                   <th scope="col">Mã đơn</th>
-                  <th scope="col">Kênh & Đối tác</th>
-                  <th scope="col">Thời gian đơn</th>
+                  <th scope="col">Kênh bán & Đối tác</th>
+                  <th scope="col">Thời gian đặt</th>
                   <th scope="col" className="num">
                     Giá trị đơn
                   </th>
                   <th scope="col" className="num">
-                    Thực nhận sao kê
+                    Tiền đã về
                   </th>
                   <th scope="col">Trạng thái</th>
                 </tr>
@@ -550,7 +559,7 @@ export function GuidedExcelWorkbench() {
                     <td className="num mono">{formatVnd(row.orderValueVnd, locale)}</td>
                     <td className="num mono">{formatVnd(row.actualReceivedVnd, locale)}</td>
                     <td>
-                      <span className="meta-tag">Chờ Lõi Luật</span>
+                      <span className="meta-tag">Chưa đối soát</span>
                     </td>
                   </tr>
                 ))}
@@ -560,16 +569,16 @@ export function GuidedExcelWorkbench() {
         </section>
       ) : null}
 
-      {/* STEP 2: DETERMINISTIC RULES ENGINE VERDICT TABLE */}
+      {/* STEP 2: CONTRACT CALCULATION RESULTS */}
       {batchResult ? (
-        <section className="ledger-sheet" aria-label="Bước 2 — Kết quả Lõi Luật Cố định">
+        <section className="ledger-sheet" aria-label="Bước 2 — Kết quả tính tiền theo hợp đồng">
           <div className="ledger-toolbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="meta-tag mono" translate="no">
-                BƯỚC 2 · {batchResult.batch_id}
+                Bước 2 · {batchResult.batch_id}
               </span>
               <strong>{batchResult.filename}</strong>
-              <span className="meta-tag">0% AI tính tiền · Số nguyên VND · Cut-off 17:00</span>
+              <span className="meta-tag">Tính đúng biểu phí hợp đồng · Mốc chốt 17:00</span>
             </div>
 
             <button
@@ -577,32 +586,32 @@ export function GuidedExcelWorkbench() {
               className="btn btn-sm"
               onClick={() => fileInputRef.current?.click()}
             >
-              Nạp tệp mới
+              Tải bảng kê khác
             </button>
           </div>
 
           <div className="guided-callout">
             <span>
-              <strong>Lõi Luật Cố định hoàn tất:</strong> Đã áp biểu phí hợp đồng + ngày lễ VN 2026 +
-              giờ cắt 17:00 để phân loại P0–P4. Bấm <strong>“Bước 3: Chạy AI Agent”</strong> trên từng
-              đơn để xem AI tự gọi 8 công cụ chỉ đọc giải trình chứng từ.
+              Đã tính xong số tiền đáng ra nhận theo hợp đồng, ngày nghỉ lễ và mốc 17:00 (không dùng
+              AI tính toán). Bấm <strong>“Nhờ AI kiểm tra”</strong> ở từng dòng để trợ lý AI mở
+              chứng từ và giải thích rõ nguyên nhân.
             </span>
           </div>
 
           <div
             className="table-scroll"
             role="region"
-            aria-label="Bảng kết quả đối soát Lõi Luật Cố định"
+            aria-label="Bảng kết quả đối soát theo hợp đồng"
             tabIndex={0}
           >
             <table className="ledger-table">
               <thead>
                 <tr>
                   <th scope="col">Mã đơn</th>
-                  <th scope="col">Kênh & Hạn SLA</th>
-                  <th scope="col">Phân loại Luật (P0–P4)</th>
+                  <th scope="col">Kênh bán & Ngày hẹn tiền về</th>
+                  <th scope="col">Tình trạng</th>
                   <th scope="col" className="num">
-                    Phải nhận HĐ
+                    Đáng ra nhận
                   </th>
                   <th scope="col" className="num">
                     Thực nhận
@@ -611,7 +620,7 @@ export function GuidedExcelWorkbench() {
                     Chênh lệch
                   </th>
                   <th scope="col" className="num">
-                    Bước 3: AI Agent
+                    Bước 3: Trợ lý AI
                   </th>
                 </tr>
               </thead>
@@ -643,7 +652,7 @@ export function GuidedExcelWorkbench() {
                             {row.provider_code} · {row.channel_group_vi}
                           </span>
                           <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                            Hạn SLA: {row.expected_payout_date ?? "—"}
+                            Hẹn về: {row.expected_payout_date ?? "—"}
                           </span>
                         </div>
                       </td>
@@ -655,7 +664,7 @@ export function GuidedExcelWorkbench() {
                             label={row.root_cause_name_vi}
                           />
                           {row.requires_two_approvers ? (
-                            <span className="meta-tag">2 cấp</span>
+                            <span className="meta-tag">2 người duyệt</span>
                           ) : null}
                         </div>
                       </td>
@@ -681,10 +690,10 @@ export function GuidedExcelWorkbench() {
                         >
                           <Bot size={13} aria-hidden="true" />
                           {isRunningThis
-                            ? "Đang gọi 8 tools…"
+                            ? "AI đang kiểm tra…"
                             : row.is_exception
-                              ? "Chạy AI Agent"
-                              : "Kiểm tra & Khóa chờ"}
+                              ? "Nhờ AI kiểm tra"
+                              : "Xem lý do đang chờ"}
                         </button>
                       </td>
                     </tr>
@@ -696,11 +705,11 @@ export function GuidedExcelWorkbench() {
         </section>
       ) : null}
 
-      {/* STEP 3 & STEP 4: INLINE AI AGENT 8-TOOL TRACE + HUMAN MAKER-CHECKER */}
+      {/* STEP 3 & STEP 4: INLINE AI CHECK + HUMAN APPROVAL */}
       {investigation && activeOrderRow ? (
         <section
           className="section-block"
-          aria-label="Bước 3 và Bước 4 — AI Agent Điều tra 8 Công cụ và Phê duyệt con người"
+          aria-label="Bước 3 và Bước 4 — Trợ lý AI kiểm tra chứng từ và gửi người duyệt"
         >
           <div
             style={{
@@ -712,9 +721,7 @@ export function GuidedExcelWorkbench() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="meta-tag mono" translate="no">
-                BƯỚC 3 · AI AGENT
-              </span>
+              <span className="meta-tag">Bước 3 · Trợ lý AI</span>
               <h2 className="section-title mono" translate="no">
                 {investigation.order_id}
               </h2>
@@ -723,10 +730,10 @@ export function GuidedExcelWorkbench() {
                 rootCauseCode={investigation.root_cause_code}
                 label={investigation.root_cause_name_vi}
               />
-              <span className="meta-tag mono" translate="no">
+              <span className="meta-tag">
                 {investigation.ai_mode === "live_tool_calling"
-                  ? `LIVE API · ${investigation.llm_metadata.model}`
-                  : "8-TOOL NỘI BỘ (CHƯA GẮN API AI)"}
+                  ? `AI trực tiếp · ${investigation.llm_metadata.model}`
+                  : "Chế độ nội bộ (chưa gắn API)"}
               </span>
             </div>
 
@@ -737,44 +744,45 @@ export function GuidedExcelWorkbench() {
                 onClick={() => setDrawerOrderId(investigation.order_id)}
               >
                 <ArrowUpRight size={13} aria-hidden="true" />
-                Xem 5 chặng & Evidence JSON
+                Xem hành trình tiền & Tải hồ sơ
               </button>
             </div>
           </div>
 
-          {/* 5 AI Safety Guardrails */}
-          <div className="guardrail-pills" aria-label="5 hàng rào an toàn của AI Agent">
+          {/* 5 Plain-Vietnamese Safety Checks */}
+          <div className="guardrail-pills" aria-label="Nguyên tắc an toàn khi dùng trợ lý AI">
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />
-              0% AI tính tiền
+              Không để AI tự tính tiền
             </span>
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />
-              {investigation.readonly_tools_used} công cụ chỉ đọc · 0 ghi
+              Chỉ xem, không tự sửa sổ
             </span>
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />
-              Che PII NĐ 13/2023
+              Ẩn tên & số điện thoại khách
             </span>
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />
-              Khớp {investigation.cited_evidence_ids.length} mã chứng từ
+              Có {investigation.cited_evidence_ids.length} mã chứng từ kèm theo
             </span>
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />
-              Chờ con người duyệt
+              Chờ người duyệt mới gửi
             </span>
           </div>
 
           <div className="split-grid">
-            {/* LEFT: 8-Tool Read-Only Trace */}
+            {/* LEFT: Records opened by AI */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
               <h3 className="section-title">
-                Nhật ký AI đọc chứng từ ({investigation.tool_trace.length} lượt gọi READ_ONLY)
+                Các hồ sơ AI vừa mở ra đối chiếu ({investigation.tool_trace.length} mục)
               </h3>
               <div className="trace-list">
                 {investigation.tool_trace.map((step) => {
                   const isOpen = expandedTraceStep === step.step;
+                  const friendlyTitle = TOOL_LABEL_VI[step.tool_name] ?? step.tool_name;
                   return (
                     <div key={`${step.step}-${step.tool_name}`} className="trace-item">
                       <button
@@ -789,8 +797,15 @@ export function GuidedExcelWorkbench() {
                           ) : (
                             <ChevronRight size={14} aria-hidden="true" />
                           )}
-                          <code className="mono" style={{ fontWeight: 600 }} translate="no">
-                            #{step.step} {step.tool_name}
+                          <strong style={{ fontWeight: 600 }}>
+                            {step.step}. {friendlyTitle}
+                          </strong>
+                          <code
+                            className="mono"
+                            style={{ fontSize: 11, color: "var(--fg-muted)" }}
+                            translate="no"
+                          >
+                            {step.tool_name}
                           </code>
                         </span>
                         <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
@@ -804,7 +819,7 @@ export function GuidedExcelWorkbench() {
                             {step.cited_records.length > 0 ? (
                               <>
                                 {" "}
-                                ·{" "}
+                                · Mã chứng từ:{" "}
                                 <span className="mono" translate="no">
                                   {step.cited_records.join(", ")}
                                 </span>
@@ -822,16 +837,16 @@ export function GuidedExcelWorkbench() {
               </div>
             </div>
 
-            {/* RIGHT: Explanation + Claim Draft + Step 4 Human Approval Gate */}
+            {/* RIGHT: Summary + Draft + Step 4 Approval */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-              <h3 className="section-title">Kết luận đối soát & Bước 4 (Con người phê duyệt)</h3>
+              <h3 className="section-title">Kết luận đối chiếu & Bước 4 (Gửi người duyệt)</h3>
 
               <div className="banner">
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <strong>{investigation.summary_vi}</strong>
                   <span style={{ color: "var(--fg-secondary)" }}>{investigation.explanation_vi}</span>
                   <span style={{ fontSize: 12, color: "var(--brand-primary)", fontWeight: 600 }}>
-                    Hành động đề xuất: {investigation.recommended_action_vi}
+                    Gợi ý xử lý: {investigation.recommended_action_vi}
                   </span>
                 </div>
               </div>
@@ -846,14 +861,20 @@ export function GuidedExcelWorkbench() {
                       gap: 8,
                     }}
                   >
-                    <span className="field-label">Dự thảo gửi đối tác (AI soạn — chưa tự gửi)</span>
+                    <span className="field-label">
+                      Nội dung mẫu gửi đối tác (AI soạn sẵn, chưa tự gửi)
+                    </span>
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost btn-has-icon"
                       onClick={() => void handleCopyClaim()}
                     >
-                      {copiedClaim ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                      {copiedClaim ? "Đã chép" : "Sao chép mẫu"}
+                      {copiedClaim ? (
+                        <Check size={13} aria-hidden="true" />
+                      ) : (
+                        <Copy size={13} aria-hidden="true" />
+                      )}
+                      {copiedClaim ? "Đã chép" : "Sao chép"}
                     </button>
                   </div>
                   <pre className="code-box" style={{ maxHeight: 150 }}>
@@ -867,15 +888,15 @@ export function GuidedExcelWorkbench() {
                 <div className="step4-box step4-box--locked">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Lock size={15} color="var(--brand-primary)" aria-hidden="true" />
-                    <strong>Chặn khiếu nại giả (BR-05 · NO ACTION / WAIT)</strong>
+                    <strong>Chưa cần khiếu nại — Đang trong thời gian chờ</strong>
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    Đơn này khớp hợp đồng hoặc còn trong hạn SLA (sau giờ cut-off 17:00). Hệ thống khóa
-                    nút trình duyệt để tránh gửi khiếu nại sai tới đối tác.
+                    Đơn này đã khớp tiền hoặc đặt sau 17:00 nên vẫn còn trong thời hạn chuyển khoản.
+                    Hệ thống tự khóa nút gửi để tránh khiếu nại nhầm đối tác.
                   </p>
                   <button type="button" className="btn btn-has-icon" disabled>
                     <Lock size={14} aria-hidden="true" />
-                    P4 trong hạn — Khóa khiếu nại giả
+                    Đơn còn trong hạn — Chưa cần khiếu nại
                   </button>
                 </div>
               ) : createdApproval && createdApproval.orderId === investigation.order_id ? (
@@ -883,7 +904,7 @@ export function GuidedExcelWorkbench() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <CheckCircle2 size={16} color="var(--brand-primary)" aria-hidden="true" />
                     <strong>
-                      Bước 4 đã tạo hồ sơ{" "}
+                      Bước 4: Đã tạo phiếu duyệt{" "}
                       <span className="mono" translate="no">
                         {createdApproval.approvalId}
                       </span>
@@ -891,16 +912,16 @@ export function GuidedExcelWorkbench() {
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
                     {createdApproval.requiredApprovers >= 2
-                      ? "Hồ sơ yêu cầu Phê duyệt 2 cấp bắt buộc (Kế toán L1 lập + Chủ cửa hàng L2 duyệt, tự chặn tự duyệt HTTP 409) và đã ghi Audit Log bất biến."
-                      : "Hồ sơ đã vào hàng chờ Phê duyệt 1 cấp và đã ghi Nhật ký Kiểm toán bất biến."}
+                      ? "Phiếu này cần 2 người ký duyệt lần lượt (Kế toán lập và Chủ quán duyệt cuối; một người không thể tự duyệt cả 2 bước) và đã lưu lại lịch sử."
+                      : "Phiếu đã chuyển vào danh sách chờ duyệt và được lưu lại trong lịch sử thao tác."}
                   </p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <Link to="/approvals" className="btn btn-primary btn-sm btn-has-icon">
-                      Mở hàng chờ Phê duyệt
+                      Mở mục Duyệt xử lý
                       <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                     <Link to="/governance" className="btn btn-sm btn-has-icon">
-                      Xem Nhật ký Audit Log
+                      Xem Lịch sử thao tác
                       <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                   </div>
@@ -908,10 +929,10 @@ export function GuidedExcelWorkbench() {
               ) : (
                 <div className="step4-box">
                   <div style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    <strong>Bước 4 — Chờ quyết định của con người:</strong>{" "}
+                    <strong>Bước 4 — Chờ người duyệt quyết định:</strong>{" "}
                     {investigation.requires_two_approvers
-                      ? "Đơn thuộc mức P0 hoặc trên 1.000.000 ₫ — bắt buộc duyệt 2 cấp (Kế toán L1 + Chủ cửa hàng L2)."
-                      : "Đơn ngoại lệ hợp lệ — trình Kế toán duyệt và đính kèm chứng từ xử lý."}
+                      ? "Đơn thuộc nhóm khẩn cấp hoặc trên 1.000.000 ₫ nên cần cả Kế toán và Chủ quán cùng duyệt."
+                      : "Đơn đủ căn cứ xử lý — gửi Kế toán xác nhận và lưu chứng từ đối chiếu."}
                   </div>
                   <button
                     type="button"
@@ -921,10 +942,10 @@ export function GuidedExcelWorkbench() {
                   >
                     <Send size={14} aria-hidden="true" />
                     {investigateMutation.isPending
-                      ? "Đang gửi hàng chờ duyệt…"
+                      ? "Đang gửi phiếu duyệt…"
                       : investigation.requires_two_approvers
-                        ? "Bước 4: Trình duyệt Maker-Checker (2 cấp bắt buộc)"
-                        : "Bước 4: Trình duyệt Maker-Checker"}
+                        ? "Bước 4: Gửi người duyệt (cần 2 người ký)"
+                        : "Bước 4: Gửi người duyệt"}
                   </button>
                 </div>
               )}

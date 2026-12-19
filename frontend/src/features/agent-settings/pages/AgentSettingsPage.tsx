@@ -29,12 +29,12 @@ export function AgentSettingsPage() {
 
   const presetOptions: SelectOption[] = useMemo(
     () => [
-      { value: "openai", code: "OpenAI", label: "gpt-4o-mini / gpt-4.1-mini" },
-      { value: "gemini", code: "Gemini", label: "Google OpenAI-Compatible" },
-      { value: "openrouter", code: "OpenRouter", label: "Multi-Model Gateway" },
-      { value: "groq", code: "Groq", label: "Llama 3.3 70B Tool-Use" },
-      { value: "custom", code: "Custom", label: "vLLM / Azure / Proxy" },
-      { value: "offline", code: "Offline", label: "Deterministic 8-Tool (0 Key)" },
+      { value: "openai", code: "OpenAI", label: "GPT-4o mini / GPT-4.1 mini" },
+      { value: "gemini", code: "Gemini", label: "Google Gemini" },
+      { value: "openrouter", code: "OpenRouter", label: "Nhiều mô hình qua 1 cổng" },
+      { value: "groq", code: "Groq", label: "Llama 3.3 tốc độ cao" },
+      { value: "custom", code: "Tùy chỉnh", label: "Máy chủ tương thích OpenAI" },
+      { value: "offline", code: "Nội bộ", label: "Chạy nội bộ (chưa cần khóa API)" },
     ],
     [],
   );
@@ -81,8 +81,8 @@ export function AgentSettingsPage() {
       kind: "success",
       text:
         draft.preset === "offline"
-          ? "Đã bật chế độ Deterministic 8-Tool Offline."
-          : `Đã lưu ${draft.model} (${draft.baseUrl}).`,
+          ? "Đã chuyển sang chế độ trợ lý nội bộ (chưa dùng khóa API ngoài)."
+          : `Đã lưu kết nối ${draft.model} (${draft.baseUrl}).`,
     });
     void specQuery.refetch();
   };
@@ -118,7 +118,7 @@ export function AgentSettingsPage() {
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">{t("settingsTitle")}</h1>
-          <span className="meta-tag">Deliverable #8</span>
+          <span className="meta-tag">Tùy chọn kết nối AI</span>
         </div>
         {previousConfig ? (
           <button type="button" className="btn btn-sm btn-has-icon" onClick={handleUndo}>
@@ -135,37 +135,38 @@ export function AgentSettingsPage() {
       ) : Boolean(specQuery.data?.model_parameters?.has_api_key) && !llmConfig.apiKey ? (
         <div className="banner success" role="status">
           <span>
-            <strong>AI API máy chủ đang hoạt động (Live 8-Tool):</strong>{" "}
+            <strong>Trợ lý AI trên máy chủ đã sẵn sàng</strong>{" "}
             <span className="mono" translate="no">
-              {String(specQuery.data?.model_parameters?.active_model ?? draft.model)}
+              ({String(specQuery.data?.model_parameters?.active_model ?? draft.model)})
             </span>{" "}
-            — không cần dán lại Key. Muốn dùng khóa riêng khác, chỉ cần điền bên dưới để ghi đè theo phiên.
+            — dùng được ngay mà không cần nhập lại khóa. Muốn thử khóa riêng khác, bạn chỉ cần điền
+            vào ô bên dưới.
           </span>
         </div>
       ) : draft.preset === "offline" ? (
         <div className="banner success" role="status">
           <span>
-            <strong>Chế độ chờ cắm API AI (8-Tool Nội bộ):</strong> Hệ thống đang chạy trọn vẹn 8 công cụ
-            chỉ đọc mà không cần khóa API. Khi có API Key (OpenAI, Gemini, OpenRouter hoặc Groq), chọn
-            nhà cung cấp bên dưới và dán Key để bật Live Tool-Calling.
+            <strong>Đang chạy chế độ nội bộ:</strong> Bạn chưa cần khóa API, hệ thống vẫn tra cứu đủ
+            chứng từ. Khi có khóa OpenAI, Gemini hay máy chủ riêng, chọn nhà cung cấp bên dưới để nối
+            vào.
           </span>
         </div>
       ) : null}
 
       <div className="split-grid">
         <form className="section-block form-grid" onSubmit={handleSaveForm}>
-          <h2 className="section-title">Kết nối OpenAI-Compatible Endpoint</h2>
+          <h2 className="section-title">Thông tin kết nối AI</h2>
 
           <div className="field">
             <label className="field-label" htmlFor="llm-preset">
-              <span>Nhà cung cấp / Chế độ chạy Agent</span>
+              <span>Nhà cung cấp / Chế độ chạy</span>
             </label>
             <CustomSelect
               id="llm-preset"
               value={draft.preset}
               options={presetOptions}
               onChange={(val) => handlePresetChange(val as LLMProviderPreset)}
-              ariaLabel="Nhà cung cấp / Chế độ chạy Agent"
+              ariaLabel="Nhà cung cấp / Chế độ chạy"
               searchable={false}
               fullWidth
             />
@@ -173,8 +174,8 @@ export function AgentSettingsPage() {
 
           <div className="field">
             <label className="field-label" htmlFor="llm-base-url">
-              <span>Base URL</span>
-              <span className="field-hint">Tự gắn `/chat/completions`</span>
+              <span>Địa chỉ API (Base URL)</span>
+              <span className="field-hint">Tự nối /chat/completions</span>
             </label>
             <input
               id="llm-base-url"
@@ -192,7 +193,7 @@ export function AgentSettingsPage() {
           <div className="field">
             <label className="field-label" htmlFor="llm-api-key">
               <span>API Key</span>
-              <span className="field-hint">Chỉ lưu `sessionStorage` trình duyệt</span>
+              <span className="field-hint">Chỉ lưu tạm trên trình duyệt, không gửi đi nơi khác</span>
             </label>
             <div style={{ display: "flex", gap: 6 }}>
               <input
@@ -288,7 +289,7 @@ export function AgentSettingsPage() {
               onClick={() => void handleTestProbe()}
             >
               <PlugZap size={14} aria-hidden="true" />
-              {probeMutation.isPending ? "Đang gọi tool…" : "Test Kết nối & Tool-Calling"}
+              {probeMutation.isPending ? "Đang kiểm tra…" : "Kiểm tra kết nối AI"}
             </button>
 
             {llmConfig.apiKey ? (

@@ -69,7 +69,7 @@ export function GovernancePage() {
             className="btn btn-sm"
             onClick={() => switchRole("merchant_owner")}
           >
-            Chuyển sang Chủ quán (Owner)
+            Đổi sang vai Chủ quán
           </button>
           <button
             type="button"
@@ -77,7 +77,7 @@ export function GovernancePage() {
             onClick={() => void handleTestCrossTenant403()}
           >
             <ShieldAlert size={13} aria-hidden="true" />
-            Test chặn đọc chéo (403)
+            Thử xem dữ liệu quán khác (sẽ bị chặn)
           </button>
         </div>
       </div>
@@ -96,22 +96,22 @@ export function GovernancePage() {
 
       <section className="ledger-sheet">
         <div className="ledger-toolbar">
-          <strong>Nhật ký Audit Bất biến ({auditQuery.data?.count ?? 0})</strong>
+          <strong>Lịch sử thao tác đã lưu ({auditQuery.data?.count ?? 0})</strong>
         </div>
         <div
           className="table-scroll"
           role="region"
-          aria-label="Nhật ký kiểm toán bất biến"
+          aria-label="Lịch sử thao tác đã lưu"
           tabIndex={0}
         >
           <table className="ledger-table">
             <thead>
               <tr>
-                <th scope="col">Sự kiện</th>
+                <th scope="col">Mã sự kiện</th>
                 <th scope="col">Người thực hiện</th>
-                <th scope="col">Hành động</th>
-                <th scope="col">Chứng từ</th>
-                <th scope="col">Payload (Ẩn PII)</th>
+                <th scope="col">Thao tác</th>
+                <th scope="col">Mã chứng từ</th>
+                <th scope="col">Chi tiết (đã ẩn thông tin khách)</th>
               </tr>
             </thead>
             <tbody>

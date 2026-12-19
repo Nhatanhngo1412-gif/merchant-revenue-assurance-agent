@@ -7,6 +7,14 @@ import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import { ApprovalRowActions } from "../components/ApprovalRowActions";
 import { useApprovals, useCloseApprovalMutation, useDecideApprovalMutation } from "../hooks";
 
+const STATUS_LABEL_VI: Record<string, string> = {
+  PENDING: "Chờ duyệt",
+  AWAITING_SECOND_APPROVER: "Chờ chủ quán duyệt",
+  APPROVED: "Đã duyệt",
+  CLOSED: "Đã đóng",
+  REJECTED: "Đã từ chối",
+};
+
 export function ApprovalsPage() {
   const { locale, t } = useI18n();
   const { session, switchRole } = useSession();
@@ -91,14 +99,14 @@ export function ApprovalsPage() {
             className={`seg-tab${session.role === "merchant_accountant" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_accountant")}
           >
-            Kế toán (Maker L1)
+            Kế toán (Người lập)
           </button>
           <button
             type="button"
             className={`seg-tab${session.role === "merchant_owner" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_owner")}
           >
-            Chủ quán (Checker L2)
+            Chủ quán (Người duyệt cuối)
           </button>
         </div>
       </div>
@@ -162,15 +170,15 @@ export function ApprovalsPage() {
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
-                        <span>L1: {item.approver_1 ?? "—"}</span>
+                        <span>Bước 1: {item.approver_1 ?? "Chưa ký"}</span>
                         {item.required_approvers >= 2 ? (
-                          <span>L2: {item.approver_2 ?? "Chờ Checker"}</span>
+                          <span>Bước 2: {item.approver_2 ?? "Chờ chủ quán"}</span>
                         ) : null}
                       </div>
                     </td>
                     <td>
-                      <span className="meta-tag mono" translate="no">
-                        {item.status}
+                      <span className="meta-tag">
+                        {STATUS_LABEL_VI[item.status] ?? item.status}
                       </span>
                     </td>
                     <td>

@@ -19,10 +19,10 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
       >
         <h2 className="section-title">
           <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
-          Prompt & Tool Registry
+          Phạm vi quyền của trợ lý AI
         </h2>
-        <span className="prio-badge prio-P4" translate="no">
-          {spec.prompt_version} · {spec.readonly_tools_count} READ / {spec.write_tools_count} WRITE
+        <span className="prio-badge prio-P4">
+          {spec.readonly_tools_count} nguồn chỉ đọc · {spec.write_tools_count} quyền ghi
         </span>
       </div>
 
@@ -34,7 +34,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "tools" ? " is-active" : ""}`}
           onClick={() => setTab("tools")}
         >
-          8 Tools Chỉ đọc
+          8 nguồn chỉ đọc
         </button>
         <button
           type="button"
@@ -43,7 +43,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "prompt" ? " is-active" : ""}`}
           onClick={() => setTab("prompt")}
         >
-          System Prompt
+          Hướng dẫn AI
         </button>
         <button
           type="button"
@@ -52,7 +52,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "guardrails" ? " is-active" : ""}`}
           onClick={() => setTab("guardrails")}
         >
-          5 Guardrails
+          5 quy tắc an toàn
         </button>
       </div>
 
@@ -78,8 +78,8 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                       {index + 1}. {name}
                     </code>
                   </span>
-                  <span className="mono" style={{ fontSize: 11, color: "var(--brand-primary)" }}>
-                    READ_ONLY
+                  <span style={{ fontSize: 11, color: "var(--brand-primary)", fontWeight: 600 }}>
+                    Chỉ đọc
                   </span>
                 </button>
                 {isOpen ? (
