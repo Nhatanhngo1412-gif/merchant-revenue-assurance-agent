@@ -750,6 +750,15 @@ export function GuidedExcelWorkbench() {
           </div>
 
           {/* 5 Plain-Vietnamese Safety Checks */}
+          {investigation.llm_metadata.fallback_reason ? (
+            <div className="banner" role="status">
+              <span>
+                Kết nối AI bên ngoài phản hồi chậm ({investigation.llm_metadata.fallback_reason}) —
+                hệ thống tự chuyển sang chế độ nội bộ để trả kết quả ngay.
+              </span>
+            </div>
+          ) : null}
+
           <div className="guardrail-pills" aria-label="Nguyên tắc an toàn khi dùng trợ lý AI">
             <span className="guardrail-pill">
               <ShieldCheck size={13} aria-hidden="true" />

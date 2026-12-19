@@ -449,3 +449,36 @@ async def test_guided_sample_xlsx_to_offline_ai_and_maker_checker(api_client: As
         headers=headers,
     )
     assert blocked.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_llm_timeout_degrades_gracefully_instead_of_500(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    orig_post = httpx.AsyncClient.post
+
+    async def _raise_on_upstream(self: Any, url: Any, *args: Any, **kwargs: Any) -> Any:
+        if "api.example.invalid" in str(url):
+            raise httpx.ReadTimeout("simulated upstream timeout")
+        return await orig_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _raise_on_upstream)
+
+    resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/orders/ORD-00047/investigate",
+        json={"create_proposal": False},
+        headers={
+            **role_headers("merchant_accountant", "MCH-018"),
+            "X-RevGuard-LLM-Base-Url": "https://api.example.invalid/v1",
+            "X-RevGuard-LLM-Key": "sk-test-timeout-key",
+            "X-RevGuard-LLM-Model": "mock-model",
+        },
+    )
+    assert resp.status_code == 200
+    inv = resp.json()["investigation"]
+    assert inv["ai_mode"] == "deterministic_fallback"
+    assert inv["llm_metadata"]["fallback_reason"] is not None
+    assert "quá hạn" in inv["llm_metadata"]["fallback_reason"]

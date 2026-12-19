@@ -245,21 +245,39 @@ class LLMHttpClient:
         if sys.platform == "emscripten":
             from pyodide.http import pyfetch
 
-            resp = await pyfetch(
-                config.endpoint,
-                method="POST",
-                headers=headers,
-                body=json.dumps(payload, ensure_ascii=False),
-            )
-            status = int(resp.status)
-            raw_text = await resp.string()
+            try:
+                resp = await pyfetch(
+                    config.endpoint,
+                    method="POST",
+                    headers=headers,
+                    body=json.dumps(payload, ensure_ascii=False),
+                )
+                status = int(resp.status)
+                raw_text = await resp.string()
+            except Exception as exc:
+                raise UpstreamLLMError(
+                    f"Không thể kết nối tới LLM API ({config.endpoint}): {exc}",
+                    details={"endpoint": config.endpoint},
+                ) from exc
         else:
             import httpx
 
-            async with httpx.AsyncClient(timeout=config.timeout_seconds) as client:
-                resp = await client.post(config.endpoint, headers=headers, json=payload)
-                status = resp.status_code
-                raw_text = resp.text
+            try:
+                timeout = httpx.Timeout(config.timeout_seconds, connect=12.0)
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.post(config.endpoint, headers=headers, json=payload)
+                    status = resp.status_code
+                    raw_text = resp.text
+            except httpx.TimeoutException as exc:
+                raise UpstreamLLMError(
+                    f"LLM API phản hồi quá hạn ({config.timeout_seconds:.0f}s) tại {config.endpoint}.",
+                    details={"endpoint": config.endpoint, "timeout_seconds": config.timeout_seconds},
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise UpstreamLLMError(
+                    f"Lỗi kết nối tới LLM API ({config.endpoint}): {exc}",
+                    details={"endpoint": config.endpoint},
+                ) from exc
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         if status >= 400:
