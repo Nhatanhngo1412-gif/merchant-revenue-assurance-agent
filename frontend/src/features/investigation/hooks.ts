@@ -14,12 +14,15 @@ export function useInvestigateOrderMutation(merchantId: string) {
   return useMutation({
     mutationFn: runOrderInvestigation,
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ["approvals", merchantId] });
-      void queryClient.invalidateQueries({
-        queryKey: ["order-detail", merchantId, variables.orderId],
-      });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", merchantId] });
-      void queryClient.invalidateQueries({ queryKey: ["audit-events", merchantId] });
+      const targetMerchantId = variables.merchantId || merchantId;
+      for (const mid of new Set([merchantId, targetMerchantId])) {
+        void queryClient.invalidateQueries({ queryKey: ["approvals", mid] });
+        void queryClient.invalidateQueries({
+          queryKey: ["order-detail", mid, variables.orderId],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["workspace", mid] });
+        void queryClient.invalidateQueries({ queryKey: ["audit-events", mid] });
+      }
     },
   });
 }

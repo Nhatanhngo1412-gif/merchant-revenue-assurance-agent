@@ -29,7 +29,7 @@ Tài liệu thiết kế khung dây (Wireframe) cho toàn bộ **6 phân hệ ch
 │ 59 đơn · GMV 29.840.000₫│ 3.142.800 ₫ (8 ngoại lệ) │ 0 ₫ rủi ro (P4 chờ về)   │ 86,44% · T+2 50/50   │
 └─────────────────────────┴──────────────────────────┴──────────────────────────┴──────────────────────┘
   Tình huống mẫu chấm nhanh: [ORD-00047 COD 72d] [ORD-00373 P0 Thu trùng] [ORD-02186 Sau 17h Cut-off]
-                             [ORD-00412 Phí thẻ] [ORD-00509 Lệch sổ AR]
+                             [ORD-01267 Phí thẻ] [ORD-00315 Lệch sổ AR]
   Bộ lọc: [Tìm mã đơn / vận đơn...     ] [Ưu tiên: Tất cả v] [Nguyên nhân: 22 mã v] [Kênh: 6 nhóm v]
 ┌────────────┬──────────────┬─────────────────┬──────────────┬──────────────┬──────────────┬───────────┐
 │ MÃ ĐƠN     │ KÊNH / ĐỐI TÁC│ PHÂN LOẠI & P   │ PHẢI NHẬN    │ THỰC NHẬN    │ CHÊNH LỆCH   │ THAO TÁC  │

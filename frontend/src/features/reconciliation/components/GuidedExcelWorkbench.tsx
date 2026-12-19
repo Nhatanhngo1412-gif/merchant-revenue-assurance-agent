@@ -89,8 +89,8 @@ const SHORT_GOLDEN_VI: Record<string, string> = {
   "ORD-00047": "Trễ tiền thu hộ",
   "ORD-00373": "Thu trùng tiền khách",
   "ORD-02186": "Sau 17h · Đang chờ",
-  "ORD-00412": "Bị trừ vượt phí",
-  "ORD-00509": "Lệch sổ kế toán",
+  "ORD-01267": "Bị trừ vượt phí",
+  "ORD-00315": "Lệch sổ kế toán",
 };
 
 const BTC_RECOGNIZED_CSVS = new Set([
@@ -976,6 +976,15 @@ export function GuidedExcelWorkbench() {
                         ? (SHORT_GOLDEN_VI[g.order_id] ?? g.label_vi)
                         : g.label_en}
                     </span>
+                    {g.merchant_id !== session.merchantId ? (
+                      <span
+                        className="mono"
+                        translate="no"
+                        style={{ fontSize: 11, color: "var(--fg-muted)" }}
+                      >
+                        · {g.merchant_id}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -1544,7 +1553,11 @@ export function GuidedExcelWorkbench() {
       ) : null}
 
       <InvestigationDrawer
-        merchantId={session.merchantId}
+        merchantId={
+          investigation && investigation.order_id === drawerOrderId
+            ? investigation.merchant_id
+            : session.merchantId
+        }
         orderId={drawerOrderId}
         onClose={() => setDrawerOrderId(null)}
       />

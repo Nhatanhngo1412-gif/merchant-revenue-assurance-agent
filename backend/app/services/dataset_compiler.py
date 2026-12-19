@@ -1337,7 +1337,7 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
                 (mid, scope, default_val, "system:seed", now, None if default_val else now)
             )
 
-    seed_approval_oids = ("ORD-00047", "ORD-00373", "ORD-00412")
+    seed_approval_oids = ("ORD-00047", "ORD-00373", "ORD-01267")
     approval_params: list[tuple[Any, ...]] = []
     for oid in seed_approval_oids:
         if oid in compiler.reconciled_by_oid:

@@ -7,16 +7,16 @@ Generates chunked SQL files in `deployment/cloudflare/.generated/` safe for `wra
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import json
-from pathlib import Path
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 
-from app.models.base import ApprovalStatus, ConsentScope, PRIORITY_RANK  # noqa: E402
-from app.services.dataset_compiler import get_compiled_dataset  # noqa: E402
+from app.models.base import PRIORITY_RANK, ApprovalStatus, ConsentScope
+from app.services.dataset_compiler import get_compiled_dataset
 
 
 def sql_lit(val: object) -> str:
@@ -36,7 +36,9 @@ def main() -> None:
     for old in out_dir.glob("*.sql"):
         old.unlink()
 
-    schema_sql = (Path(__file__).resolve().parent / "d1_schema.sql").read_text(encoding="utf-8")
+    schema_sql = (Path(__file__).resolve().parent / "d1_schema.sql").read_text(
+        encoding="utf-8"
+    )
     (out_dir / "0000_schema.sql").write_text(schema_sql, encoding="utf-8")
 
     compiler = get_compiled_dataset(str(REPO_ROOT / "dataset"))
@@ -72,11 +74,18 @@ def main() -> None:
         ):
             c_vals = ", ".join(
                 sql_lit(v)
-                for v in (mid, scope, default_val, "system:seed", now, None if default_val else now)
+                for v in (
+                    mid,
+                    scope,
+                    default_val,
+                    "system:seed",
+                    now,
+                    None if default_val else now,
+                )
             )
             core_lines.append(f"INSERT OR IGNORE INTO consents VALUES ({c_vals});")
 
-    for oid in ("ORD-00047", "ORD-00373", "ORD-00412"):
+    for oid in ("ORD-00047", "ORD-00373", "ORD-01267"):
         rec = compiler.reconciled_by_oid[oid]
         req_app = 2 if rec["requires_two_approvers"] else 1
         prop = {
@@ -118,7 +127,9 @@ def main() -> None:
     core_lines.append(
         f"INSERT OR REPLACE INTO benchmarks_meta (meta_key, payload_json) VALUES ('official_benchmark', {sql_lit(bench_json)});"
     )
-    (out_dir / "0001_core_seed.sql").write_text("\n".join(core_lines) + "\n", encoding="utf-8")
+    (out_dir / "0001_core_seed.sql").write_text(
+        "\n".join(core_lines) + "\n", encoding="utf-8"
+    )
 
     # Chunk 2,400 orders into 8 compact ~300-row SQL batch files for fast, reliable D1 execution
     oids = sorted(compiler.reconciled_by_oid.keys())

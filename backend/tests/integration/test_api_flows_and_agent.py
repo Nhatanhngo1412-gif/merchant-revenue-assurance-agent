@@ -545,3 +545,36 @@ async def test_real_btc_multifile_bundle_ingest_and_clear_trial_uploads(
         headers=role_headers("merchant_accountant", "MCH-018"),
     )
     assert ws_after.json()["kpis"]["total_orders"] == 59
+
+
+@pytest.mark.asyncio
+async def test_all_golden_sandbox_orders_match_true_merchant_and_scenario(
+    api_client: AsyncClient,
+) -> None:
+    """Every quick-example golden order must match its true merchant_id and scenario without BR-08 errors."""
+    from app.models.base import GOLDEN_SANDBOX_ORDERS
+
+    assert len(GOLDEN_SANDBOX_ORDERS) == 5
+    for g in GOLDEN_SANDBOX_ORDERS:
+        mid = g["merchant_id"]
+        oid = g["order_id"]
+        detail = await api_client.get(
+            f"/api/v1/merchants/{mid}/orders/{oid}",
+            headers=role_headers("merchant_accountant", mid),
+        )
+        assert detail.status_code == 200, f"{oid} failed for {mid}: {detail.text}"
+        summary = detail.json()["summary"]
+        assert summary["merchant_id"] == mid
+        assert summary["root_cause_code"] == g["scenario"]
+
+        inv = await api_client.post(
+            f"/api/v1/merchants/{mid}/orders/{oid}/investigate",
+            json={"create_proposal": False},
+            headers={
+                **role_headers("merchant_accountant", mid),
+                "X-RevGuard-LLM-Mode": "offline",
+            },
+        )
+        assert inv.status_code == 200, f"investigate {oid} failed for {mid}: {inv.text}"
+        assert inv.json()["investigation"]["merchant_id"] == mid
+        assert inv.json()["investigation"]["root_cause_code"] == g["scenario"]

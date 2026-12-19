@@ -161,14 +161,14 @@ GOLDEN_SANDBOX_ORDERS: list[dict[str, str]] = [
         "scenario": "IN_TRANSIT",
     },
     {
-        "order_id": "ORD-00412",
-        "merchant_id": "MCH-018",
+        "order_id": "ORD-01267",
+        "merchant_id": "MCH-033",
         "label_vi": "Thu vượt phí hợp đồng (P2)",
         "label_en": "Fee Overcharge vs Contract (P2)",
         "scenario": "FEE_OVERCHARGE",
     },
     {
-        "order_id": "ORD-00509",
+        "order_id": "ORD-00315",
         "merchant_id": "MCH-018",
         "label_vi": "Tiền đã về, lệch sổ phụ AR (P3)",
         "label_en": "Bank Settled, Open AR Subledger (P3)",
