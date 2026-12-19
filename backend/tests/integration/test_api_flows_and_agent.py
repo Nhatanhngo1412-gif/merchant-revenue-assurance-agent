@@ -390,3 +390,62 @@ async def test_csv_and_xlsx_ingest_and_evidence_pack(api_client: AsyncClient) ->
     )
     assert pack.status_code == 200
     assert len(pack.json()["integrity_sha256"]) == 64
+
+
+@pytest.mark.asyncio
+async def test_guided_sample_xlsx_to_offline_ai_and_maker_checker(api_client: AsyncClient) -> None:
+    xlsx_sample = await api_client.get("/api/v1/ingest/sample.xlsx")
+    assert xlsx_sample.status_code == 200
+    assert xlsx_sample.content[:2] == b"PK"
+
+    ingest_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ingest",
+        files={
+            "file": (
+                "revguard_sample_orders_4_scenarios.xlsx",
+                xlsx_sample.content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert ingest_resp.status_code == 200
+    payload = ingest_resp.json()
+    assert payload["ingested_count"] == 5
+    assert payload["exception_count"] == 3
+    assert payload["clean_or_wait_count"] == 2
+
+    by_id = {o["order_id"]: o for o in payload["orders"]}
+    assert by_id["ORD-XLSX-901"]["priority"] == "P1"
+    assert by_id["ORD-XLSX-901"]["root_cause_code"] == "COD_NOT_REMITTED"
+    assert by_id["ORD-XLSX-902"]["priority"] == "P4"
+    assert by_id["ORD-XLSX-902"]["root_cause_code"] == "IN_TRANSIT"
+    assert by_id["ORD-XLSX-903"]["priority"] == "P2"
+    assert by_id["ORD-XLSX-903"]["root_cause_code"] == "FEE_OVERCHARGE"
+    assert by_id["ORD-XLSX-904"]["priority"] == "P0"
+    assert by_id["ORD-XLSX-904"]["root_cause_code"] == "DUPLICATE_CAPTURE"
+    assert by_id["ORD-XLSX-904"]["requires_two_approvers"] is True
+    assert by_id["ORD-XLSX-905"]["root_cause_code"] == "NONE"
+
+    # Step 3: Offline 8-tool AI Agent runs cleanly with no LLM API key and grounds all IDs
+    headers = {**role_headers("merchant_accountant", "MCH-018"), "X-RevGuard-LLM-Mode": "offline"}
+    inv_p0 = await api_client.post(
+        "/api/v1/merchants/MCH-018/orders/ORD-XLSX-904/investigate",
+        json={"create_proposal": True},
+        headers=headers,
+    )
+    assert inv_p0.status_code == 200
+    inv_body = inv_p0.json()
+    assert inv_body["investigation"]["ai_mode"] == "deterministic_fallback"
+    assert len(inv_body["investigation"]["tool_trace"]) >= 6
+    assert "ORD-XLSX-904" in inv_body["investigation"]["cited_evidence_ids"]
+    assert "BNK-UPL-X-904" in inv_body["investigation"]["cited_evidence_ids"]
+    assert inv_body["approval"]["required_approvers"] == 2
+
+    # Step 4 guard: P4 in-transit uploaded order blocks premature claim with HTTP 422
+    blocked = await api_client.post(
+        "/api/v1/merchants/MCH-018/orders/ORD-XLSX-902/investigate",
+        json={"create_proposal": True},
+        headers=headers,
+    )
+    assert blocked.status_code == 422

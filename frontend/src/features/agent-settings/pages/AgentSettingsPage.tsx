@@ -132,6 +132,14 @@ export function AgentSettingsPage() {
         <div className={`banner ${statusBanner.kind}`} role="alert">
           <span>{statusBanner.text}</span>
         </div>
+      ) : draft.preset === "offline" ? (
+        <div className="banner success" role="status">
+          <span>
+            <strong>Chế độ chờ cắm API AI (8-Tool Nội bộ):</strong> Hệ thống đang chạy trọn vẹn 8 công cụ
+            chỉ đọc mà không cần khóa API. Khi có API Key (OpenAI, Gemini, OpenRouter hoặc Groq), chọn
+            nhà cung cấp bên dưới và dán Key để bật Live Tool-Calling.
+          </span>
+        </div>
       ) : null}
 
       <div className="split-grid">

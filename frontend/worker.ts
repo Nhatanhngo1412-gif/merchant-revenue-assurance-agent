@@ -9,6 +9,7 @@ import {
   addBusinessDaysVn,
   asIntVnd,
   btcBaseDate,
+  buildXlsxBytes,
   daysBetween,
   maskName,
   maskPhone,
@@ -72,6 +73,24 @@ const SAMPLE_CSV =
   "ORD-UPL-901,cod,GHTK,GHTK-901,2026-11-10 14:20:00,650000,0\n" +
   "ORD-UPL-902,cod,GHTK,GHTK-902,2026-12-01 18:40:00,420000,0\n" +
   "ORD-UPL-903,card,VPBANK_POS,POS-903,2026-11-20 11:15:00,1250000,1205000\n";
+
+const SAMPLE_XLSX_HEADERS = [
+  "order_id",
+  "channel",
+  "provider",
+  "external_ref",
+  "order_timestamp",
+  "order_value_vnd",
+  "actual_received_vnd",
+] as const;
+
+const SAMPLE_XLSX_ROWS: readonly (readonly (string | number)[])[] = [
+  ["ORD-XLSX-901", "cod", "GHTK", "GHTK-901", "2026-11-10 14:20:00", 650000, 0],
+  ["ORD-XLSX-902", "cod", "GHTK", "GHTK-902", "2026-12-01 18:40:00", 420000, 0],
+  ["ORD-XLSX-903", "card", "VPBANK_POS", "POS-903", "2026-11-20 11:15:00", 1250000, 1205000],
+  ["ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2856500],
+  ["ORD-XLSX-905", "vietqr", "VPBANK_QR", "QR-905", "2026-11-25 10:15:00", 320000, 320000],
+];
 
 const HEADER_ALIASES: Record<string, string> = {
   order_id: "order_id",
@@ -651,13 +670,25 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     return jsonResponse(await probeCustomLlmConnection(effective));
   }
 
-  // Sample CSV Download
+  // Sample CSV & XLSX Download
   if (method === "GET" && path === "/api/v1/ingest/sample.csv") {
     return new Response(SAMPLE_CSV, {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": 'attachment; filename="revguard_sample_orders.csv"',
+        ...CORS_HEADERS,
+      },
+    });
+  }
+
+  if (method === "GET" && path === "/api/v1/ingest/sample.xlsx") {
+    const xlsxBytes = buildXlsxBytes(SAMPLE_XLSX_HEADERS, SAMPLE_XLSX_ROWS);
+    return new Response(xlsxBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="revguard_sample_orders_4_scenarios.xlsx"',
         ...CORS_HEADERS,
       },
     });
@@ -1515,7 +1546,17 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       const reqTwo = Math.abs(exposure) > MAKER_CHECKER_THRESHOLD_VND || prio === "P0";
       const contractId = `CTR-UPL-${methodCode}`;
       const payId = `PAY-UPL-${oid.slice(-5)}`;
+      const shpId = methodCode === "COD" ? `SHP-UPL-${oid.slice(-5)}` : null;
+      const bnkId = actualVnd > 0 ? `BNK-UPL-${oid.slice(-5)}` : null;
       const evIds = [oid, contractId, payId];
+      if (shpId) evIds.push(shpId);
+      if (bnkId) evIds.push(bnkId);
+
+      const vatRegistered = Boolean(merchantSummary.vat_registered);
+      const vatRateBps = vatRegistered ? 800 : 0;
+      const vatAmount = vatRegistered
+        ? Math.floor((payable * vatRateBps + 5400) / (10000 + vatRateBps))
+        : 0;
 
       const summary = {
         order_id: oid,
@@ -1535,10 +1576,10 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         contractual_net_vnd: expectedNet,
         actual_received_vnd: actualVnd,
         open_exposure_vnd: exposure,
-        vat_registered: Boolean(merchantSummary.vat_registered),
-        vat_rate_bps: merchantSummary.vat_registered ? 800 : 0,
-        vat_base_vnd: merchantSummary.vat_registered ? payable : 0,
-        vat_amount_vnd: 0,
+        vat_registered: vatRegistered,
+        vat_rate_bps: vatRateBps,
+        vat_base_vnd: vatRegistered ? payable : 0,
+        vat_amount_vnd: vatAmount,
         expected_payout_date: expDate,
         grace_limit_date: graceDate,
         overdue_days: overdueDays,
@@ -1653,8 +1694,29 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         ],
         settlements: [],
         settlement_lines: [],
-        bank_lines: [],
-        cod_shipment: null,
+        bank_lines: bnkId
+          ? [
+              {
+                statement_line_id: bnkId,
+                booking_date: expDate,
+                amount_vnd: actualVnd,
+                direction: "credit",
+                end_to_end_id: extRef,
+                description: `Ghi có ${provider} · ${oid} (tệp ${filename})`,
+              },
+            ]
+          : [],
+        cod_shipment: shpId
+          ? {
+              shipment_id: shpId,
+              carrier_code: provider,
+              waybill_no: extRef,
+              delivery_status: "delivered",
+              cod_amount_vnd: payable,
+              expected_remit_date: expDate,
+              remit_status: actualVnd >= expectedNet ? "remitted" : "pending",
+            }
+          : null,
         refunds: [],
         cash_shortage: null,
         ar_subledger: { open_ar_vnd: exposure },

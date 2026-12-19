@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 
 from app.api.v1.schemas.req.requests import UpdateConsentRequest
 from app.api.v1.schemas.res.responses import (
@@ -74,6 +74,17 @@ async def download_sample_csv() -> PlainTextResponse:
         content=IngestService.SAMPLE_CSV,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="revguard_sample_orders.csv"'},
+    )
+
+
+@router.get("/ingest/sample.xlsx")
+async def download_sample_xlsx() -> Response:
+    return Response(
+        content=IngestService.build_sample_xlsx_bytes(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="revguard_sample_orders_4_scenarios.xlsx"'
+        },
     )
 
 

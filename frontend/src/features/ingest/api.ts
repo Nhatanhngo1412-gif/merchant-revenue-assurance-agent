@@ -13,3 +13,7 @@ export function uploadOrdersBatch(merchantId: string, file: File) {
 export function getSampleCsvUrl(): string {
   return resolveApiUrl("/api/v1/ingest/sample.csv");
 }
+
+export function getSampleXlsxUrl(): string {
+  return resolveApiUrl("/api/v1/ingest/sample.xlsx");
+}

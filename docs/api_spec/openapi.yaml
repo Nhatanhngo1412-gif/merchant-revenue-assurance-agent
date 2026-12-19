@@ -112,6 +112,11 @@ paths:
       responses:
         "200": { description: Portfolio overview }
         "403": { description: Merchant role blocked from global portfolio }
+  /api/v1/ingest/sample.xlsx:
+    get:
+      summary: Download 4-scenario sample Excel (.xlsx) workbook for guided reconciliation walkthrough
+      responses:
+        "200": { description: Valid OpenXML Excel workbook (.xlsx) }
   /api/v1/merchants/{merchant_id}/ingest:
     post:
       summary: Upload CSV or Excel (.xlsx) batch for instant integer-VND reconciliation

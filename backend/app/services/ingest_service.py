@@ -157,6 +157,95 @@ class IngestService(BaseService):
         "ORD-UPL-903,card,VPBANK_POS,POS-903,2026-11-20 11:15:00,1250000,1205000\n"
     )
 
+    SAMPLE_XLSX_HEADERS: tuple[str, ...] = (
+        "order_id",
+        "channel",
+        "provider",
+        "external_ref",
+        "order_timestamp",
+        "order_value_vnd",
+        "actual_received_vnd",
+    )
+
+    SAMPLE_XLSX_ROWS: tuple[tuple[str | int, ...], ...] = (
+        ("ORD-XLSX-901", "cod", "GHTK", "GHTK-901", "2026-11-10 14:20:00", 650000, 0),
+        ("ORD-XLSX-902", "cod", "GHTK", "GHTK-902", "2026-12-01 18:40:00", 420000, 0),
+        ("ORD-XLSX-903", "card", "VPBANK_POS", "POS-903", "2026-11-20 11:15:00", 1250000, 1205000),
+        ("ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2856500),
+        ("ORD-XLSX-905", "vietqr", "VPBANK_QR", "QR-905", "2026-11-25 10:15:00", 320000, 320000),
+    )
+
+    @classmethod
+    def build_sample_xlsx_bytes(cls) -> bytes:
+        """Build a valid multi-scenario OpenXML .xlsx workbook with zero external dependencies."""
+
+        def _esc(val: str) -> str:
+            return (
+                val.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace('"', "&quot;")
+            )
+
+        def _col_letter(idx: int) -> str:
+            return chr(ord("A") + idx)
+
+        rows_xml: list[str] = []
+        all_rows: list[tuple[str | int, ...]] = [cls.SAMPLE_XLSX_HEADERS, *cls.SAMPLE_XLSX_ROWS]
+        for r_idx, row in enumerate(all_rows, start=1):
+            cells: list[str] = []
+            for c_idx, val in enumerate(row):
+                ref = f"{_col_letter(c_idx)}{r_idx}"
+                if isinstance(val, int):
+                    cells.append(f'<c r="{ref}"><v>{val}</v></c>')
+                else:
+                    cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{_esc(str(val))}</t></is></c>')
+            rows_xml.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{''.join(rows_xml)}</sheetData>"
+            "</worksheet>"
+        )
+        content_types = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            "</Types>"
+        )
+        root_rels = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            "</Relationships>"
+        )
+        workbook_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="RevGuard_Sample" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>"
+        )
+        wb_rels = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            "</Relationships>"
+        )
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", content_types)
+            zf.writestr("_rels/.rels", root_rels)
+            zf.writestr("xl/workbook.xml", workbook_xml)
+            zf.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+            zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+        return buf.getvalue()
+
     async def ingest_file(
         self,
         *,
@@ -277,7 +366,17 @@ class IngestService(BaseService):
             req_two = bool(abs(exposure) > 1_000_000 or prio == "P0")
             contract_id = f"CTR-UPL-{method_code}"
             pay_id = f"PAY-UPL-{oid[-5:]}"
+            shp_id = f"SHP-UPL-{oid[-5:]}" if method_code == "COD" else None
+            bnk_id = f"BNK-UPL-{oid[-5:]}" if actual_vnd > 0 else None
             ev_ids = [oid, contract_id, pay_id]
+            if shp_id:
+                ev_ids.append(shp_id)
+            if bnk_id:
+                ev_ids.append(bnk_id)
+
+            vat_registered = bool(merchant_summary["vat_registered"])
+            vat_rate_bps = 800 if vat_registered else 0
+            vat_amount = (payable * vat_rate_bps + 5400) // (10000 + vat_rate_bps) if vat_registered else 0
 
             summary = {
                 "order_id": oid,
@@ -297,10 +396,10 @@ class IngestService(BaseService):
                 "contractual_net_vnd": expected_net,
                 "actual_received_vnd": actual_vnd,
                 "open_exposure_vnd": exposure,
-                "vat_registered": merchant_summary["vat_registered"],
-                "vat_rate_bps": 800 if merchant_summary["vat_registered"] else 0,
-                "vat_base_vnd": payable if merchant_summary["vat_registered"] else 0,
-                "vat_amount_vnd": 0,
+                "vat_registered": vat_registered,
+                "vat_rate_bps": vat_rate_bps,
+                "vat_base_vnd": payable if vat_registered else 0,
+                "vat_amount_vnd": vat_amount,
                 "expected_payout_date": exp_date.isoformat(),
                 "grace_limit_date": grace_date.isoformat(),
                 "overdue_days": overdue_days,
@@ -416,8 +515,33 @@ class IngestService(BaseService):
                 ],
                 "settlements": [],
                 "settlement_lines": [],
-                "bank_lines": [],
-                "cod_shipment": None,
+                "bank_lines": (
+                    [
+                        {
+                            "statement_line_id": bnk_id,
+                            "booking_date": exp_date.isoformat(),
+                            "amount_vnd": actual_vnd,
+                            "direction": "credit",
+                            "end_to_end_id": ext_ref,
+                            "description": f"Ghi có {provider} · {oid} (tệp {filename})",
+                        }
+                    ]
+                    if bnk_id
+                    else []
+                ),
+                "cod_shipment": (
+                    {
+                        "shipment_id": shp_id,
+                        "carrier_code": provider,
+                        "waybill_no": ext_ref,
+                        "delivery_status": "delivered",
+                        "cod_amount_vnd": payable,
+                        "expected_remit_date": exp_date.isoformat(),
+                        "remit_status": "remitted" if actual_vnd >= expected_net else "pending",
+                    }
+                    if shp_id
+                    else None
+                ),
                 "refunds": [],
                 "cash_shortage": None,
                 "ar_subledger": {"open_ar_vnd": exposure},

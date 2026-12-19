@@ -1,5 +1,6 @@
 import { ArrowUpRight, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useI18n } from "../../../providers/I18nProvider";
 import { useSession } from "../../../providers/SessionProvider";
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
@@ -8,6 +9,7 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import { InvestigationDrawer } from "../../investigation/components/InvestigationDrawer";
+import { GuidedExcelWorkbench } from "../components/GuidedExcelWorkbench";
 import { LedgerSummaryStrip } from "../components/LedgerSummaryStrip";
 import { useMerchantWorkspace } from "../hooks";
 
@@ -22,6 +24,10 @@ const SHORT_GOLDEN_VI: Record<string, string> = {
 export function ReconciliationPage() {
   const { locale, t } = useI18n();
   const { session, switchMerchant } = useSession();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [viewMode, setViewMode] = useState<"guided" | "btc">(() =>
+    searchParams.get("mode") === "btc" ? "btc" : "guided",
+  );
   const [query, setQuery] = useState("");
   const [priority, setPriority] = useState("");
   const [channelGroup, setChannelGroup] = useState("");
@@ -30,6 +36,15 @@ export function ReconciliationPage() {
   const [channelSortAsc, setChannelSortAsc] = useState(false);
   const [bottomTab, setBottomTab] = useState<"channels" | "vpbank">("channels");
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
+
+  const handleChangeViewMode = (nextMode: "guided" | "btc") => {
+    setViewMode(nextMode);
+    if (nextMode === "btc") {
+      setSearchParams({ mode: "btc" }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const workspaceQuery = useMerchantWorkspace(session.merchantId, {
     onlyExceptions,
@@ -89,9 +104,34 @@ export function ReconciliationPage() {
             </div>
           ) : null}
         </div>
+
+        <div className="seg-tabs" role="tablist" aria-label="Chế độ làm việc đối soát">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "guided"}
+            className={`seg-tab${viewMode === "guided" ? " is-active" : ""}`}
+            onClick={() => handleChangeViewMode("guided")}
+          >
+            {t("modeGuidedExcel")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "btc"}
+            className={`seg-tab${viewMode === "btc" ? " is-active" : ""}`}
+            onClick={() => handleChangeViewMode("btc")}
+          >
+            {t("modeBtcDataset")}
+          </button>
+        </div>
       </div>
 
-      {workspaceQuery.isError ? (
+      {viewMode === "guided" ? (
+        <GuidedExcelWorkbench />
+      ) : (
+        <>
+          {workspaceQuery.isError ? (
         <div className="banner error" role="alert">
           <span>
             {workspaceQuery.error instanceof ApiClientError
@@ -406,6 +446,8 @@ export function ReconciliationPage() {
         orderId={activeOrderId}
         onClose={() => setActiveOrderId(null)}
       />
+        </>
+      )}
     </>
   );
 }

@@ -69,7 +69,7 @@ const DEFAULT_SESSION: SessionState = {
 };
 
 const DEFAULT_LLM_CONFIG: CustomLLMConfig = {
-  preset: "openai",
+  preset: "offline",
   baseUrl: "https://api.openai.com/v1",
   apiKey: "",
   model: "gpt-4o-mini",

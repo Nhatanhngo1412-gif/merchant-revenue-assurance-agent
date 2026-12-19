@@ -223,6 +223,13 @@ export const OPENAPI_SPEC = {
         responses: { "200": { description: "CSV file" } },
       },
     },
+    "/api/v1/ingest/sample.xlsx": {
+      get: {
+        tags: ["Governance, Audit & Batch Ingest"],
+        summary: "Download 4-scenario sample Excel (.xlsx) workbook for guided walkthrough",
+        responses: { "200": { description: "Excel (.xlsx) file" } },
+      },
+    },
     "/api/v1/merchants/{merchant_id}/ingest": {
       post: {
         tags: ["Governance, Audit & Batch Ingest"],

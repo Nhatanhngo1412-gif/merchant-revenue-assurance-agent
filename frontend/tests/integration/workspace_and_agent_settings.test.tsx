@@ -138,6 +138,143 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
           headers: { "Content-Type": "application/json" },
         });
 
+      if (url.includes("/api/v1/merchants/MCH-018/ingest")) {
+        return jsonResp({
+          batch_id: "BAT-TEST999",
+          merchant_id: "MCH-018",
+          filename: "sample.csv",
+          ingested_count: 2,
+          exception_count: 1,
+          clean_or_wait_count: 1,
+          total_exposure_vnd: 1428250,
+          orders: [
+            {
+              order_id: "ORD-XLSX-904",
+              merchant_id: "MCH-018",
+              merchant_name: "Organic Góc Bếp",
+              channel_code: "WEB",
+              channel_group: "ewallet",
+              channel_group_vi: "Ví điện tử & QR cổng",
+              method_code: "EWALLET",
+              provider_code: "VNPAY",
+              channel_order_ref: "VNPAY-904",
+              order_time: "2026-11-18T09:30:00",
+              customer_payable_vnd: 1450000,
+              contractual_net_vnd: 1428250,
+              actual_received_vnd: 2856500,
+              open_exposure_vnd: -1428250,
+              expected_payout_date: "2026-11-20",
+              overdue_days: 11,
+              root_cause_code: "DUPLICATE_CAPTURE",
+              root_cause_name_vi: "Thu trùng giao dịch / giữ thừa tiền khách",
+              is_exception: true,
+              priority: "P0",
+              requires_two_approvers: true,
+            },
+            {
+              order_id: "ORD-XLSX-902",
+              merchant_id: "MCH-018",
+              merchant_name: "Organic Góc Bếp",
+              channel_code: "WEB",
+              channel_group: "cod",
+              channel_group_vi: "COD (Giao vận)",
+              method_code: "COD",
+              provider_code: "GHTK",
+              channel_order_ref: "GHTK-902",
+              order_time: "2026-12-01T18:40:00",
+              customer_payable_vnd: 420000,
+              contractual_net_vnd: 402700,
+              actual_received_vnd: 0,
+              open_exposure_vnd: 0,
+              expected_payout_date: "2026-12-09",
+              overdue_days: 0,
+              root_cause_code: "IN_TRANSIT",
+              root_cause_name_vi: "Trong hạn quyết toán SLA / sau giờ cut-off 17:00",
+              is_exception: false,
+              priority: "P4",
+              requires_two_approvers: false,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/v1/merchants/MCH-018/orders/ORD-XLSX-904/investigate")) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const createProp = Boolean(body.create_proposal);
+        return jsonResp({
+          investigation: {
+            order_id: "ORD-XLSX-904",
+            merchant_id: "MCH-018",
+            merchant_name: "Organic Góc Bếp",
+            actor: "Nguyễn Lan Anh (Kế toán)",
+            question: "",
+            ai_mode: "deterministic_fallback",
+            prompt_version: "v2.0-hack4biz",
+            rule_version: "btc-v2.1-int-vnd",
+            abstained: false,
+            pii_masked: true,
+            readonly_tools_used: 6,
+            root_cause_code: "DUPLICATE_CAPTURE",
+            root_cause_name_vi: "Thu trùng giao dịch / giữ thừa tiền khách",
+            priority: "P0",
+            is_exception: true,
+            default_owner_vi: "Kế toán cửa hàng",
+            customer_payable_vnd: 1450000,
+            contractual_net_vnd: 1428250,
+            actual_received_vnd: 2856500,
+            open_exposure_vnd: -1428250,
+            expected_payout_date: "2026-11-20",
+            grace_limit_date: "2026-11-23",
+            requires_two_approvers: true,
+            confidence: 0.96,
+            cited_evidence_ids: ["ORD-XLSX-904", "CTR-UPL-EWALLET", "PAY-UPL-X-904", "BNK-UPL-X-904"],
+            summary_vi: "Đơn ORD-XLSX-904 phát hiện thu trùng 1.428.250 ₫ qua VNPAY.",
+            explanation_vi: "Lõi luật xác nhận thực nhận 2.856.500 ₫ vượt mức phải nhận 1.428.250 ₫.",
+            recommended_action_vi: "Hoàn tiền khách hàng sau khi duyệt 2 cấp.",
+            approval_note_vi: "Bắt buộc 2 cấp phê duyệt.",
+            claim_draft_vi: "Đề nghị VNPAY phối hợp hoàn giao dịch trùng ORD-XLSX-904.",
+            tool_trace: [
+              {
+                step: 1,
+                tool_name: "tool_get_order",
+                mode: "READ_ONLY",
+                arguments: { order_id: "ORD-XLSX-904" },
+                status: "ok",
+                duration_ms: 1,
+                cited_records: ["ORD-XLSX-904"],
+                summary: "Đã đọc hồ sơ đơn hàng tải lên",
+                output_preview: { order_id: "ORD-XLSX-904" },
+              },
+              {
+                step: 2,
+                tool_name: "tool_get_bank_txns",
+                mode: "READ_ONLY",
+                arguments: { order_id: "ORD-XLSX-904" },
+                status: "ok",
+                duration_ms: 1,
+                cited_records: ["BNK-UPL-X-904"],
+                summary: "Sao kê ghi có 2.856.500 ₫",
+                output_preview: { statement_line_id: "BNK-UPL-X-904" },
+              },
+            ],
+            llm_metadata: {
+              provider_endpoint: null,
+              model: "deterministic-engine-v2",
+              tool_rounds: 0,
+              total_latency_ms: 2,
+              fallback_reason: null,
+            },
+          },
+          approval: createProp
+            ? {
+                approval_id: "APR-XLSX-904",
+                status: "PENDING",
+                required_approvers: 2,
+              }
+            : null,
+        });
+      }
+
       if (url.includes("/api/v1/merchants/MCH-018/orders/ORD-02186")) {
         return jsonResp({
           summary: {
@@ -310,7 +447,57 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     vi.restoreAllMocks();
   });
 
-  it("renders ledger, blocks claims on P4 after-cutoff order, and runs 8-tool Agent trace on P1 order", async () => {
+  it("opens Blank-Slate 4-step Excel walkthrough by default, runs Rules -> 8-Tool Offline AI -> Maker-Checker", async () => {
+    const user = userEvent.setup();
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/"] });
+    render(
+      <AppProviders queryClient={createAppQueryClient()}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+
+    // Step 0: Blank slate starts at 0 orders and highlights open AI API slot
+    expect(
+      await screen.findByRole("heading", { name: /Web trắng \(0 đơn\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Đã chừa sẵn cổng API AI/i)).toBeInTheDocument();
+
+    // Upload a CSV file -> Step 1 Raw Preview appears before Rules Engine
+    const csvContent = [
+      "order_id,channel,provider,external_ref,order_timestamp,order_value_vnd,actual_received_vnd",
+      "ORD-XLSX-904,ewallet,VNPAY,VNPAY-904,2026-11-18 09:30:00,1450000,2856500",
+      "ORD-XLSX-902,cod,GHTK,GHTK-902,2026-12-01 18:40:00,420000,0",
+    ].join("\n");
+    const file = new File([csvContent], "sample.csv", { type: "text/csv" });
+    const fileInput = screen.getByLabelText(/Chọn tệp bảng kê Excel hoặc CSV/i);
+    await user.upload(fileInput, file);
+
+    expect(await screen.findByText(/BƯỚC 1 · CSV/i)).toBeInTheDocument();
+    expect(screen.getByText(/ORD-XLSX-904/)).toBeInTheDocument();
+
+    // Step 2: Run Deterministic Rules Engine (0% AI)
+    await user.click(
+      screen.getByRole("button", { name: /Bước 2: Chạy Lõi Luật Cố định/i }),
+    );
+    expect(await screen.findByText(/BƯỚC 2 · BAT-TEST999/i)).toBeInTheDocument();
+
+    // Step 3: Run 8-Tool Offline AI Agent on P0 order
+    await user.click(screen.getByRole("button", { name: /Chạy AI Agent/i }));
+    expect(await screen.findByText(/8-TOOL NỘI BỘ \(CHƯA GẮN API AI\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/#1 tool_get_order/)).toBeInTheDocument();
+    expect(screen.getByText(/#2 tool_get_bank_txns/)).toBeInTheDocument();
+
+    // Step 4: Submit to 2-Level Maker-Checker
+    await user.click(
+      screen.getByRole("button", {
+        name: /Bước 4: Trình duyệt Maker-Checker \(2 cấp bắt buộc\)/i,
+      }),
+    );
+    expect(await screen.findByText(/Bước 4 đã tạo hồ sơ/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/APR-XLSX-904/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("switches to 40-merchant BTC ledger, blocks claims on P4 after-cutoff order, and runs 8-tool Agent trace on P1 order", async () => {
     const user = userEvent.setup();
     const router = createMemoryRouter(appRoutes, { initialEntries: ["/"] });
     render(
@@ -321,8 +508,11 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
 
     expect(await screen.findByText(/Organic Góc Bếp/)).toBeInTheDocument();
 
+    // Switch top tab to Kho 40 cửa hàng BTC
+    await user.click(screen.getByRole("tab", { name: /Kho 40 cửa hàng BTC/i }));
+
     // Open P4 after-cutoff order ORD-02186 via golden button -> claim button must be disabled!
-    const waitGoldenBtn = screen.getByRole("button", { name: /ORD-02186 · Sau 17:00/i });
+    const waitGoldenBtn = await screen.findByRole("button", { name: /ORD-02186 · Sau 17:00/i });
     await user.click(waitGoldenBtn);
 
     const lockedBtn = await screen.findByRole("button", {

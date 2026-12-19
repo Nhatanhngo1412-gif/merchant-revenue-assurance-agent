@@ -1,12 +1,18 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { cloudflare } from "@cloudflare/vite-plugin";
 
 const enableCloudflareEdge =
   !process.env.VITEST && process.env.VITE_BUILD_TARGET !== "docker";
 
-export default defineConfig({
-  plugins: [react(), ...(enableCloudflareEdge ? [cloudflare()] : [])],
+export default defineConfig(async () => {
+  const plugins = [react()];
+  if (enableCloudflareEdge) {
+    const { cloudflare } = await import("@cloudflare/vite-plugin");
+    const cf = cloudflare();
+    plugins.push(...(Array.isArray(cf) ? cf : [cf]));
+  }
+  return {
+    plugins,
   build: {
     rollupOptions: {
       output: {
@@ -34,10 +40,11 @@ export default defineConfig({
       },
     },
   },
-  test: {
-    globals: true,
-    environment: "jsdom",
-    setupFiles: "./tests/setup.ts",
-    css: true,
-  },
+    test: {
+      globals: true,
+      environment: "jsdom",
+      setupFiles: "./tests/setup.ts",
+      css: true,
+    },
+  };
 });
