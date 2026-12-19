@@ -181,10 +181,7 @@ class IngestService(BaseService):
 
         def _esc(val: str) -> str:
             return (
-                val.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace('"', "&quot;")
+                val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
             )
 
         def _col_letter(idx: int) -> str:

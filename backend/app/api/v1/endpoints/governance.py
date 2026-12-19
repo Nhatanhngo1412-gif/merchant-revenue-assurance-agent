@@ -82,9 +82,7 @@ async def download_sample_xlsx() -> Response:
     return Response(
         content=IngestService.build_sample_xlsx_bytes(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": 'attachment; filename="revguard_sample_orders_4_scenarios.xlsx"'
-        },
+        headers={"Content-Disposition": 'attachment; filename="revguard_sample_orders_4_scenarios.xlsx"'},
     )
 
 
