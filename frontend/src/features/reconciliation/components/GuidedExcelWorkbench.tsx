@@ -24,10 +24,8 @@ import { Link } from "react-router-dom";
 import { useAgentConfig } from "../../../providers/AgentConfigProvider";
 import { useI18n } from "../../../providers/I18nProvider";
 import { useSession } from "../../../providers/SessionProvider";
-import {
-  parseSpreadsheetPreview,
-  SpreadsheetPreviewResult,
-} from "../../../shared/files/spreadsheetPreview";
+import { useWorkbench } from "../../../providers/WorkbenchProvider";
+import { parseSpreadsheetPreview } from "../../../shared/files/spreadsheetPreview";
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { Checkbox } from "../../../shared/ui/Checkbox";
@@ -40,27 +38,10 @@ import {
   useUploadBatchMutation,
   useUploadBtcBundleMutation,
 } from "../../ingest/hooks";
-import { IngestBatchResponse, IngestBundleResponse } from "../../ingest/types";
 import { InvestigationDrawer } from "../../investigation/components/InvestigationDrawer";
 import { useInvestigateOrderMutation } from "../../investigation/hooks";
-import { InvestigationPayload } from "../../investigation/types";
 import { useMerchantWorkspace } from "../hooks";
 import { LedgerOrderRow } from "../types";
-
-interface CreatedApprovalCard {
-  approvalId: string;
-  orderId: string;
-  status: string;
-  requiredApprovers: number;
-}
-
-interface BtcBundleDraft {
-  files: File[];
-  fileNames: string[];
-  hasSqlite: boolean;
-  hasSalesOrders: boolean;
-  totalKb: number;
-}
 
 const CHANNEL_LABEL_VI: Record<string, string> = {
   cod: "Giao hàng thu hộ",
@@ -155,27 +136,39 @@ export function GuidedExcelWorkbench() {
 
   const [isDragging, setIsDragging] = useState(false);
 
-  // Single quick Excel/CSV state
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [singlePreview, setSinglePreview] = useState<SpreadsheetPreviewResult | null>(null);
-  const [singleResult, setSingleResult] = useState<IngestBatchResponse | null>(null);
+  // Persisted across sidebar tabs (and same-tab refresh) via WorkbenchProvider
+  const {
+    selectedFile,
+    setSelectedFile,
+    singlePreview,
+    setSinglePreview,
+    singleResult,
+    setSingleResult,
+    btcDraft,
+    setBtcDraft,
+    btcResult,
+    setBtcResult,
+    query,
+    setQuery,
+    priority,
+    setPriority,
+    channelGroup,
+    setChannelGroup,
+    onlyExceptions,
+    setOnlyExceptions,
+    bottomTab,
+    setBottomTab,
+    activeOrderId,
+    setActiveOrderId,
+    investigation,
+    setInvestigation,
+    createdApproval,
+    setCreatedApproval,
+    expandedTraceStep,
+    setExpandedTraceStep,
+    resetWorkbenchState,
+  } = useWorkbench();
 
-  // Multi-file BTC dataset folder state
-  const [btcDraft, setBtcDraft] = useState<BtcBundleDraft | null>(null);
-  const [btcResult, setBtcResult] = useState<IngestBundleResponse | null>(null);
-
-  // Filters for BTC bundle Step 2 ledger
-  const [query, setQuery] = useState("");
-  const [priority, setPriority] = useState("");
-  const [channelGroup, setChannelGroup] = useState("");
-  const [onlyExceptions, setOnlyExceptions] = useState(false);
-  const [bottomTab, setBottomTab] = useState<"vpbank" | "channels">("vpbank");
-
-  // Step 3 & Step 4 inline state
-  const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
-  const [investigation, setInvestigation] = useState<InvestigationPayload | null>(null);
-  const [createdApproval, setCreatedApproval] = useState<CreatedApprovalCard | null>(null);
-  const [expandedTraceStep, setExpandedTraceStep] = useState<number | null>(null);
   const [copiedClaim, setCopiedClaim] = useState(false);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -279,19 +272,7 @@ export function GuidedExcelWorkbench() {
 
   const handleResetToBlank = () => {
     const hadSingle = Boolean(singleResult);
-    setSelectedFile(null);
-    setSinglePreview(null);
-    setSingleResult(null);
-    setBtcDraft(null);
-    setBtcResult(null);
-    setActiveOrderId(null);
-    setInvestigation(null);
-    setCreatedApproval(null);
-    setExpandedTraceStep(null);
-    setQuery("");
-    setPriority("");
-    setChannelGroup("");
-    setOnlyExceptions(false);
+    resetWorkbenchState();
     setErrorMsg(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (folderInputRef.current) folderInputRef.current.value = "";

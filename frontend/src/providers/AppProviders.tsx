@@ -5,6 +5,7 @@ import { AgentConfigProvider } from "./AgentConfigProvider";
 import { I18nProvider } from "./I18nProvider";
 import { SessionProvider } from "./SessionProvider";
 import { ThemeProvider } from "./ThemeProvider";
+import { WorkbenchProvider } from "./WorkbenchProvider";
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -20,7 +21,9 @@ export function AppProviders({ children, queryClient }: AppProvidersProps) {
       <ThemeProvider>
         <I18nProvider>
           <SessionProvider>
-            <AgentConfigProvider>{children}</AgentConfigProvider>
+            <AgentConfigProvider>
+              <WorkbenchProvider>{children}</WorkbenchProvider>
+            </AgentConfigProvider>
           </SessionProvider>
         </I18nProvider>
       </ThemeProvider>

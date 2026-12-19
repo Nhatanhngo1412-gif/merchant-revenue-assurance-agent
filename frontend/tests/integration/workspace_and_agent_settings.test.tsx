@@ -127,6 +127,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
 
   beforeEach(() => {
     capturedHeaders.length = 0;
+    window.sessionStorage.clear();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       const hdrs = (init?.headers ?? {}) as Record<string, string>;
@@ -404,6 +405,14 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
         });
       }
 
+      if (url.includes("/api/v1/merchants/MCH-018/approvals")) {
+        return jsonResp({
+          merchant_id: "MCH-018",
+          count: 0,
+          approvals: [],
+        });
+      }
+
       if (url.includes("/api/v1/merchants/MCH-018/workspace")) {
         return jsonResp(MOCK_WORKSPACE);
       }
@@ -564,6 +573,19 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       name: /Chưa cần khiếu nại/i,
     });
     expect(lockedBtn).toBeDisabled();
+
+    // Close drawer, navigate to Approvals tab, then return to Đối soát -> uploaded BTC data MUST persist!
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("link", { name: /Duyệt xử lý/i }));
+    expect(await screen.findByRole("heading", { name: /Duyệt xử lý/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /Đối soát/i }));
+    expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
+    expect(screen.getByText(/1\. Đối chiếu vận đơn giao hàng/i)).toBeInTheDocument();
+
+    // Explicit reset clears back to blank Step 1
+    await user.click(screen.getByRole("button", { name: /Làm mới từ đầu/i }));
+    expect(await screen.findByText(/Chưa có đơn hàng nào/i)).toBeInTheDocument();
   });
 
   it("configures custom Gemini API in Settings tab, probes live tool-calling, and toggles VI/EN", async () => {
