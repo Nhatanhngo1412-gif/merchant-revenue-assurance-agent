@@ -683,7 +683,9 @@ export function GuidedExcelWorkbench() {
                         <button
                           type="button"
                           className={`btn btn-sm btn-has-icon${
-                            isSelected || row.priority === "P0" ? " btn-primary" : ""
+                            isSelected || (!activeOrderId && row.priority === "P0")
+                              ? " btn-primary"
+                              : ""
                           }`}
                           disabled={investigateMutation.isPending}
                           onClick={() => void handleRunAgentOnOrder(row, false)}
