@@ -44,14 +44,12 @@ export async function apiRequest<T>(
     const llm = tokenStore.getLLMConfig();
     if (llm.preset === "offline") {
       headers["X-RevGuard-LLM-Mode"] = "offline";
-    } else {
+    } else if (llm.apiKey.trim()) {
       headers["X-RevGuard-LLM-Base-Url"] = llm.baseUrl;
       headers["X-RevGuard-LLM-Model"] = llm.model;
       headers["X-RevGuard-LLM-Temperature"] = String(llm.temperature);
       headers["X-RevGuard-LLM-Max-Rounds"] = String(llm.maxToolRounds);
-      if (llm.apiKey.trim()) {
-        headers["X-RevGuard-LLM-Key"] = llm.apiKey.trim();
-      }
+      headers["X-RevGuard-LLM-Key"] = llm.apiKey.trim();
     }
   }
 

@@ -69,10 +69,10 @@ const DEFAULT_SESSION: SessionState = {
 };
 
 const DEFAULT_LLM_CONFIG: CustomLLMConfig = {
-  preset: "offline",
-  baseUrl: "https://api.openai.com/v1",
+  preset: "custom",
+  baseUrl: "https://api.xah.io/v1",
   apiKey: "",
-  model: "gpt-4o-mini",
+  model: "dungcsnd113/deepseek-v4.1-flash-1214",
   temperature: 0,
   maxToolRounds: 5,
 };

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useAgentSpec } from "../features/agent-settings/hooks";
 import { useApprovals } from "../features/approvals/hooks";
 import { useMerchantDirectory } from "../features/reconciliation/hooks";
 import { useAgentConfig } from "../providers/AgentConfigProvider";
@@ -37,8 +38,11 @@ export function WorkspaceShell() {
   const { locale, toggleLocale, t } = useI18n();
   const { session, switchMerchant, switchRole } = useSession();
   const { isLiveConfigured } = useAgentConfig();
+  const agentSpecQuery = useAgentSpec();
   const merchantsQuery = useMerchantDirectory();
   const approvalsQuery = useApprovals(session.merchantId);
+  const effectiveLive =
+    isLiveConfigured || Boolean(agentSpecQuery.data?.model_parameters?.has_api_key);
 
   const pendingApprovals = useMemo(
     () =>
@@ -173,10 +177,10 @@ export function WorkspaceShell() {
                 <span>{t("tabAgentSettings")}</span>
               </span>
               <span
-                className={`nav-engine-tag${isLiveConfigured ? " is-live" : ""}`}
+                className={`nav-engine-tag${effectiveLive ? " is-live" : ""}`}
                 translate="no"
               >
-                {isLiveConfigured ? (
+                {effectiveLive ? (
                   <>
                     <span className="nav-live-dot" aria-hidden="true" />
                     Live

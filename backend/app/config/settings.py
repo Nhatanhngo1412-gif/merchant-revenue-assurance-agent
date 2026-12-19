@@ -18,7 +18,12 @@ class AppSettings(BaseSettings):
     """Centralized typed settings for Local, Docker PostgreSQL, and Cloudflare Workers + D1."""
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=(
+            ".env",
+            "../.env",
+            str(_default_repo_root() / "backend" / ".env"),
+            str(_default_repo_root() / ".env"),
+        ),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -42,7 +47,7 @@ class AppSettings(BaseSettings):
     llm_top_p: float = 1.0
     llm_max_tokens: int = 1200
     llm_max_tool_rounds: int = 5
-    llm_timeout_seconds: float = 22.0
+    llm_timeout_seconds: float = 35.0
 
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
 

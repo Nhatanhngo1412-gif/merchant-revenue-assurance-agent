@@ -132,6 +132,16 @@ export function AgentSettingsPage() {
         <div className={`banner ${statusBanner.kind}`} role="alert">
           <span>{statusBanner.text}</span>
         </div>
+      ) : Boolean(specQuery.data?.model_parameters?.has_api_key) && !llmConfig.apiKey ? (
+        <div className="banner success" role="status">
+          <span>
+            <strong>AI API máy chủ đang hoạt động (Live 8-Tool):</strong>{" "}
+            <span className="mono" translate="no">
+              {String(specQuery.data?.model_parameters?.active_model ?? draft.model)}
+            </span>{" "}
+            — không cần dán lại Key. Muốn dùng khóa riêng khác, chỉ cần điền bên dưới để ghi đè theo phiên.
+          </span>
+        </div>
       ) : draft.preset === "offline" ? (
         <div className="banner success" role="status">
           <span>

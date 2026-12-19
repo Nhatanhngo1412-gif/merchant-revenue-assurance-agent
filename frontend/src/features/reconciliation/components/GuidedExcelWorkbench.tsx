@@ -29,6 +29,7 @@ import {
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
+import { useAgentSpec } from "../../agent-settings/hooks";
 import { getSampleCsvUrl, getSampleXlsxUrl } from "../../ingest/api";
 import { useUploadBatchMutation } from "../../ingest/hooks";
 import { IngestBatchResponse } from "../../ingest/types";
@@ -60,6 +61,12 @@ export function GuidedExcelWorkbench() {
   const { locale } = useI18n();
   const { session, switchRole } = useSession();
   const { llmConfig, isLiveConfigured } = useAgentConfig();
+  const agentSpecQuery = useAgentSpec();
+  const serverHasKey = Boolean(agentSpecQuery.data?.model_parameters?.has_api_key);
+  const effectiveLive = isLiveConfigured || serverHasKey;
+  const activeModelName = isLiveConfigured
+    ? llmConfig.model
+    : String(agentSpecQuery.data?.model_parameters?.active_model || llmConfig.model);
   const canUpload = session.role === "merchant_accountant" || session.role === "merchant_owner";
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -249,8 +256,8 @@ export function GuidedExcelWorkbench() {
       title: "AI Agent (8 Tools)",
       desc: investigation
         ? `${investigation.readonly_tools_used} tool · ${investigation.order_id}`
-        : isLiveConfigured
-          ? `Live · ${llmConfig.model}`
+        : effectiveLive
+          ? `Live · ${activeModelName.split("/").pop() ?? activeModelName}`
           : "8-Tool nội bộ",
       done: Boolean(createdApproval),
       active: currentStage === 3,
@@ -291,11 +298,11 @@ export function GuidedExcelWorkbench() {
       <div className="ai-slot-bar">
         <div className="ai-slot-info">
           <Bot size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
-          {isLiveConfigured ? (
+          {effectiveLive ? (
             <span>
               <strong>AI API đang kết nối:</strong>{" "}
               <span className="mono" translate="no">
-                {llmConfig.model}
+                {activeModelName}
               </span>{" "}
               (8 công cụ chỉ đọc, 0% can thiệp tính tiền).
             </span>
@@ -309,7 +316,7 @@ export function GuidedExcelWorkbench() {
         <div className="ai-slot-actions">
           <Link to="/settings" className="btn btn-sm btn-has-icon">
             <Settings2 size={13} aria-hidden="true" />
-            {isLiveConfigured ? "Đổi API AI" : "Cắm API Key AI sau"}
+            {effectiveLive ? "Đổi API AI" : "Cắm API Key AI sau"}
           </Link>
           {selectedFile || batchResult ? (
             <button
