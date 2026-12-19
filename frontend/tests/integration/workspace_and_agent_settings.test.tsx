@@ -138,6 +138,28 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
           headers: { "Content-Type": "application/json" },
         });
 
+      if (url.includes("/api/v1/merchants/MCH-018/ingest-bundle")) {
+        return jsonResp({
+          batch_id: "BTC-TEST2400",
+          mode: "btc_bundle",
+          files_received: ["sales_orders.csv", "payments.csv", "bank_statement.csv"],
+          file_stats: [
+            { filename: "sales_orders.csv", table: "sales_orders", rows: 2400 },
+            { filename: "payments.csv", table: "payments", rows: 2397 },
+            { filename: "bank_statement.csv", table: "bank_statement", rows: 2019 },
+          ],
+          total_merchants: 40,
+          total_orders: 2400,
+          total_exceptions: 210,
+          merchant_id: "MCH-018",
+          workspace: MOCK_WORKSPACE,
+        });
+      }
+
+      if (url.includes("/api/v1/merchants/MCH-018/uploaded-orders")) {
+        return jsonResp({ merchant_id: "MCH-018", removed_count: 2 });
+      }
+
       if (url.includes("/api/v1/merchants/MCH-018/ingest")) {
         return jsonResp({
           batch_id: "BAT-TEST999",
@@ -462,14 +484,14 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     ).toBeInTheDocument();
     expect(screen.getByText(/Trợ lý AI đang chạy chế độ nội bộ/i)).toBeInTheDocument();
 
-    // Upload a CSV file -> Step 1 Raw Preview appears before Rules Engine
+    // Upload a single CSV file -> Step 1 Raw Preview appears before Rules Engine
     const csvContent = [
       "order_id,channel,provider,external_ref,order_timestamp,order_value_vnd,actual_received_vnd",
-      "ORD-XLSX-904,ewallet,VNPAY,VNPAY-904,2026-11-18 09:30:00,1450000,2856500",
+      "ORD-XLSX-904,ewallet,VNPAY,VNPAY-904,2026-11-18 09:30:00,1450000,2874480",
       "ORD-XLSX-902,cod,GHTK,GHTK-902,2026-12-01 18:40:00,420000,0",
     ].join("\n");
     const file = new File([csvContent], "sample.csv", { type: "text/csv" });
-    const fileInput = screen.getByLabelText(/Chọn file bảng kê Excel hoặc CSV/i);
+    const fileInput = screen.getByLabelText(/Chọn file bảng kê Excel, nhiều file CSV hoặc tệp SQLite/i);
     await user.upload(fileInput, file);
 
     expect(await screen.findByText(/Bước 1 · CSV/i)).toBeInTheDocument();
@@ -497,7 +519,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     expect(screen.getAllByText(/APR-XLSX-904/).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("switches to 40-merchant BTC ledger, blocks claims on P4 after-cutoff order, and runs 8-tool Agent trace on P1 order", async () => {
+  it("uploads multi-file BTC dataset folder from blank slate, runs 13-table compilation, blocks P4 claim, and runs AI on ORD-00047", async () => {
     const user = userEvent.setup();
     const router = createMemoryRouter(appRoutes, { initialEntries: ["/"] });
     render(
@@ -507,33 +529,41 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     );
 
     expect(await screen.findByText(/Organic Góc Bếp/)).toBeInTheDocument();
+    // Old 40-merchant static tab must be removed!
+    expect(screen.queryByRole("tab", { name: /Dữ liệu mẫu 40 cửa hàng/i })).not.toBeInTheDocument();
 
-    // Switch top tab to Dữ liệu mẫu 40 cửa hàng
-    await user.click(screen.getByRole("tab", { name: /Dữ liệu mẫu 40 cửa hàng/i }));
+    // Upload multiple BTC CSV files via folder/multi-file input
+    const btcFiles = [
+      new File(["order_id\nORD-00047"], "sales_orders.csv", { type: "text/csv" }),
+      new File(["payment_id\nPAY-000045"], "payments.csv", { type: "text/csv" }),
+      new File(["statement_line_id\nBNK-0001"], "bank_statement.csv", { type: "text/csv" }),
+    ];
+    const fileInput = screen.getByLabelText(/Chọn file bảng kê Excel, nhiều file CSV hoặc tệp SQLite/i);
+    await user.upload(fileInput, btcFiles);
 
-    // Open P4 after-cutoff order ORD-02186 via golden button -> claim button must be disabled!
-    const waitGoldenBtn = await screen.findByRole("button", { name: /ORD-02186 · Sau 17h/i });
-    await user.click(waitGoldenBtn);
+    // Step 1 BTC bundle checklist appears
+    expect(await screen.findByText(/Bước 1 · Bộ dữ liệu BTC/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 tệp đã nhận diện/i)).toBeInTheDocument();
 
+    // Step 2: Compile BTC bundle -> shows 40-merchant workspace + VPBank Fit + golden chips
+    await user.click(
+      screen.getByRole("button", { name: /Bước 2: Ghép bảng & soát tiền theo hợp đồng/i }),
+    );
+    expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
+    expect(screen.getByText(/VPBank MerchantQR/i)).toBeInTheDocument();
+
+    // Click P1 golden case ORD-00047 -> runs AI inline and shows 8-tool checklist
+    await user.click(screen.getByRole("button", { name: /ORD-00047 · Trễ tiền thu hộ/i }));
+    expect(await screen.findByText(/AI đang hoạt động/i)).toBeInTheDocument();
+    expect(screen.getByText(/1\. Đối chiếu vận đơn giao hàng/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Lấy kết quả chênh lệch đã tính/i)).toBeInTheDocument();
+
+    // Open P4 ORD-02186 in 5-stage Drawer -> claim button must be disabled!
+    await user.click(screen.getByRole("button", { name: /^ORD-02186$/ }));
     const lockedBtn = await screen.findByRole("button", {
       name: /Chưa cần khiếu nại/i,
     });
     expect(lockedBtn).toBeDisabled();
-
-    // Close drawer and investigate P1 COD order ORD-00047
-    await user.click(screen.getByRole("button", { name: /Đóng/i }));
-    await user.click(screen.getByRole("button", { name: /ORD-00047 · Trễ tiền thu hộ/i }));
-
-    const runBtn = await screen.findByRole("button", {
-      name: /Nhờ AI tra cứu chứng từ/i,
-    });
-    await user.click(runBtn);
-
-    expect(
-      await screen.findByText(/AI trực tiếp · gpt-4o-mini/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/#1 tool_get_carrier_cod/)).toBeInTheDocument();
-    expect(screen.getByText(/#2 tool_get_reconciliation_verdict/)).toBeInTheDocument();
   });
 
   it("configures custom Gemini API in Settings tab, probes live tool-calling, and toggles VI/EN", async () => {

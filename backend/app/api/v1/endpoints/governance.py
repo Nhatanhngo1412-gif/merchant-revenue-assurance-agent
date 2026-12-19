@@ -100,3 +100,29 @@ async def ingest_orders_file(
         filename=file.filename or "upload.csv",
         raw_bytes=raw_bytes,
     )
+
+
+@router.post("/merchants/{merchant_id}/ingest-bundle")
+async def ingest_btc_dataset_bundle(
+    merchant_id: str,
+    files: list[UploadFile] = File(...),
+    actor: ActorContext = Depends(get_actor_context),
+    service: IngestService = Depends(get_ingest_service),
+) -> dict[str, Any]:
+    uploaded: list[tuple[str, bytes]] = []
+    for item in files:
+        uploaded.append((item.filename or "unknown.csv", await item.read()))
+    return await service.ingest_btc_bundle(
+        actor=actor,
+        merchant_id=merchant_id,
+        uploaded_files=uploaded,
+    )
+
+
+@router.delete("/merchants/{merchant_id}/uploaded-orders")
+async def clear_uploaded_trial_orders(
+    merchant_id: str,
+    actor: ActorContext = Depends(get_actor_context),
+    service: IngestService = Depends(get_ingest_service),
+) -> dict[str, Any]:
+    return await service.clear_uploaded_orders(actor=actor, merchant_id=merchant_id)

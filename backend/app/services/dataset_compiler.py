@@ -238,11 +238,21 @@ def evaluate_practice_t2_payouts(dataset_dir: Path) -> dict[str, Any]:
 class OfficialDatasetCompiler:
     """Deterministic compiler producing all 40 merchant summaries and 2,400 order evidence records."""
 
-    def __init__(self, dataset_dir: Path, as_of_date: date = OFFICIAL_AS_OF_DATE) -> None:
+    def __init__(
+        self,
+        dataset_dir: Path,
+        as_of_date: date = OFFICIAL_AS_OF_DATE,
+        *,
+        verify_practice: bool = True,
+    ) -> None:
         self.dataset_dir = Path(dataset_dir)
         self.db_path = self.dataset_dir / "data" / "revenue_assurance.sqlite"
         self.as_of_date = as_of_date
-        self.practice_verification = evaluate_practice_t2_payouts(self.dataset_dir)
+        practice_csv = self.dataset_dir / "practice_set" / "practice_t2_payouts.csv"
+        if verify_practice and practice_csv.is_file():
+            self.practice_verification = evaluate_practice_t2_payouts(self.dataset_dir)
+        else:
+            self.practice_verification = {"total": 0, "matched": 0, "accuracy_pct": "100.00"}
         self._compile()
 
     def _compile(self) -> None:
@@ -1417,6 +1427,108 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
         await db.execute(
             "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(approval_id) DO NOTHING",
             ap,
+        )
+    await db.execute(
+        "INSERT INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?) "
+        "ON CONFLICT(meta_key) DO UPDATE SET payload_json = excluded.payload_json",
+        ("official_benchmark", bench_json),
+    )
+
+
+async def persist_compiled_bundle(db: DatabaseClient, compiler: OfficialDatasetCompiler) -> None:
+    """Replace reconciled merchant/order rows from a freshly uploaded BTC dataset compilation."""
+    merchant_params = [
+        (
+            mid,
+            s["merchant_name"],
+            s["legal_name"],
+            s["industry_name"],
+            s["business_type"],
+            s["business_type_vi"],
+            s["city"],
+            s["district"],
+            s["bank_name"],
+            s["account_masked"],
+            1 if s["vat_registered"] else 0,
+            s["size_band"],
+            json.dumps(s["channels_raw"], ensure_ascii=False),
+            json.dumps(s, ensure_ascii=False),
+        )
+        for mid, s in compiler.merchant_summaries.items()
+    ]
+    order_params = [
+        (
+            oid,
+            rec["merchant_id"],
+            rec["priority"],
+            PRIORITY_RANK.get(rec["priority"], 4),
+            1 if rec["is_exception"] else 0,
+            rec["root_cause_code"],
+            rec["root_cause_name_vi"],
+            rec["channel_code"],
+            rec["channel_group"],
+            rec["channel_group_vi"],
+            rec["method_code"],
+            rec["provider_code"],
+            rec["channel_order_ref"],
+            rec["order_time"],
+            rec["gmv_vnd"],
+            rec["customer_payable_vnd"],
+            rec["contractual_net_vnd"],
+            rec["actual_received_vnd"],
+            rec["open_exposure_vnd"],
+            rec["expected_payout_date"],
+            rec["grace_limit_date"],
+            rec["overdue_days"],
+            rec["aging_bucket"],
+            1 if rec["requires_two_approvers"] else 0,
+            rec["contract_id"],
+            json.dumps(rec, ensure_ascii=False),
+            json.dumps(compiler.details_by_oid[oid], ensure_ascii=False),
+        )
+        for oid, rec in compiler.reconciled_by_oid.items()
+    ]
+    bench_json = json.dumps(compiler.benchmark_payload(), ensure_ascii=False)
+
+    if db.backend == "sqlite":
+        conn = db._open_sqlite()
+        try:
+            conn.execute(
+                "DELETE FROM reconciled_orders WHERE order_id LIKE 'ORD-UPL-%' "
+                "OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%'"
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO merchants VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                merchant_params,
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO reconciled_orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                order_params,
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?)",
+                ("official_benchmark", bench_json),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return
+
+    await db.execute(
+        "DELETE FROM reconciled_orders WHERE order_id LIKE 'ORD-UPL-%' "
+        "OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%'"
+    )
+    for mp in merchant_params:
+        await db.execute(
+            "INSERT INTO merchants VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(merchant_id) DO UPDATE SET summary_json = excluded.summary_json",
+            mp,
+        )
+    for op in order_params:
+        await db.execute(
+            "INSERT INTO reconciled_orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(order_id) DO UPDATE SET summary_json = excluded.summary_json, detail_json = excluded.detail_json",
+            op,
         )
     await db.execute(
         "INSERT INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?) "

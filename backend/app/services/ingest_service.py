@@ -10,12 +10,18 @@ import csv
 import io
 import json
 import re
+import shutil
+import sqlite3
+import tempfile
 import zipfile
 from datetime import UTC, date, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
+from app.config.settings import get_settings
 from app.core.exceptions import DomainValidationError, ResourceNotFoundError, RolePermissionError
 from app.models.base import ActorContext
 from app.services.base_service import BaseService
@@ -27,6 +33,8 @@ from app.services.contract_math import (
     mask_phone,
     round_bps_vnd,
 )
+from app.services.dataset_compiler import OfficialDatasetCompiler, persist_compiled_bundle
+from app.services.workspace_service import WorkspaceService
 
 _HEADER_ALIASES: dict[str, str] = {
     "order_id": "order_id",
@@ -82,6 +90,73 @@ _CHANNEL_GROUP_VI: dict[str, str] = {
     "cod": "COD (Giao vận)",
     "marketplace": "Sàn TMĐT & Giao đồ ăn",
 }
+
+_BTC_CSV_TO_TABLE: dict[str, str] = {
+    "merchants.csv": "merchants",
+    "sales_orders.csv": "sales_orders",
+    "order_lines.csv": "order_lines",
+    "payments.csv": "payments",
+    "refunds.csv": "refunds",
+    "cod_shipments.csv": "cod_shipments",
+    "settlements.csv": "settlements",
+    "settlement_lines.csv": "settlement_lines",
+    "bank_accounts.csv": "bank_accounts",
+    "bank_statement.csv": "bank_statement",
+    "ar_subledger.csv": "ar_subledger",
+    "gl_journal.csv": "gl_journal",
+    "cash_drawer_daily.csv": "cash_drawer_daily",
+    "ops_tickets.csv": "ops_tickets",
+    "merchant_provider_contracts.csv": "merchant_provider_contracts",
+    "root_causes.csv": "root_causes",
+    "sla_policies.csv": "sla_policies",
+    "chart_of_accounts.csv": "chart_of_accounts",
+}
+
+
+@lru_cache(maxsize=4)
+def _load_reference_contracts(dataset_dir_str: str) -> list[dict[str, str]]:
+    csv_path = Path(dataset_dir_str) / "reference" / "merchant_provider_contracts.csv"
+    if not csv_path.is_file():
+        return []
+    with csv_path.open(encoding="utf-8-sig") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _lookup_real_contract(
+    merchant_id: str,
+    provider_code: str,
+    method_code: str,
+    tx_date_iso: str,
+) -> dict[str, Any] | None:
+    """Resolve active contract fee/SLA from reference/merchant_provider_contracts.csv."""
+    contracts = _load_reference_contracts(str(get_settings().resolved_dataset_dir()))
+    prov_upper = provider_code.strip().upper()
+    method_aliases = {method_code.upper()}
+    if method_code.upper() == "EWALLET":
+        method_aliases.add("QR_GATEWAY")
+    matches: list[dict[str, str]] = []
+    for row in contracts:
+        if row.get("merchant_id") != merchant_id:
+            continue
+        if (row.get("provider_code") or "").strip().upper() != prov_upper:
+            continue
+        if (row.get("method_code") or "").strip().upper() not in method_aliases:
+            continue
+        eff_from = (row.get("effective_from") or "0000-01-01").strip()
+        eff_to = (row.get("effective_to") or "9999-12-31").strip()
+        if eff_from <= tx_date_iso <= eff_to:
+            matches.append(row)
+    if not matches:
+        return None
+    dom = [m for m in matches if "DOM" in (m.get("rail_code") or "").upper()]
+    chosen = dom[0] if dom else matches[0]
+    return {
+        "contract_id": chosen["contract_id"],
+        "percent_bps": int(chosen.get("percent_bps") or 0),
+        "fixed_fee_vnd": int(chosen.get("fixed_fee_vnd") or 0),
+        "sla_days": int(chosen.get("payout_sla_business_days") or 0),
+        "cutoff_hour": int(chosen.get("cutoff_hour") or 17),
+    }
 
 
 def _parse_xlsx_bytes(raw_bytes: bytes) -> list[dict[str, Any]]:
@@ -170,9 +245,9 @@ class IngestService(BaseService):
     SAMPLE_XLSX_ROWS: tuple[tuple[str | int, ...], ...] = (
         ("ORD-XLSX-901", "cod", "GHTK", "GHTK-901", "2026-11-10 14:20:00", 650000, 0),
         ("ORD-XLSX-902", "cod", "GHTK", "GHTK-902", "2026-12-01 18:40:00", 420000, 0),
-        ("ORD-XLSX-903", "card", "VPBANK_POS", "POS-903", "2026-11-20 11:15:00", 1250000, 1205000),
-        ("ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2856500),
-        ("ORD-XLSX-905", "vietqr", "VPBANK_QR", "QR-905", "2026-11-25 10:15:00", 320000, 320000),
+        ("ORD-XLSX-903", "card", "ONEPAY", "POS-903", "2026-11-20 11:15:00", 1250000, 1203000),
+        ("ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2874480),
+        ("ORD-XLSX-905", "vietqr", "VIETQR", "QR-905", "2026-11-25 10:15:00", 320000, 320000),
     )
 
     @classmethod
@@ -302,10 +377,16 @@ class IngestService(BaseService):
             )
             actual_vnd = as_int_vnd(mapped["actual_received_vnd"]) if has_actual_col else 0
 
-            fee_vnd = round_bps_vnd(payable, fee_bps) + fixed_fee
+            real_contract = _lookup_real_contract(merchant_id, provider, method_code, ts.date().isoformat())
+            eff_fee_bps = real_contract["percent_bps"] if real_contract else fee_bps
+            eff_fixed_fee = real_contract["fixed_fee_vnd"] if real_contract else fixed_fee
+            eff_sla_days = real_contract["sla_days"] if real_contract else sla_days
+            eff_cutoff_hour = real_contract["cutoff_hour"] if real_contract else 17
+
+            fee_vnd = round_bps_vnd(payable, eff_fee_bps) + eff_fixed_fee
             expected_net = payable - fee_vnd
-            base_d = btc_base_date(ts, 17)
-            exp_date = add_business_days_vn(base_d, sla_days)
+            base_d = btc_base_date(ts, eff_cutoff_hour)
+            exp_date = add_business_days_vn(base_d, eff_sla_days)
             grace_date = add_business_days_vn(exp_date, 1)
 
             in_grace = as_of <= grace_date
@@ -361,7 +442,7 @@ class IngestService(BaseService):
                 )
 
             req_two = bool(abs(exposure) > 1_000_000 or prio == "P0")
-            contract_id = f"CTR-UPL-{method_code}"
+            contract_id = real_contract["contract_id"] if real_contract else f"CTR-UPL-{method_code}"
             pay_id = f"PAY-UPL-{oid[-5:]}"
             shp_id = f"SHP-UPL-{oid[-5:]}" if method_code == "COD" else None
             bnk_id = f"BNK-UPL-{oid[-5:]}" if actual_vnd > 0 else None
@@ -490,10 +571,10 @@ class IngestService(BaseService):
                     "contract_id": contract_id,
                     "provider_code": provider,
                     "method_code": method_code,
-                    "percent_bps": fee_bps,
-                    "fixed_fee_vnd": fixed_fee,
-                    "cutoff_hour": 17,
-                    "sla_business_days": sla_days,
+                    "percent_bps": eff_fee_bps,
+                    "fixed_fee_vnd": eff_fixed_fee,
+                    "cutoff_hour": eff_cutoff_hour,
+                    "sla_business_days": eff_sla_days,
                 },
                 "payments": [
                     {
@@ -590,4 +671,185 @@ class IngestService(BaseService):
             "clean_or_wait_count": sum(1 for s in ingested_summaries if not s["is_exception"]),
             "total_exposure_vnd": total_exposure,
             "orders": ingested_summaries,
+        }
+
+    async def clear_uploaded_orders(self, *, actor: ActorContext, merchant_id: str) -> dict[str, Any]:
+        """Remove single-file trial uploads for this merchant without touching official BTC rows."""
+        await self.reconciliation.enforce_tenant_scope(actor, merchant_id)
+        if not actor.permissions.get("can_upload"):
+            raise RolePermissionError("Vai trò hiện tại không có quyền dọn lô tải thử.")
+
+        before = await self.db.fetch_one(
+            "SELECT COUNT(*) AS cnt FROM reconciled_orders WHERE merchant_id = ? "
+            "AND (order_id LIKE 'ORD-UPL-%' OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%')",
+            (merchant_id,),
+        )
+        removed = int((before or {}).get("cnt") or 0)
+        if removed > 0:
+            await self.db.execute(
+                "DELETE FROM reconciled_orders WHERE merchant_id = ? "
+                "AND (order_id LIKE 'ORD-UPL-%' OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%')",
+                (merchant_id,),
+            )
+            await self.audit.append_event(
+                merchant_id=merchant_id,
+                actor=actor.actor_name,
+                action="uploaded_trial_orders_cleared",
+                rule_version="btc-v2.1-int-vnd",
+                source_record_ids=[merchant_id],
+                payload={"removed_count": removed},
+            )
+        return {"merchant_id": merchant_id, "removed_count": removed}
+
+    async def ingest_btc_bundle(
+        self,
+        *,
+        actor: ActorContext,
+        merchant_id: str,
+        uploaded_files: list[tuple[str, bytes]],
+    ) -> dict[str, Any]:
+        """Compile a real uploaded BTC dataset folder (multiple .csv files and/or revenue_assurance.sqlite)."""
+        await self.reconciliation.enforce_tenant_scope(actor, merchant_id)
+        if not actor.permissions.get("can_upload"):
+            raise RolePermissionError("Vai trò hiện tại không có quyền nạp bộ dữ liệu BTC.")
+        if not uploaded_files:
+            raise DomainValidationError("Vui lòng chọn thư mục dữ liệu BTC hoặc các file .csv / .sqlite.")
+
+        csv_uploads: dict[str, tuple[str, bytes]] = {}
+        sqlite_bytes: bytes | None = None
+        received_names: list[str] = []
+
+        for raw_name, content in uploaded_files:
+            base_name = Path(raw_name.replace("\\", "/")).name.strip()
+            lower = base_name.lower()
+            if lower.endswith(".sqlite") or lower.endswith(".db"):
+                if not content.startswith(b"SQLite format 3\x00"):
+                    raise DomainValidationError(f"File '{base_name}' không phải định dạng SQLite hợp lệ.")
+                sqlite_bytes = content
+                received_names.append(base_name)
+            elif lower in _BTC_CSV_TO_TABLE:
+                csv_uploads[lower] = (base_name, content)
+                received_names.append(base_name)
+
+        if sqlite_bytes is None and "sales_orders.csv" not in csv_uploads:
+            raise DomainValidationError(
+                "Chưa thấy file 'sales_orders.csv' hoặc 'revenue_assurance.sqlite' trong thư mục vừa chọn. "
+                "Hãy chọn đúng thư mục dữ liệu BTC (chứa thư mục data/ và reference/)."
+            )
+
+        base_dataset_dir = get_settings().resolved_dataset_dir()
+        base_sqlite = base_dataset_dir / "data" / "revenue_assurance.sqlite"
+        file_stats: list[dict[str, Any]] = []
+
+        with tempfile.TemporaryDirectory(prefix="revguard_btc_") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            tmp_data = tmp_root / "data"
+            tmp_data.mkdir(parents=True, exist_ok=True)
+            target_sqlite = tmp_data / "revenue_assurance.sqlite"
+
+            if sqlite_bytes is not None:
+                target_sqlite.write_bytes(sqlite_bytes)
+            elif base_sqlite.is_file():
+                shutil.copy2(base_sqlite, target_sqlite)
+            else:
+                raise DomainValidationError("Thiếu tệp cơ sở tham chiếu biểu phí để biên dịch CSV.")
+
+            if csv_uploads:
+                conn = sqlite3.connect(str(target_sqlite))
+                try:
+                    existing_tables = {
+                        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                    }
+                    for lower_name, (orig_name, raw_csv) in sorted(csv_uploads.items()):
+                        table_name = _BTC_CSV_TO_TABLE[lower_name]
+                        if table_name not in existing_tables:
+                            continue
+                        text = raw_csv.decode("utf-8-sig")
+                        reader = csv.DictReader(io.StringIO(text))
+                        rows = list(reader)
+                        cols_info = conn.execute(f'PRAGMA table_info("{table_name}")').fetchall()
+                        table_cols = [c[1] for c in cols_info]
+                        col_types = {c[1]: (c[2] or "").upper() for c in cols_info}
+                        csv_cols = [c for c in (reader.fieldnames or []) if c in table_cols]
+                        if not csv_cols:
+                            continue
+                        conn.execute(f'DELETE FROM "{table_name}"')
+                        placeholders = ",".join("?" for _ in csv_cols)
+                        col_list = ",".join(f'"{c}"' for c in csv_cols)
+                        params: list[tuple[Any, ...]] = []
+                        for row in rows:
+                            vals: list[Any] = []
+                            for col in csv_cols:
+                                v = row.get(col)
+                                if v is None or v == "":
+                                    vals.append(None)
+                                elif "INT" in col_types.get(col, ""):
+                                    try:
+                                        vals.append(int(v))
+                                    except ValueError:
+                                        vals.append(v)
+                                else:
+                                    vals.append(v)
+                            params.append(tuple(vals))
+                        if params:
+                            conn.executemany(
+                                f'INSERT INTO "{table_name}" ({col_list}) VALUES ({placeholders})',
+                                params,
+                            )
+                        file_stats.append({"filename": orig_name, "table": table_name, "rows": len(rows)})
+                    conn.commit()
+                finally:
+                    conn.close()
+            else:
+                conn = sqlite3.connect(str(target_sqlite))
+                try:
+                    for tbl in (
+                        "merchants",
+                        "sales_orders",
+                        "payments",
+                        "cod_shipments",
+                        "settlements",
+                        "bank_statement",
+                        "gl_journal",
+                    ):
+                        cnt = conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()[0]
+                        file_stats.append({"filename": f"{tbl}.csv", "table": tbl, "rows": int(cnt)})
+                finally:
+                    conn.close()
+
+            compiler = OfficialDatasetCompiler(tmp_root, verify_practice=False)
+            await persist_compiled_bundle(self.db, compiler)
+
+        batch_id = f"BTC-{uuid4().hex[:8].upper()}"
+        total_orders = len(compiler.reconciled_by_oid)
+        total_exceptions = sum(1 for r in compiler.reconciled_by_oid.values() if r["is_exception"])
+        await self.audit.append_event(
+            merchant_id=merchant_id,
+            actor=actor.actor_name,
+            action="btc_bundle_ingested",
+            rule_version="btc-v2.1-int-vnd",
+            source_record_ids=[batch_id, *received_names[:10]],
+            payload={
+                "batch_id": batch_id,
+                "file_count": len(received_names),
+                "total_merchants": len(compiler.merchant_summaries),
+                "total_orders": total_orders,
+                "total_exceptions": total_exceptions,
+            },
+        )
+
+        workspace = await WorkspaceService(self.db).get_merchant_workspace(
+            actor=actor,
+            merchant_id=merchant_id,
+        )
+        return {
+            "batch_id": batch_id,
+            "mode": "btc_bundle",
+            "files_received": sorted(set(received_names)),
+            "file_stats": file_stats,
+            "total_merchants": len(compiler.merchant_summaries),
+            "total_orders": total_orders,
+            "total_exceptions": total_exceptions,
+            "merchant_id": merchant_id,
+            "workspace": workspace,
         }

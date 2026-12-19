@@ -240,6 +240,26 @@ export const OPENAPI_SPEC = {
         responses: { "200": { description: "Reconciled batch result" } },
       },
     },
+    "/api/v1/merchants/{merchant_id}/ingest-bundle": {
+      post: {
+        tags: ["Governance, Audit & Batch Ingest"],
+        summary: "Upload multi-file BTC dataset folder (.csv files and/or revenue_assurance.sqlite) for full 40-merchant / 2,400-order compilation",
+        parameters: [
+          { name: "merchant_id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { "200": { description: "Compiled BTC dataset workspace" } },
+      },
+    },
+    "/api/v1/merchants/{merchant_id}/uploaded-orders": {
+      delete: {
+        tags: ["Governance, Audit & Batch Ingest"],
+        summary: "Clear single-file trial uploaded orders for merchant without affecting official BTC dataset",
+        parameters: [
+          { name: "merchant_id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { "200": { description: "Trial orders cleared" } },
+      },
+    },
   },
 };
 

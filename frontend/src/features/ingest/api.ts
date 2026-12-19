@@ -1,5 +1,9 @@
 import { apiRequest, resolveApiUrl } from "../../shared/http/apiClient";
-import { IngestBatchResponseSchema } from "./types";
+import {
+  ClearUploadedOrdersResponseSchema,
+  IngestBatchResponseSchema,
+  IngestBundleResponseSchema,
+} from "./types";
 
 export function uploadOrdersBatch(merchantId: string, file: File) {
   const formData = new FormData();
@@ -8,6 +12,27 @@ export function uploadOrdersBatch(merchantId: string, file: File) {
     method: "POST",
     formData,
   });
+}
+
+export function uploadBtcDatasetBundle(merchantId: string, files: File[]) {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append("files", file, file.name);
+  }
+  return apiRequest(`/api/v1/merchants/${merchantId}/ingest-bundle`, IngestBundleResponseSchema, {
+    method: "POST",
+    formData,
+  });
+}
+
+export function clearUploadedTrialOrders(merchantId: string) {
+  return apiRequest(
+    `/api/v1/merchants/${merchantId}/uploaded-orders`,
+    ClearUploadedOrdersResponseSchema,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export function getSampleCsvUrl(): string {

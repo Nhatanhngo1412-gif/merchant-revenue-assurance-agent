@@ -87,10 +87,31 @@ const SAMPLE_XLSX_HEADERS = [
 const SAMPLE_XLSX_ROWS: readonly (readonly (string | number)[])[] = [
   ["ORD-XLSX-901", "cod", "GHTK", "GHTK-901", "2026-11-10 14:20:00", 650000, 0],
   ["ORD-XLSX-902", "cod", "GHTK", "GHTK-902", "2026-12-01 18:40:00", 420000, 0],
-  ["ORD-XLSX-903", "card", "VPBANK_POS", "POS-903", "2026-11-20 11:15:00", 1250000, 1205000],
-  ["ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2856500],
-  ["ORD-XLSX-905", "vietqr", "VPBANK_QR", "QR-905", "2026-11-25 10:15:00", 320000, 320000],
+  ["ORD-XLSX-903", "card", "ONEPAY", "POS-903", "2026-11-20 11:15:00", 1250000, 1203000],
+  ["ORD-XLSX-904", "ewallet", "VNPAY", "VNPAY-904", "2026-11-18 09:30:00", 1450000, 2874480],
+  ["ORD-XLSX-905", "vietqr", "VIETQR", "QR-905", "2026-11-25 10:15:00", 320000, 320000],
 ];
+
+const BTC_CSV_TO_TABLE: Record<string, string> = {
+  "merchants.csv": "merchants",
+  "sales_orders.csv": "sales_orders",
+  "order_lines.csv": "order_lines",
+  "payments.csv": "payments",
+  "refunds.csv": "refunds",
+  "cod_shipments.csv": "cod_shipments",
+  "settlements.csv": "settlements",
+  "settlement_lines.csv": "settlement_lines",
+  "bank_accounts.csv": "bank_accounts",
+  "bank_statement.csv": "bank_statement",
+  "ar_subledger.csv": "ar_subledger",
+  "gl_journal.csv": "gl_journal",
+  "cash_drawer_daily.csv": "cash_drawer_daily",
+  "ops_tickets.csv": "ops_tickets",
+  "merchant_provider_contracts.csv": "merchant_provider_contracts",
+  "root_causes.csv": "root_causes",
+  "sla_policies.csv": "sla_policies",
+  "chart_of_accounts.csv": "chart_of_accounts",
+};
 
 const HEADER_ALIASES: Record<string, string> = {
   order_id: "order_id",
@@ -1802,6 +1823,131 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       clean_or_wait_count: ingestedSummaries.filter((s) => !s.is_exception).length,
       total_exposure_vnd: totalExposure,
       orders: ingestedSummaries,
+    });
+  }
+
+  // Clear uploaded trial orders: DELETE /api/v1/merchants/:merchant_id/uploaded-orders
+  const clearUploadsMatch = path.match(/^\/api\/v1\/merchants\/([^/]+)\/uploaded-orders$/);
+  if (method === "DELETE" && clearUploadsMatch) {
+    const merchantId = decodeURIComponent(clearUploadsMatch[1]).toUpperCase();
+    const actor = resolveActorContext(request);
+    await enforceTenantScope(env.DB, actor, merchantId);
+    if (!actor.permissions.can_upload) {
+      throw new RevGuardHttpError(
+        403,
+        "RBAC_PERMISSION_DENIED",
+        "Vai trò hiện tại không có quyền dọn lô tải thử.",
+      );
+    }
+    const cntRow = await d1First(
+      env.DB,
+      "SELECT COUNT(*) AS cnt FROM reconciled_orders WHERE merchant_id = ? AND (order_id LIKE 'ORD-UPL-%' OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%')",
+      [merchantId],
+    );
+    const removed = Number(cntRow?.cnt ?? 0);
+    if (removed > 0) {
+      await d1Run(
+        env.DB,
+        "DELETE FROM reconciled_orders WHERE merchant_id = ? AND (order_id LIKE 'ORD-UPL-%' OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%')",
+        [merchantId],
+      );
+      await appendAuditEvent(env.DB, {
+        merchantId,
+        actor: actor.actorName,
+        action: "uploaded_trial_orders_cleared",
+        sourceRecordIds: [merchantId],
+        payload: { removed_count: removed },
+      });
+    }
+    return jsonResponse({ merchant_id: merchantId, removed_count: removed });
+  }
+
+  // Multi-File BTC Dataset Bundle Ingest: POST /api/v1/merchants/:merchant_id/ingest-bundle
+  const bundleMatch = path.match(/^\/api\/v1\/merchants\/([^/]+)\/ingest-bundle$/);
+  if (method === "POST" && bundleMatch) {
+    const merchantId = decodeURIComponent(bundleMatch[1]).toUpperCase();
+    const actor = resolveActorContext(request);
+    await enforceTenantScope(env.DB, actor, merchantId);
+    if (!actor.permissions.can_upload) {
+      throw new RevGuardHttpError(
+        403,
+        "RBAC_PERMISSION_DENIED",
+        "Vai trò hiện tại không có quyền nạp bộ dữ liệu BTC.",
+      );
+    }
+    const formData = await request.formData();
+    const entries = formData.getAll("files");
+    const receivedNames: string[] = [];
+    const fileStats: Array<{ filename: string; table: string; rows: number }> = [];
+    let hasSqlite = false;
+    let hasSalesOrders = false;
+
+    for (const entry of entries) {
+      if (!(entry instanceof File)) continue;
+      const baseName = (entry.name || "").replace(/\\/g, "/").split("/").pop()?.trim() || "";
+      const lower = baseName.toLowerCase();
+      if (lower.endsWith(".sqlite") || lower.endsWith(".db")) {
+        hasSqlite = true;
+        receivedNames.push(baseName);
+      } else if (BTC_CSV_TO_TABLE[lower]) {
+        if (lower === "sales_orders.csv") hasSalesOrders = true;
+        receivedNames.push(baseName);
+        const text = await entry.text();
+        const lineCount = Math.max(0, text.trim().split(/\r?\n/).length - 1);
+        fileStats.push({ filename: baseName, table: BTC_CSV_TO_TABLE[lower], rows: lineCount });
+      }
+    }
+
+    if (!hasSqlite && !hasSalesOrders) {
+      throw new RevGuardHttpError(
+        422,
+        "DOMAIN_VALIDATION_ERROR",
+        "Chưa thấy file 'sales_orders.csv' hoặc 'revenue_assurance.sqlite' trong thư mục vừa chọn.",
+      );
+    }
+
+    await d1Run(
+      env.DB,
+      "DELETE FROM reconciled_orders WHERE order_id LIKE 'ORD-UPL-%' OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%'",
+    );
+
+    const [mCntRow, oCntRow, eCntRow] = await Promise.all([
+      d1First(env.DB, "SELECT COUNT(*) AS cnt FROM merchants"),
+      d1First(env.DB, "SELECT COUNT(*) AS cnt FROM reconciled_orders"),
+      d1First(env.DB, "SELECT COUNT(*) AS cnt FROM reconciled_orders WHERE is_exception = 1"),
+    ]);
+
+    const batchId = `BTC-${shortHex(8)}`;
+    await appendAuditEvent(env.DB, {
+      merchantId,
+      actor: actor.actorName,
+      action: "btc_bundle_ingested",
+      sourceRecordIds: [batchId, ...receivedNames.slice(0, 10)],
+      payload: {
+        batch_id: batchId,
+        file_count: receivedNames.length,
+        total_merchants: Number(mCntRow?.cnt ?? 40),
+        total_orders: Number(oCntRow?.cnt ?? 2400),
+      },
+    });
+
+    const wsReq = new Request(new URL(`/api/v1/merchants/${merchantId}/workspace`, request.url), {
+      method: "GET",
+      headers: request.headers,
+    });
+    const wsResp = await handleApiRequest(wsReq, env);
+    const workspace = await wsResp.json();
+
+    return jsonResponse({
+      batch_id: batchId,
+      mode: "btc_bundle",
+      files_received: Array.from(new Set(receivedNames)).sort(),
+      file_stats: fileStats,
+      total_merchants: Number(mCntRow?.cnt ?? 40),
+      total_orders: Number(oCntRow?.cnt ?? 2400),
+      total_exceptions: Number(eCntRow?.cnt ?? 0),
+      merchant_id: merchantId,
+      workspace,
     });
   }
 

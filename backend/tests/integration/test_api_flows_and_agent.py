@@ -482,3 +482,66 @@ async def test_llm_timeout_degrades_gracefully_instead_of_500(
     assert inv["ai_mode"] == "deterministic_fallback"
     assert inv["llm_metadata"]["fallback_reason"] is not None
     assert "quá hạn" in inv["llm_metadata"]["fallback_reason"]
+
+
+@pytest.mark.asyncio
+async def test_real_btc_multifile_bundle_ingest_and_clear_trial_uploads(
+    api_client: AsyncClient,
+) -> None:
+    from pathlib import Path
+
+    dataset_data = Path(__file__).resolve().parents[3] / "dataset" / "data"
+    csv_names = [
+        "merchants.csv",
+        "sales_orders.csv",
+        "payments.csv",
+        "cod_shipments.csv",
+        "settlements.csv",
+        "settlement_lines.csv",
+        "bank_statement.csv",
+    ]
+    multipart = [("files", (name, (dataset_data / name).read_bytes(), "text/csv")) for name in csv_names]
+
+    bundle_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ingest-bundle",
+        files=multipart,
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert bundle_resp.status_code == 200
+    body = bundle_resp.json()
+    assert body["mode"] == "btc_bundle"
+    assert body["total_merchants"] == 40
+    assert body["total_orders"] == 2400
+    assert body["workspace"]["kpis"]["total_orders"] == 59
+    assert len(body["workspace"]["vpbank_fit"]) >= 1
+
+    # Upload single sample xlsx (uses real CTR-0205 VNPAY 88 bps contract!), then clear cleanly
+    sample_xlsx = await api_client.get("/api/v1/ingest/sample.xlsx")
+    up_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ingest",
+        files={
+            "file": (
+                "sample.xlsx",
+                sample_xlsx.content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert up_resp.status_code == 200
+    by_id = {o["order_id"]: o for o in up_resp.json()["orders"]}
+    assert by_id["ORD-XLSX-904"]["contract_id"] == "CTR-0205"
+    assert by_id["ORD-XLSX-904"]["contractual_net_vnd"] == 1437240
+
+    clr = await api_client.delete(
+        "/api/v1/merchants/MCH-018/uploaded-orders",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert clr.status_code == 200
+    assert clr.json()["removed_count"] == 5
+
+    ws_after = await api_client.get(
+        "/api/v1/merchants/MCH-018/workspace",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert ws_after.json()["kpis"]["total_orders"] == 59

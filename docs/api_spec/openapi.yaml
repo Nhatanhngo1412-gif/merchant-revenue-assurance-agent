@@ -123,3 +123,14 @@ paths:
       responses:
         "200": { description: Reconciled batch }
         "422": { description: Invalid file format or empty rows }
+  /api/v1/merchants/{merchant_id}/ingest-bundle:
+    post:
+      summary: Upload multi-file BTC dataset folder (.csv bundle and/or revenue_assurance.sqlite) for full compilation
+      responses:
+        "200": { description: Compiled BTC dataset workspace }
+        "422": { description: Missing sales_orders.csv or revenue_assurance.sqlite }
+  /api/v1/merchants/{merchant_id}/uploaded-orders:
+    delete:
+      summary: Clear single-file trial uploaded orders for merchant
+      responses:
+        "200": { description: Trial orders removed }
