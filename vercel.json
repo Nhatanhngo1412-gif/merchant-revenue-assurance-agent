@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "regions": ["sin1"],
   "buildCommand": "npm --prefix frontend install && VITE_BUILD_TARGET=vercel npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
   "functions": {

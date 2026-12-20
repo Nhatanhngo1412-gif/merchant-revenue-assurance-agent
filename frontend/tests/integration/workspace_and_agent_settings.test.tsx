@@ -746,7 +746,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     // Toggle VI -> EN
     await user.click(screen.getByRole("button", { name: /Chuyển đổi ngôn ngữ/i }));
     expect(
-      await screen.findByText(/AI Assistant Settings/i),
+      await screen.findByRole("heading", { name: /^AI Assistant$/i }),
     ).toBeInTheDocument();
   });
 });

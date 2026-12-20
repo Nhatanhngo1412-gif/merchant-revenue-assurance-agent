@@ -496,6 +496,7 @@ async def test_llm_timeout_degrades_gracefully_instead_of_500(
 async def test_real_btc_multifile_bundle_ingest_and_clear_trial_uploads(
     api_client: AsyncClient,
 ) -> None:
+    import gzip
     from pathlib import Path
 
     dataset_data = Path(__file__).resolve().parents[3] / "dataset" / "data"
@@ -508,7 +509,10 @@ async def test_real_btc_multifile_bundle_ingest_and_clear_trial_uploads(
         "settlement_lines.csv",
         "bank_statement.csv",
     ]
-    multipart = [("files", (name, (dataset_data / name).read_bytes(), "text/csv")) for name in csv_names]
+    multipart = [
+        ("files", (f"{name}.gz", gzip.compress((dataset_data / name).read_bytes()), "application/gzip"))
+        for name in csv_names
+    ]
 
     bundle_resp = await api_client.post(
         "/api/v1/merchants/MCH-018/ingest-bundle",

@@ -632,7 +632,7 @@ export function GuidedExcelWorkbench() {
         <div className="ai-slot-actions">
           <Link to="/settings" className="btn btn-sm btn-has-icon">
             <Settings2 size={13} aria-hidden="true" />
-            {effectiveLive ? "Cài đặt AI" : "Gắn khóa API sau"}
+            {effectiveLive ? "Trợ lý AI" : "Gắn khóa API sau"}
           </Link>
           {hasStep1 || hasStep2 ? (
             <button
