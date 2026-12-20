@@ -52,7 +52,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "guardrails" ? " is-active" : ""}`}
           onClick={() => setTab("guardrails")}
         >
-          5 quy tắc an toàn
+          {spec.guardrails.length} quy tắc an toàn
         </button>
       </div>
 
