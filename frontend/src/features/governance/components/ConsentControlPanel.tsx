@@ -38,7 +38,9 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
           aria-label="Xác nhận thu hồi quyền chia sẻ dữ liệu"
         >
           <span>
-            Thu hồi quyền <strong>{confirmRevokeScope}</strong>? Cổng VPBank RM sẽ bị khóa ngay.
+            Thu hồi quyền{" "}
+            <strong>{SCOPE_LABELS[confirmRevokeScope]?.title ?? confirmRevokeScope}</strong>? Dữ
+            liệu tương ứng phía ngân hàng VPBank sẽ bị khóa ngay.
           </span>
           <div style={{ display: "flex", gap: 6 }}>
             <button

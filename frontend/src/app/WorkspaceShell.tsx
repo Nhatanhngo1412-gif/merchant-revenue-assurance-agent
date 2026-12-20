@@ -2,7 +2,6 @@ import {
   Building2,
   CheckSquare,
   Cpu,
-  FileSpreadsheet,
   Moon,
   Scale,
   Shield,
@@ -155,16 +154,6 @@ export function WorkspaceShell() {
               <span className="nav-item-main">
                 <Shield size={15} className="nav-item-icon" aria-hidden="true" />
                 <span>{t("tabGovernance")}</span>
-              </span>
-            </NavLink>
-
-            <NavLink
-              to="/ingest"
-              className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}
-            >
-              <span className="nav-item-main">
-                <FileSpreadsheet size={15} className="nav-item-icon" aria-hidden="true" />
-                <span>{t("tabIngest")}</span>
               </span>
             </NavLink>
 

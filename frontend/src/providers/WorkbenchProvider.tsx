@@ -26,7 +26,7 @@ interface PersistedWorkbenchSnapshot {
   priority: string;
   channelGroup: string;
   onlyExceptions: boolean;
-  bottomTab: "vpbank" | "channels";
+  bottomTab: "vpbank" | "channels" | "nonsales";
   activeOrderId: string | null;
   investigation: InvestigationPayload | null;
   createdApproval: CreatedApprovalCard | null;
@@ -64,8 +64,8 @@ export interface WorkbenchContextValue {
   setChannelGroup: (c: string) => void;
   onlyExceptions: boolean;
   setOnlyExceptions: (v: boolean) => void;
-  bottomTab: "vpbank" | "channels";
-  setBottomTab: (tab: "vpbank" | "channels") => void;
+  bottomTab: "vpbank" | "channels" | "nonsales";
+  setBottomTab: (tab: "vpbank" | "channels" | "nonsales") => void;
   activeOrderId: string | null;
   setActiveOrderId: (id: string | null) => void;
   investigation: InvestigationPayload | null;
@@ -103,7 +103,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [onlyExceptions, setOnlyExceptions] = useState<boolean>(
     () => Boolean(initial.onlyExceptions),
   );
-  const [bottomTab, setBottomTab] = useState<"vpbank" | "channels">(
+  const [bottomTab, setBottomTab] = useState<"vpbank" | "channels" | "nonsales">(
     () => initial.bottomTab ?? "vpbank",
   );
 

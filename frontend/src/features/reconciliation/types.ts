@@ -100,6 +100,31 @@ export const WorkspaceResponseSchema = z.object({
       fee_note: z.string(),
     }),
   ),
+  non_sales_lines: z
+    .array(
+      z.object({
+        statement_line_id: z.string(),
+        booking_date: z.string(),
+        amount_vnd: z.number(),
+        category: z.string(),
+        category_vi: z.string(),
+        aml_risk: z.string(),
+        description: z.string().optional(),
+        advisory_vi: z.string().optional(),
+      }),
+    )
+    .optional(),
+  period_adjustments: z
+    .array(
+      z.object({
+        line_id: z.string(),
+        settlement_id: z.string(),
+        provider_code: z.string(),
+        amount_vnd: z.number(),
+        description: z.string().optional(),
+      }),
+    )
+    .optional(),
   orders: z.array(LedgerOrderRowSchema),
 });
 

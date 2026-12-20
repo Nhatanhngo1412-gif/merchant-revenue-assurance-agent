@@ -72,6 +72,19 @@ const MOCK_WORKSPACE = {
       fee_note: "Giả định minh họa.",
     },
   ],
+  non_sales_lines: [
+    {
+      statement_line_id: "BNK-000902",
+      booking_date: "2026-12-01",
+      amount_vnd: 80000,
+      category: "INTEREST",
+      category_vi: "Lãi tiền gửi ngân hàng",
+      aml_risk: "low",
+      description: "TRA LAI TIEN GUI",
+      advisory_vi: "Ghi nhận thu nhập tài chính, tách khỏi doanh thu bán hàng.",
+    },
+  ],
+  period_adjustments: [],
   orders: [
     {
       order_id: "ORD-00047",
@@ -538,8 +551,9 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     );
 
     expect(await screen.findByText(/Organic Góc Bếp/)).toBeInTheDocument();
-    // Old 40-merchant static tab must be removed!
+    // Old 40-merchant static tab and duplicate "Tải bảng kê" nav item must both be absent
     expect(screen.queryByRole("tab", { name: /Dữ liệu mẫu 40 cửa hàng/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Tải bảng kê/i })).not.toBeInTheDocument();
 
     // Upload multiple BTC CSV files via folder/multi-file input
     const btcFiles = [
@@ -554,16 +568,22 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     expect(await screen.findByText(/Bước 1 · Bộ dữ liệu BTC/i)).toBeInTheDocument();
     expect(screen.getByText(/3 tệp đã nhận diện/i)).toBeInTheDocument();
 
-    // Step 2: Compile BTC bundle -> shows 40-merchant workspace + VPBank Fit + golden chips
+    // Step 2: Compile BTC bundle -> shows 40-merchant workspace + Market-First VPBank Fit + non-sales tab
     await user.click(
       screen.getByRole("button", { name: /Bước 2: Ghép bảng & soát tiền theo hợp đồng/i }),
     );
     expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
     expect(screen.getByText(/VPBank MerchantQR/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dùng mã QR động theo đơn\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Lưu ý: Giả định minh họa\./i)).toBeInTheDocument();
 
-    // Click P1 golden case ORD-00047 -> runs AI inline and shows 8-tool checklist
+    await user.click(screen.getByRole("tab", { name: /Ngoài bán hàng & Điều chỉnh kỳ \(1\)/i }));
+    expect(await screen.findByText(/Lãi tiền gửi ngân hàng/i)).toBeInTheDocument();
+
+    // Click P1 golden case ORD-00047 -> runs AI inline and shows 8-tool checklist + responsible team
     await user.click(screen.getByRole("button", { name: /ORD-00047 · Trễ tiền thu hộ/i }));
     expect(await screen.findByText(/AI đang hoạt động/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bộ phận phụ trách:/i)).toBeInTheDocument();
     expect(screen.getByText(/1\. Đối chiếu vận đơn giao hàng/i)).toBeInTheDocument();
     expect(screen.getByText(/2\. Lấy kết quả chênh lệch đã tính/i)).toBeInTheDocument();
 

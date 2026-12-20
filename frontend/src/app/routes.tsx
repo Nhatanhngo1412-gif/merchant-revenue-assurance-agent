@@ -2,7 +2,6 @@ import { Navigate, RouteObject } from "react-router-dom";
 import { AgentSettingsPage } from "../features/agent-settings/pages/AgentSettingsPage";
 import { ApprovalsPage } from "../features/approvals/pages/ApprovalsPage";
 import { GovernancePage } from "../features/governance/pages/GovernancePage";
-import { IngestPage } from "../features/ingest/pages/IngestPage";
 import { InvestigationStandalonePage } from "../features/investigation/pages/InvestigationStandalonePage";
 import { PortfolioPage } from "../features/portfolio/pages/PortfolioPage";
 import { ReconciliationPage } from "../features/reconciliation/pages/ReconciliationPage";
@@ -18,7 +17,7 @@ export const appRoutes: RouteObject[] = [
       { path: "approvals", element: <ApprovalsPage /> },
       { path: "portfolio", element: <PortfolioPage /> },
       { path: "governance", element: <GovernancePage /> },
-      { path: "ingest", element: <IngestPage /> },
+      { path: "ingest", element: <Navigate to="/" replace /> },
       { path: "settings", element: <AgentSettingsPage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],

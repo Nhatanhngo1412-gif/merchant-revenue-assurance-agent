@@ -36,13 +36,11 @@ export function ApprovalsPage() {
       });
       setNotice({
         kind: "success",
-        text: `Đã cập nhật ${res.approval.approval_id} → ${res.approval.status}.`,
+        text: `Đã cập nhật phiếu ${res.approval.approval_id} → ${STATUS_LABEL_VI[res.approval.status] ?? res.approval.status}.`,
       });
     } catch (err) {
       const msg =
-        err instanceof ApiClientError
-          ? `[HTTP ${err.status}] ${err.message}`
-          : "Không thể phê duyệt hồ sơ.";
+        err instanceof ApiClientError ? err.message : "Không thể phê duyệt hồ sơ.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -56,10 +54,9 @@ export function ApprovalsPage() {
         decision: "reject",
         note: reason,
       });
-      setNotice({ kind: "success", text: `Đã từ chối ${approvalId}.` });
+      setNotice({ kind: "success", text: `Đã từ chối phiếu ${approvalId}.` });
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? `[HTTP ${err.status}] ${err.message}` : "Lỗi từ chối.";
+      const msg = err instanceof ApiClientError ? err.message : "Lỗi từ chối hồ sơ.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -74,11 +71,10 @@ export function ApprovalsPage() {
       });
       setNotice({
         kind: "success",
-        text: `Đã đóng ${approvalId} (${proofRef}).`,
+        text: `Đã đóng hồ sơ ${approvalId} kèm mã chứng từ ${proofRef}.`,
       });
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? `[HTTP ${err.status}] ${err.message}` : "Lỗi đóng hồ sơ.";
+      const msg = err instanceof ApiClientError ? err.message : "Lỗi đóng hồ sơ.";
       setNotice({ kind: "error", text: msg });
     }
   };
