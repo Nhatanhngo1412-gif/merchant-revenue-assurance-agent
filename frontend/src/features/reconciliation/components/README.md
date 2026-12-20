@@ -1,7 +1,8 @@
 # Thư mục `frontend/src/features/reconciliation/components`
 
-Chứa các tệp thành phần thuộc phân hệ `frontend/src/features/reconciliation/components` trong kiến trúc monorepo RevGuard.
+Chứa các thành phần giao diện cục bộ của màn hình Đối soát 4 bước trên trang chủ (`/`).
 
 ## Thành phần trong thư mục
 
-- `LedgerSummaryStrip.tsx`
+- `GuidedExcelWorkbench.tsx` — Luồng 4 bước từ màn hình trắng (Tải bảng kê → Tính tiền & soát lệch → Trợ lý AI kiểm tra 8 nguồn → Gửi người duyệt).
+- `MerchantInsightsPanel.tsx` — Khối 3 tab phân tích cuối màn hình Bước 2 (Gợi ý dịch vụ VPBank theo Market-First, Thống kê 6 kênh bán, Giao dịch ngoài bán hàng & Điều chỉnh kỳ).

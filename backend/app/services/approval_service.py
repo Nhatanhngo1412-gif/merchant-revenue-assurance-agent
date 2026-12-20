@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -47,7 +48,7 @@ class ApprovalService(BaseService):
         if row is None:
             raise ResourceNotFoundError(f"Không tìm thấy đơn '{order_id}' thuộc cửa hàng '{merchant_id}'.")
 
-        rec = __import__("json").loads(row["summary_json"])
+        rec = json.loads(row["summary_json"])
         if not rec["is_exception"] or rec["root_cause_code"] in ("IN_TRANSIT", "NONE"):
             raise DomainValidationError(
                 f"Đơn '{order_id}' thuộc nhóm '{rec['root_cause_code']}' (NO ACTION / WAIT — 0 ₫ rủi ro mở), "

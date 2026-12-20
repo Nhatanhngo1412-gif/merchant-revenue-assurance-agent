@@ -13,6 +13,7 @@ from app.api.v1.schemas.res.responses import (
     ConsentListResponse,
     IngestBatchResponse,
 )
+from app.core.exceptions import DomainValidationError
 from app.dependencies import (
     get_actor_context,
     get_governance_service,
@@ -23,6 +24,10 @@ from app.services.governance_service import GovernanceService
 from app.services.ingest_service import IngestService
 
 router = APIRouter(tags=["Governance, Audit & Batch Ingest"])
+
+MAX_SINGLE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB per CSV/XLSX upload
+MAX_BUNDLE_FILES = 60
+MAX_BUNDLE_TOTAL_BYTES = 25 * 1024 * 1024  # 25 MB per multi-file BTC dataset upload
 
 
 @router.get("/merchants/{merchant_id}/consents", response_model=ConsentListResponse)
@@ -93,7 +98,11 @@ async def ingest_orders_file(
     actor: ActorContext = Depends(get_actor_context),
     service: IngestService = Depends(get_ingest_service),
 ) -> dict[str, Any]:
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(MAX_SINGLE_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_SINGLE_UPLOAD_BYTES:
+        raise DomainValidationError(
+            "Tệp tải lên vượt quá giới hạn 10 MB. Vui lòng tách nhỏ bảng kê rồi thử lại."
+        )
     return await service.ingest_file(
         actor=actor,
         merchant_id=merchant_id,
@@ -109,9 +118,18 @@ async def ingest_btc_dataset_bundle(
     actor: ActorContext = Depends(get_actor_context),
     service: IngestService = Depends(get_ingest_service),
 ) -> dict[str, Any]:
+    if len(files) > MAX_BUNDLE_FILES:
+        raise DomainValidationError(
+            f"Chỉ cho phép tải tối đa {MAX_BUNDLE_FILES} tệp trong một lần nạp bộ dữ liệu."
+        )
     uploaded: list[tuple[str, bytes]] = []
+    total_bytes = 0
     for item in files:
-        uploaded.append((item.filename or "unknown.csv", await item.read()))
+        chunk = await item.read(MAX_BUNDLE_TOTAL_BYTES - total_bytes + 1)
+        total_bytes += len(chunk)
+        if total_bytes > MAX_BUNDLE_TOTAL_BYTES:
+            raise DomainValidationError("Tổng dung lượng bộ tệp vượt quá giới hạn 25 MB cho một lần nạp.")
+        uploaded.append((item.filename or "unknown.csv", chunk))
     return await service.ingest_btc_bundle(
         actor=actor,
         merchant_id=merchant_id,

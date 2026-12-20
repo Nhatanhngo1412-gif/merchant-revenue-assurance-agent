@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
 import sqlite3
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from app.config.settings import AppSettings
 from app.core.exceptions import UpstreamLLMError
@@ -72,9 +75,14 @@ class DatabaseClient:
     def _open_sqlite(self) -> sqlite3.Connection:
         assert self.sqlite_path is not None
         self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.sqlite_path), check_same_thread=False)
+        conn = sqlite3.connect(str(self.sqlite_path), timeout=15.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+        except sqlite3.OperationalError:
+            pass
         return conn
 
     async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
@@ -130,6 +138,32 @@ class DatabaseClient:
         finally:
             conn.close()
 
+    async def execute_many(self, sql: str, params_seq: Sequence[Sequence[Any]]) -> None:
+        if not params_seq:
+            return
+        if self.backend == "d1":
+            for params in params_seq:
+                stmt = self.d1_binding.prepare(sql)
+                if params:
+                    stmt = stmt.bind(*params)
+                await stmt.run()
+            return
+
+        if self.backend == "postgres":
+            pool = await self._ensure_pg_pool()
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.executemany(_pg_sql(sql), [tuple(p) for p in params_seq])
+                await conn.commit()
+            return
+
+        conn = self._open_sqlite()
+        try:
+            conn.executemany(sql, [tuple(p) for p in params_seq])
+            conn.commit()
+        finally:
+            conn.close()
+
     async def execute_script(self, statements: Sequence[str]) -> None:
         if self.backend == "d1":
             for stmt_sql in statements:
@@ -163,6 +197,46 @@ class DatabaseClient:
         if self._pg_pool is not None:
             await self._pg_pool.close()
             self._pg_pool = None
+
+
+_BLOCKED_METADATA_HOSTS = {
+    "169.254.169.254",
+    "169.254.170.2",
+    "metadata.google.internal",
+    "metadata.goog",
+    "0.0.0.0",
+}
+
+
+def validate_llm_endpoint_url(endpoint: str) -> str:
+    """Reject non-HTTP(S) schemes and SSRF targets (cloud metadata & private hosts in prod)."""
+    parsed = urlparse(endpoint)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower()
+    if scheme not in {"http", "https"} or not host:
+        raise UpstreamLLMError(
+            "Địa chỉ LLM API không hợp lệ: chỉ hỗ trợ giao thức http:// hoặc https:// kèm tên miền."
+        )
+    if host in _BLOCKED_METADATA_HOSTS:
+        raise UpstreamLLMError("Địa chỉ LLM API bị chặn vì thuộc dải metadata nội bộ.")
+
+    is_prod = bool(os.environ.get("VERCEL")) or os.environ.get("APP_ENV", "").lower() == "production"
+    if is_prod:
+        if scheme != "https":
+            raise UpstreamLLMError("Môi trường production chỉ cho phép kết nối LLM API qua HTTPS.")
+        if (
+            host in {"localhost", "127.0.0.1", "::1"}
+            or host.endswith(".local")
+            or host.endswith(".internal")
+        ):
+            raise UpstreamLLMError("Địa chỉ LLM API bị chặn vì trỏ tới mạng nội bộ.")
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                raise UpstreamLLMError("Địa chỉ IP nội bộ không được phép dùng làm LLM API endpoint.")
+        except ValueError:
+            pass
+    return endpoint
 
 
 def normalize_chat_completions_url(base_url: str) -> str:
@@ -223,6 +297,7 @@ class LLMHttpClient:
         """Send 1 chat completion turn and return `(response_json, latency_ms)`."""
         if not config.is_configured:
             raise UpstreamLLMError("Chưa cấu hình API Key cho LLM Agent.")
+        validate_llm_endpoint_url(config.endpoint)
 
         payload: dict[str, Any] = {
             "model": config.model,

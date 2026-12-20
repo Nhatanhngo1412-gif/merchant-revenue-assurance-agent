@@ -509,6 +509,25 @@ class OfficialDatasetCompiler:
         dom = [c for c in active if "DOM" in (c.get("rail_code") or "").upper()]
         return (dom[0] if dom else active[0]), True
 
+    def _has_superseded_contract(
+        self,
+        mid: str,
+        provider: str,
+        method: str,
+        active_contract: dict[str, Any] | None,
+    ) -> bool:
+        """Return True if an older contract version existed before `active_contract.effective_from`."""
+        if not active_contract:
+            return False
+        active_from = active_contract.get("effective_from") or "0000-01-01"
+        return any(
+            c["provider_code"] == provider
+            and c["method_code"] == method
+            and c["contract_id"] != active_contract["contract_id"]
+            and (c.get("effective_from") or "0000-01-01") < active_from
+            for c in self.contracts_by_merchant.get(mid, [])
+        )
+
     def _compute_breakdown(self, order: dict[str, Any], contract: dict[str, Any]) -> dict[str, int]:
         sb = _as_int(order["seller_basis_vnd"])
         dp = _as_int(order["discount_platform_vnd"])
@@ -746,8 +765,7 @@ class OfficialDatasetCompiler:
             rc_code = "FEE_OVERCHARGE"
             open_exposure = fee_sl_sum - breakdown["processing_fee_vnd"]
         elif (
-            provider == "MOMO"
-            and order["order_time"][:10] >= "2026-10-15"
+            self._has_superseded_contract(mid, provider, method, contract)
             and ar
             and 0 < _as_int(ar.get("fee_booked_vnd")) < fee_sl_sum
         ):
@@ -1473,18 +1491,55 @@ async def persist_compiled_bundle(db: DatabaseClient, compiler: OfficialDatasetC
         "DELETE FROM reconciled_orders WHERE order_id LIKE 'ORD-UPL-%' "
         "OR order_id LIKE 'ORD-XLSX-%' OR contract_id LIKE 'CTR-UPL-%'"
     )
-    for mp in merchant_params:
-        await db.execute(
-            "INSERT INTO merchants VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(merchant_id) DO UPDATE SET summary_json = excluded.summary_json",
-            mp,
-        )
-    for op in order_params:
-        await db.execute(
-            "INSERT INTO reconciled_orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(order_id) DO UPDATE SET summary_json = excluded.summary_json, detail_json = excluded.detail_json",
-            op,
-        )
+    await db.execute_many(
+        "INSERT INTO merchants VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(merchant_id) DO UPDATE SET "
+        "merchant_name = excluded.merchant_name, "
+        "legal_name = excluded.legal_name, "
+        "industry_name = excluded.industry_name, "
+        "business_type = excluded.business_type, "
+        "business_type_vi = excluded.business_type_vi, "
+        "city = excluded.city, "
+        "district = excluded.district, "
+        "bank_name = excluded.bank_name, "
+        "account_masked = excluded.account_masked, "
+        "vat_registered = excluded.vat_registered, "
+        "size_band = excluded.size_band, "
+        "channels_json = excluded.channels_json, "
+        "summary_json = excluded.summary_json",
+        merchant_params,
+    )
+    await db.execute_many(
+        "INSERT INTO reconciled_orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(order_id) DO UPDATE SET "
+        "merchant_id = excluded.merchant_id, "
+        "priority = excluded.priority, "
+        "priority_rank = excluded.priority_rank, "
+        "is_exception = excluded.is_exception, "
+        "root_cause_code = excluded.root_cause_code, "
+        "root_cause_name_vi = excluded.root_cause_name_vi, "
+        "channel_code = excluded.channel_code, "
+        "channel_group = excluded.channel_group, "
+        "channel_group_vi = excluded.channel_group_vi, "
+        "method_code = excluded.method_code, "
+        "provider_code = excluded.provider_code, "
+        "channel_order_ref = excluded.channel_order_ref, "
+        "order_time = excluded.order_time, "
+        "gmv_vnd = excluded.gmv_vnd, "
+        "customer_payable_vnd = excluded.customer_payable_vnd, "
+        "contractual_net_vnd = excluded.contractual_net_vnd, "
+        "actual_received_vnd = excluded.actual_received_vnd, "
+        "open_exposure_vnd = excluded.open_exposure_vnd, "
+        "expected_payout_date = excluded.expected_payout_date, "
+        "grace_limit_date = excluded.grace_limit_date, "
+        "overdue_days = excluded.overdue_days, "
+        "aging_bucket = excluded.aging_bucket, "
+        "requires_two_approvers = excluded.requires_two_approvers, "
+        "contract_id = excluded.contract_id, "
+        "summary_json = excluded.summary_json, "
+        "detail_json = excluded.detail_json",
+        order_params,
+    )
     await db.execute(
         "INSERT INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?) "
         "ON CONFLICT(meta_key) DO UPDATE SET payload_json = excluded.payload_json",

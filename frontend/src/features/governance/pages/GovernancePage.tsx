@@ -21,6 +21,7 @@ const ACTION_LABEL_VI: Record<string, { label: string; isBlock?: boolean }> = {
   batch_file_ingested: { label: "Tải bảng kê Excel / CSV lên đối soát" },
   uploaded_trial_orders_cleared: { label: "Xóa dữ liệu bảng kê thử nghiệm" },
   approval_created: { label: "Tạo phiếu đề xuất chờ duyệt" },
+  approval_approved: { label: "Phê duyệt hoàn tất (1 cấp)" },
   approval_first_approved: { label: "Duyệt bước 1 (Kế toán)" },
   approval_second_approved: { label: "Duyệt bước 2 độc lập (Chủ quán)" },
   approval_rejected: { label: "Từ chối phiếu đề xuất" },
@@ -91,13 +92,18 @@ function summarizeAuditPayload(
   }
   if (
     action === "approval_created" ||
+    action === "approval_approved" ||
     action === "approval_first_approved" ||
     action === "approval_second_approved" ||
     action === "approval_rejected"
   ) {
-    const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : "";
+    const rawNote = payload.comment ?? payload.note;
+    const note = typeof rawNote === "string" && rawNote.trim() ? rawNote.trim() : "";
     const apId = typeof payload.approval_id === "string" ? payload.approval_id : "";
-    const req = typeof payload.required_approvers === "number" ? `Cần ${payload.required_approvers} người duyệt` : "";
+    const req =
+      typeof payload.required_approvers === "number"
+        ? `Cần ${payload.required_approvers} người duyệt`
+        : "";
     return [apId, req, note].filter(Boolean).join(" · ") || "Đã ghi nhận thao tác phê duyệt";
   }
   if (action === "evidence_pack_exported") {

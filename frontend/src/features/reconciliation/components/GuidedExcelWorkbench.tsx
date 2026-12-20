@@ -7,9 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  Download,
-  FileSpreadsheet,
-  FolderOpen,
   Lock,
   Play,
   RotateCcw,
@@ -17,9 +14,8 @@ import {
   Send,
   Settings2,
   ShieldCheck,
-  Upload,
 } from "lucide-react";
-import { DragEvent, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAgentConfig } from "../../../providers/AgentConfigProvider";
 import { useI18n } from "../../../providers/I18nProvider";
@@ -32,7 +28,7 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import { useAgentSpec } from "../../agent-settings/hooks";
-import { getSampleXlsxUrl } from "../../ingest/api";
+import { IngestDropzoneCard } from "../../ingest/components/IngestDropzoneCard";
 import {
   useClearUploadedOrdersMutation,
   useUploadBatchMutation,
@@ -42,6 +38,7 @@ import { InvestigationDrawer } from "../../investigation/components/Investigatio
 import { useInvestigateOrderMutation } from "../../investigation/hooks";
 import { useMerchantWorkspace } from "../hooks";
 import { LedgerOrderRow } from "../types";
+import { MerchantInsightsPanel } from "./MerchantInsightsPanel";
 
 const CHANNEL_LABEL_VI: Record<string, string> = {
   cod: "Giao hàng thu hộ",
@@ -133,8 +130,6 @@ export function GuidedExcelWorkbench() {
   const uploadBundleMutation = useUploadBtcBundleMutation(session.merchantId);
   const clearUploadedMutation = useClearUploadedOrdersMutation(session.merchantId);
   const investigateMutation = useInvestigateOrderMutation(session.merchantId);
-
-  const [isDragging, setIsDragging] = useState(false);
 
   // Persisted across sidebar tabs (and same-tab refresh) via WorkbenchProvider
   const {
@@ -359,12 +354,6 @@ export function GuidedExcelWorkbench() {
           : "Không đọc được file này. Hãy chọn thư mục dữ liệu BTC, file Excel (.xlsx) hoặc CSV.",
       );
     }
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    void handleSelectIncomingFiles(e.dataTransfer.files);
   };
 
   const handleRunStep2 = async () => {
@@ -642,55 +631,11 @@ export function GuidedExcelWorkbench() {
 
       {/* STEP 0: CLEAN BLANK-SLATE UPLOAD ZONE */}
       {!hasStep1 && !hasStep2 ? (
-        <section
-          className={`guided-dropzone${isDragging ? " is-dragging" : ""}`}
-          aria-label="Khu vực tải thư mục dữ liệu BTC hoặc bảng kê Excel"
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-        >
-          <div className="guided-dropzone-icon" aria-hidden="true">
-            <FileSpreadsheet size={28} color="var(--brand-primary)" />
-          </div>
-          <div className="guided-dropzone-text">
-            <h2 className="guided-dropzone-title">
-              Chưa có đơn hàng nào — Tải thư mục dữ liệu BTC hoặc file Excel lên để bắt đầu
-            </h2>
-            <p className="guided-dropzone-sub">
-              Chọn nguyên thư mục <strong>ai-merchant-revenue-assurance</strong> (gồm 13 bảng CSV &
-              hợp đồng phí), hoặc kéo thả nhiều file CSV / 1 file Excel mẫu vào đây để xem rõ từng
-              bước đối soát.
-            </p>
-          </div>
-
-          <div className="guided-dropzone-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-has-icon"
-              onClick={() => folderInputRef.current?.click()}
-            >
-              <FolderOpen size={14} aria-hidden="true" />
-              Chọn thư mục dữ liệu BTC
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-has-icon"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={14} aria-hidden="true" />
-              Chọn file Excel / CSV / SQLite
-            </button>
-
-            <a className="btn btn-ghost btn-has-icon" href={getSampleXlsxUrl()} download>
-              <Download size={14} aria-hidden="true" />
-              Tải file Excel mẫu (.xlsx)
-            </a>
-          </div>
-        </section>
+        <IngestDropzoneCard
+          onPickFolder={() => folderInputRef.current?.click()}
+          onPickFiles={() => fileInputRef.current?.click()}
+          onDropFiles={(files) => void handleSelectIncomingFiles(files)}
+        />
       ) : null}
 
       {/* STEP 1A: MULTI-FILE BTC FOLDER PREVIEW (BEFORE STEP 2) */}
@@ -1457,228 +1402,12 @@ export function GuidedExcelWorkbench() {
 
       {/* VPBANK RECOMMENDATIONS, 6-CHANNEL BREAKDOWN & NON-SALES LINES (VISIBLE RIGHT AFTER STEP 2 FOR BTC BUNDLE) */}
       {btcResult && activeBtcWorkspace ? (
-        <section className="ledger-sheet" aria-label="Gợi ý dịch vụ VPBank, kênh bán và giao dịch ngoài bán hàng">
-          <div className="ledger-toolbar">
-            <div className="seg-tabs" role="tablist" aria-label="Chế độ xem kênh bán và dịch vụ VPBank">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={bottomTab === "vpbank"}
-                className={`seg-tab${bottomTab === "vpbank" ? " is-active" : ""}`}
-                onClick={() => setBottomTab("vpbank")}
-              >
-                Gợi ý dịch vụ VPBank ({activeBtcWorkspace.vpbank_fit.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={bottomTab === "channels"}
-                className={`seg-tab${bottomTab === "channels" ? " is-active" : ""}`}
-                onClick={() => setBottomTab("channels")}
-              >
-                Theo 6 kênh bán ({activeBtcWorkspace.channels_6.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={bottomTab === "nonsales"}
-                className={`seg-tab${bottomTab === "nonsales" ? " is-active" : ""}`}
-                onClick={() => setBottomTab("nonsales")}
-              >
-                Ngoài bán hàng & Điều chỉnh kỳ (
-                {(activeBtcWorkspace.non_sales_lines?.length ?? 0) +
-                  (activeBtcWorkspace.period_adjustments?.length ?? 0)}
-                )
-              </button>
-            </div>
-            <span className="meta-tag">{activeBtcWorkspace.merchant.merchant_name}</span>
-          </div>
-
-          {bottomTab === "vpbank" ? (
-            <div className="table-scroll" role="region" aria-label="Gợi ý dịch vụ VPBank phù hợp" tabIndex={0}>
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Giải pháp gợi ý</th>
-                    <th scope="col">Mức ưu tiên</th>
-                    <th scope="col">Phương án tốt nhất thị trường</th>
-                    <th scope="col">Phương án VPBank gần nhất</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeBtcWorkspace.vpbank_fit.map((rec) => (
-                    <tr key={rec.product}>
-                      <td style={{ fontWeight: 600, color: "var(--brand-primary)" }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          <span>{rec.product}</span>
-                          {rec.is_market_first ? (
-                            <span className="meta-tag" style={{ alignSelf: "flex-start" }}>
-                              Giữ kênh thị trường + gom đầu nhận VPBank
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="meta-tag">{rec.priority}</span>
-                      </td>
-                      <td style={{ color: "var(--fg-secondary)", fontSize: 12.5 }}>
-                        {rec.market_best_vi}
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          <span style={{ color: "var(--fg-primary)", fontSize: 12.5 }}>
-                            {rec.vpbank_closest_vi}
-                          </span>
-                          {rec.fee_note ? (
-                            <span style={{ color: "var(--fg-muted)", fontSize: 11.5 }}>
-                              Lưu ý: {rec.fee_note}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : bottomTab === "channels" ? (
-            <div className="table-scroll" role="region" aria-label="Thống kê theo 6 kênh bán hàng" tabIndex={0}>
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Kênh bán</th>
-                    <th scope="col" className="num">
-                      Số đơn
-                    </th>
-                    <th scope="col" className="num">
-                      Đáng ra nhận
-                    </th>
-                    <th scope="col" className="num">
-                      Tiền đang lệch
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...activeBtcWorkspace.channels_6]
-                    .sort((a, b) => b.leakage_vnd - a.leakage_vnd)
-                    .map((ch) => (
-                      <tr key={ch.key}>
-                        <td style={{ fontWeight: 500 }}>{ch.label}</td>
-                        <td className="num tabular">
-                          {ch.orders} ({ch.exceptions} lệch)
-                        </td>
-                        <td className="num mono">{formatVnd(ch.expected_vnd, locale)}</td>
-                        <td
-                          className="num mono"
-                          style={{
-                            fontWeight: ch.leakage_vnd > 0 ? 600 : 400,
-                            color: ch.leakage_vnd > 0 ? "var(--prio-p1-fg)" : "var(--fg-muted)",
-                          }}
-                        >
-                          {formatVnd(ch.leakage_vnd, locale)}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div
-              className="table-scroll"
-              role="region"
-              aria-label="Báo có ngoài bán hàng và điều chỉnh kỳ đã tách khỏi doanh thu"
-              tabIndex={0}
-            >
-              <div className="guided-callout" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <span>
-                  Hệ thống tự động tách riêng tiền lãi ngân hàng, phí tài khoản, tiền chủ quán nạp
-                  thêm và các khoản cấn trừ quảng cáo không gắn đơn để không cộng nhầm vào doanh thu
-                  bán hàng.
-                </span>
-              </div>
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Mã chứng từ</th>
-                    <th scope="col">Loại giao dịch</th>
-                    <th scope="col" className="num">
-                      Số tiền
-                    </th>
-                    <th scope="col">Nội dung & Hướng dẫn hạch toán</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(activeBtcWorkspace.non_sales_lines ?? []).map((line) => (
-                    <tr key={line.statement_line_id}>
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                          <span className="mono" style={{ fontWeight: 600 }} translate="no">
-                            {line.statement_line_id}
-                          </span>
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                            {line.booking_date}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <span className="meta-tag">{line.category_vi}</span>
-                          {line.aml_risk === "high" ? (
-                            <span className="prio-badge prio-P1">Cần kiểm tra trộn dòng tiền</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="num mono" style={{ fontWeight: 600 }}>
-                        {formatVnd(line.amount_vnd, locale)}
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                          <span style={{ fontSize: 12.5 }}>{line.advisory_vi || line.description}</span>
-                          {line.description && line.advisory_vi ? (
-                            <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                              Sao kê: {line.description}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {(activeBtcWorkspace.period_adjustments ?? []).map((adj) => (
-                    <tr key={adj.line_id}>
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                          <span className="mono" style={{ fontWeight: 600 }} translate="no">
-                            {adj.line_id}
-                          </span>
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                            {adj.settlement_id}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="meta-tag">Điều chỉnh kỳ · {adj.provider_code}</span>
-                      </td>
-                      <td className="num mono" style={{ fontWeight: 600 }}>
-                        {formatVnd(adj.amount_vnd, locale)}
-                      </td>
-                      <td style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                        {adj.description || "Khoản cấn trừ theo kỳ không gắn mã đơn hàng."}
-                      </td>
-                    </tr>
-                  ))}
-                  {(activeBtcWorkspace.non_sales_lines?.length ?? 0) === 0 &&
-                  (activeBtcWorkspace.period_adjustments?.length ?? 0) === 0 ? (
-                    <tr>
-                      <td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--fg-muted)" }}>
-                        Cửa hàng này không có giao dịch ngoài bán hàng hoặc khoản điều chỉnh kỳ nào.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <MerchantInsightsPanel
+          workspace={activeBtcWorkspace}
+          activeTab={bottomTab}
+          onChangeTab={setBottomTab}
+          locale={locale}
+        />
       ) : null}
 
       <InvestigationDrawer

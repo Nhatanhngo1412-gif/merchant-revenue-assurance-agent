@@ -94,3 +94,24 @@ def test_deliverable_8_prompt_doc_matches_code() -> None:
     # First core paragraph of SYSTEM_PROMPT_INVESTIGATION must appear verbatim in Prompt_Engineering_Doc.md
     first_line = SYSTEM_PROMPT_INVESTIGATION.splitlines()[0].strip()
     assert first_line in doc_text
+
+
+def test_llm_endpoint_ssrf_guard_blocks_metadata_and_invalid_schemes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.client import validate_llm_endpoint_url
+    from app.core.exceptions import UpstreamLLMError
+
+    assert validate_llm_endpoint_url("https://api.openai.com/v1/chat/completions").startswith("https://")
+
+    with pytest.raises(UpstreamLLMError):
+        validate_llm_endpoint_url("file:///etc/passwd")
+
+    with pytest.raises(UpstreamLLMError):
+        validate_llm_endpoint_url("http://169.254.169.254/latest/meta-data")
+
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(UpstreamLLMError):
+        validate_llm_endpoint_url("http://127.0.0.1:8000/v1/chat/completions")
+    with pytest.raises(UpstreamLLMError):
+        validate_llm_endpoint_url("https://10.0.0.5/v1/chat/completions")
