@@ -551,7 +551,7 @@ export function GuidedExcelWorkbench() {
       num: 1,
       title: "Tải bảng kê",
       desc: btcDraft
-        ? `${btcDraft.fileNames.length} tệp BTC`
+        ? `${btcDraft.fileNames.length} tệp`
         : singlePreview
           ? `Đã đọc ${singlePreview.rows.length} đơn`
           : "Chưa có đơn hàng",
@@ -661,7 +661,7 @@ export function GuidedExcelWorkbench() {
               : singleResult
                 ? `Tỷ lệ khớp ${metrics.matchRatePct}% · ${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
                 : btcDraft
-                  ? `Đã chọn ${btcDraft.fileNames.length} tệp BTC, chờ soát`
+                  ? `Đã chọn ${btcDraft.fileNames.length} tệp, chờ soát`
                   : singlePreview
                     ? "Mới đọc file, chưa đối soát"
                     : "Chưa tải bảng kê nào"}
@@ -1005,9 +1005,9 @@ export function GuidedExcelWorkbench() {
             <div
               className="golden-bar"
               style={{ borderTop: "1px solid var(--border-subtle)" }}
-              aria-label="Tuổi nợ chênh lệch"
+              aria-label="Thời gian quá hạn của các đơn chênh lệch"
             >
-              <span className="golden-bar-label">Tuổi nợ:</span>
+              <span className="golden-bar-label">Thời gian quá hạn:</span>
               {(
                 [
                   ["0-7d", "0–7 ngày"],
