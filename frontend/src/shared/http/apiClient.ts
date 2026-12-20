@@ -28,11 +28,9 @@ export function resolveApiUrl(path: string): string {
   return base ? `${base}${cleanPath}` : cleanPath;
 }
 
-export async function apiRequest<T>(
-  path: string,
-  schema: ZodType<T>,
-  options: RequestOptions = {},
-): Promise<T> {
+export function buildRequestHeaders(
+  options: Pick<RequestOptions, "includeLLMHeaders" | "overrideMerchantContext"> = {},
+): Record<string, string> {
   const session = tokenStore.getSession();
   const headers: Record<string, string> = {
     "X-RevGuard-Role": session.role,
@@ -52,6 +50,15 @@ export async function apiRequest<T>(
       headers["X-RevGuard-LLM-Key"] = llm.apiKey.trim();
     }
   }
+  return headers;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  schema: ZodType<T>,
+  options: RequestOptions = {},
+): Promise<T> {
+  const headers = buildRequestHeaders(options);
 
   let fetchBody: BodyInit | undefined;
   if (options.formData) {

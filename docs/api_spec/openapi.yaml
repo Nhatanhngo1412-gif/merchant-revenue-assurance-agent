@@ -59,6 +59,13 @@ paths:
         "200": { description: Grounded investigation, tool_trace & guardrail_checks }
         "403": { description: Tenant or RBAC violation }
         "422": { description: Premature claim blocked on P4 / NO_ACTION_WAIT }
+  /api/v1/merchants/{merchant_id}/orders/{order_id}/investigate-stream:
+    post:
+      summary: Stream real-time SSE (`stage`, `tool_step`, `complete`) during 8-tool read-only AI investigation
+      responses:
+        "200": { description: text/event-stream emitting live tool steps and final guarded verdict }
+        "403": { description: Cross-merchant access blocked before stream opens }
+        "404": { description: Order not found }
   /api/v1/merchants/{merchant_id}/advisory:
     post:
       summary: Run live Market-First 6-channel & VPBank alternative advisory via SYSTEM_PROMPT_ADVISORY

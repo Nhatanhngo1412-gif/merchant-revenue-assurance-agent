@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from app.api.v1.schemas.req.requests import (
     ChannelAdvisoryRequest,
@@ -87,6 +91,90 @@ async def investigate_order(
         "investigation": investigation,
         "approval": created_approval,
     }
+
+
+@router.post("/merchants/{merchant_id}/orders/{order_id}/investigate-stream")
+async def investigate_order_stream(
+    merchant_id: str,
+    order_id: str,
+    body: InvestigateOrderRequest | None = None,
+    actor: ActorContext = Depends(get_actor_context),
+    llm_config: LLMRuntimeConfig = Depends(get_llm_runtime_config),
+    agent: AgentService = Depends(get_agent_service),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> StreamingResponse:
+    """Stream real-time SSE progress (`stage`, `tool_step`, `complete`) during 8-tool AI investigation."""
+    req = body or InvestigateOrderRequest()
+    # Pre-validate tenant scope and order existence so 403/404 return standard HTTP errors before SSE opens
+    await agent.reconciliation.enforce_tenant_scope(actor, merchant_id)
+    global_row = await agent.reconciliation.get_order_global(order_id)
+    if global_row is None:
+        from app.core.exceptions import ResourceNotFoundError
+
+        raise ResourceNotFoundError(f"Không tìm thấy đơn hàng '{order_id}'.")
+    if global_row["merchant_id"] != merchant_id:
+        await agent.reconciliation._log_security_violation(
+            target_merchant_id=global_row["merchant_id"], actor=actor
+        )
+        from app.core.exceptions import TenantIsolationError
+
+        raise TenantIsolationError(
+            f"Chặn truy cập chéo (BR-08): đơn '{order_id}' không thuộc phạm vi cửa hàng '{merchant_id}'."
+        )
+
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+    async def _emit(event_name: str, payload: dict[str, Any]) -> None:
+        await queue.put((event_name, payload))
+
+    async def _worker() -> None:
+        try:
+            investigation = await agent.investigate_order(
+                actor=actor,
+                merchant_id=merchant_id,
+                order_id=order_id,
+                llm_config=llm_config,
+                question=req.question,
+                custom_system_prompt=req.custom_system_prompt,
+                on_event=_emit,
+            )
+            created_approval = None
+            if req.create_proposal and not investigation["abstained"]:
+                created_approval = await approvals.create_proposal(
+                    actor=actor,
+                    merchant_id=merchant_id,
+                    order_id=order_id,
+                    rationale_override=investigation["recommended_action_vi"],
+                )
+            await queue.put(("complete", {"investigation": investigation, "approval": created_approval}))
+        except Exception as exc:  # noqa: BLE001
+            msg = getattr(exc, "message", None) or str(exc) or "Lỗi khi chạy trợ lý AI."
+            await queue.put(("error", {"message": msg}))
+        finally:
+            await queue.put(None)
+
+    async def _event_generator() -> AsyncIterator[str]:
+        task = asyncio.create_task(_worker())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                ev_name, data = item
+                yield f"event: {ev_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/merchants/{merchant_id}/advisory")

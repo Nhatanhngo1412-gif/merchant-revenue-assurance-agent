@@ -93,7 +93,8 @@ make docker-up
 
 ### Giới hạn hiện tại (Limitations)
 1. **Không tự động dịch chuyển tiền thật**: Theo nguyên tắc an toàn tài chính (`BR-01`), AI Agent chỉ có **8 công cụ đọc (`0` công cụ ghi)** — không gọi trực tiếp API chuyển khoản hoàn tiền hay ghi đè ERP của đối tác; bước thực thi cuối cùng sau phê duyệt Maker-Checker được xác nhận thông qua mã chứng từ `proof_ref`.
-2. **Xác thực vai trò Demo RBAC**: Phiên bản MVP phục vụ chấm thi cho phép chuyển đổi nhanh giữa 4 vai trò (`Kế toán`, `Chủ cửa hàng`, `VPBank RM`, `Kiểm toán`) ngay trên Topbar qua header `X-RevGuard-Role` thay vì cổng SSO OAuth2 doanh nghiệp; trong triển khai thực tế tại ngân hàng, `ActorContext` sẽ gắn trực tiếp vào JWT/OIDC của VPBank NEOBiz.
+2. **Xác thực vai trò Demo RBAC**: Phiên bản MVP phục vụ chấm thi cho phép chuyển đổi nhanh giữa 4 vai trò (`Kế toán`, `Chủ cửa hàng`, `VPBank RM`, `Kiểm toán`) ngay trên thanh bên qua header `X-RevGuard-Role` thay vì cổng SSO OAuth2 doanh nghiệp; trong triển khai thực tế tại ngân hàng, `ActorContext` sẽ gắn trực tiếp vào JWT/OIDC của VPBank NEOBiz.
+3. **Lưu trữ trên Vercel Serverless vs Docker Production**: Bản demo trực tuyến trên Vercel dùng SQLite tại `/tmp/revguard.db` (dữ liệu phiên duyệt/audit tồn tại theo vòng đời container serverless và tự khởi tạo sạch khi container mới bật lên); để lưu trữ bền vững lâu dài cho vận hành thật, chạy bản **Docker Compose + PostgreSQL 16** (`make docker-up`, sử dụng `deployment/postgres/init.sql`).
 
 ---
 
@@ -103,11 +104,11 @@ make docker-up
 
 ```bash
 make lint        # Ruff check + Ruff format + ESLint + TypeScript strict check
-make test        # Pytest (20 Unit & Integration BE) + Vitest (6 Unit & Integration FE)
+make test        # Pytest (21 Unit & Integration BE) + Vitest (6 Unit & Integration FE)
 make pre-commit  # Chạy toàn bộ pre-commit hooks trên tất cả các file
-.venv/Scripts/python scripts/run_ai_eval.py  # Chạy bộ AI Eval 5 kịch bản thật trên LLM đang kết nối
+.venv/Scripts/python scripts/run_ai_eval.py  # Chạy bộ AI Eval 10 kịch bản thật trên LLM đang kết nối
 ```
-- **Độ chính xác định lượng trên bộ dữ liệu chuẩn**: **`40`** cửa hàng · **`2.400`** đơn hàng · **`22/22`** nhóm nguyên nhân gốc · **`50/50` (`100%`)** khớp tập `practice_t2_payouts.csv` · **`145/145`** vận đơn COD · **`29`** tín hiệu AML/dòng tiền trộn lẫn · Đủ 6 chỉ số `6.2 Analyze` theo cửa hàng và từng kênh (`match rate`, `khấu trừ & phí thực tế %`, `tốc độ tiền về ngày TB`, `đơn lệch`, `open exposure`, `ageing 0-7d/8-30d/31-60d/>60d`) + xuất CSV an toàn PII (`/api/v1/merchants/{id}/export.csv`).
+- **Độ chính xác định lượng trên bộ dữ liệu chuẩn**: **`40`** cửa hàng · **`2.400`** đơn hàng · **`22/22`** nhóm nguyên nhân gốc · **`50/50` (`100%`)** khớp tập `practice_t2_payouts.csv` · **`145/145`** vận đơn COD · **`15/15`** đơn `CHARGEBACK` theo dõi hạn phản hồi 14 ngày · **`29`** tín hiệu AML/dòng tiền trộn lẫn · Đủ 6 chỉ số `6.2 Analyze` theo cửa hàng và từng kênh (`match rate`, `khấu trừ & phí thực tế %`, `tốc độ tiền về ngày TB`, `đơn lệch`, `open exposure`, `thời gian quá hạn 0-7d/8-30d/31-60d/>60d`) + xuất CSV an toàn PII (`/api/v1/merchants/{id}/export.csv`) + SSE streaming 8 công cụ thời gian thực (`/investigate-stream`).
 
 ### Bốn Tình huống Đối soát Trọng tâm (The Four Core Situations)
 

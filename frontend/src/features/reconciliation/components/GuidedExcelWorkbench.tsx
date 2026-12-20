@@ -38,7 +38,8 @@ import {
   useUploadBtcBundleMutation,
 } from "../../ingest/hooks";
 import { InvestigationDrawer } from "../../investigation/components/InvestigationDrawer";
-import { useInvestigateOrderMutation } from "../../investigation/hooks";
+import { useInvestigateOrderStreamMutation } from "../../investigation/hooks";
+import { ToolCallStep } from "../../investigation/types";
 import { useMerchantWorkspace } from "../hooks";
 import { LedgerOrderRow } from "../types";
 
@@ -131,7 +132,7 @@ export function GuidedExcelWorkbench() {
   const uploadSingleMutation = useUploadBatchMutation(session.merchantId);
   const uploadBundleMutation = useUploadBtcBundleMutation(session.merchantId);
   const clearUploadedMutation = useClearUploadedOrdersMutation(session.merchantId);
-  const investigateMutation = useInvestigateOrderMutation(session.merchantId);
+  const investigateMutation = useInvestigateOrderStreamMutation(session.merchantId);
   const createApprovalMutation = useCreateApprovalMutation(session.merchantId);
 
   // Persisted across sidebar tabs (and same-tab refresh) via WorkbenchProvider
@@ -169,6 +170,8 @@ export function GuidedExcelWorkbench() {
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [followUpQuestion, setFollowUpQuestion] = useState("");
+  const [streamStageMsg, setStreamStageMsg] = useState<string | null>(null);
+  const [streamSteps, setStreamSteps] = useState<ToolCallStep[]>([]);
 
   // Live filtered query once BTC dataset bundle has been compiled in Step 2
   const liveWorkspaceQuery = useMerchantWorkspace(session.merchantId, {
@@ -416,17 +419,33 @@ export function GuidedExcelWorkbench() {
       switchMerchant(targetMerchantId);
     }
     setActiveOrderId(orderId);
+    setStreamStageMsg("Đang mở phiên kiểm tra an toàn (khóa phạm vi cửa hàng & che PII)…");
+    setStreamSteps([]);
     if (!createProposal) {
       setCreatedApproval(null);
     }
+    window.setTimeout(() => {
+      if (typeof aiPanelRef.current?.scrollIntoView === "function") {
+        aiPanelRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }, 40);
     try {
       const res = await investigateMutation.mutateAsync({
         merchantId: targetMerchantId,
         orderId,
         question: questionText,
         createProposal,
+        onStage: (msg) => setStreamStageMsg(msg),
+        onToolStep: (step) =>
+          setStreamSteps((prev) =>
+            prev.some((p) => p.step === step.step && p.tool_name === step.tool_name)
+              ? prev
+              : [...prev, step],
+          ),
       });
       setInvestigation(res.investigation);
+      setStreamStageMsg(null);
+      setStreamSteps([]);
       setExpandedTraceStep(null);
       if (createProposal && res.approval && typeof res.approval === "object") {
         const ap = res.approval as Record<string, unknown>;
@@ -445,6 +464,8 @@ export function GuidedExcelWorkbench() {
         }
       }, 60);
     } catch (err) {
+      setStreamStageMsg(null);
+      setStreamSteps([]);
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
@@ -1242,8 +1263,74 @@ export function GuidedExcelWorkbench() {
         </section>
       ) : null}
 
+      {/* STEP 3 LIVE STREAMING PROGRESS CARD (SSE REAL-TIME TOOL CALLS) */}
+      {investigateMutation.isPending && activeOrderId ? (
+        <section
+          ref={aiPanelRef}
+          className="section-block"
+          aria-live="polite"
+          aria-label="Trợ lý AI đang kiểm tra trực tiếp từng nguồn chứng từ"
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="meta-tag">Bước 3 · Trợ lý AI (Trực tiếp)</span>
+            <h2 className="section-title mono" translate="no">
+              {activeOrderId}
+            </h2>
+            <span className="meta-tag">
+              Đã mở {streamSteps.length}/8 nguồn chứng từ
+            </span>
+          </div>
+          <div className="banner" role="status">
+            <span>{streamStageMsg ?? "Trợ lý AI đang tra cứu chứng từ…"}</span>
+          </div>
+          {streamSteps.length > 0 ? (
+            <div className="trace-list">
+              {streamSteps.map((step) => {
+                const friendlyTitle = TOOL_LABEL_VI[step.tool_name] ?? step.tool_name;
+                return (
+                  <div
+                    key={`stream-${step.step}-${step.tool_name}`}
+                    className="trace-item"
+                    style={{
+                      padding: "8px 12px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <strong style={{ fontSize: 12.5 }}>
+                        {step.step}. {friendlyTitle}
+                      </strong>
+                      <span style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
+                        {step.summary}
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        color: "var(--brand-primary)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Check size={13} aria-hidden="true" />
+                      Đã xem
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* STEP 3 & STEP 4: INLINE AI CHECK + HUMAN APPROVAL */}
-      {investigation ? (
+      {investigation && !investigateMutation.isPending ? (
         <section
           ref={aiPanelRef}
           className="section-block"

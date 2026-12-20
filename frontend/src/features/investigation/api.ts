@@ -1,9 +1,16 @@
-import { apiRequest } from "../../shared/http/apiClient";
+import {
+  ApiClientError,
+  apiRequest,
+  buildRequestHeaders,
+  resolveApiUrl,
+} from "../../shared/http/apiClient";
 import {
   EvidencePackSchema,
   InvestigateResponseSchema,
   OrderDetail,
   OrderDetailSchema,
+  ToolCallStep,
+  ToolCallStepSchema,
 } from "./types";
 
 export function fetchOrderDetail(merchantId: string, orderId: string): Promise<OrderDetail> {
@@ -31,6 +38,122 @@ export function runOrderInvestigation(params: {
       },
     },
   );
+}
+
+export async function runOrderInvestigationStream(params: {
+  merchantId: string;
+  orderId: string;
+  question?: string;
+  createProposal?: boolean;
+  onStage?: (messageVi: string) => void;
+  onToolStep?: (step: ToolCallStep) => void;
+}) {
+  const headers = {
+    ...buildRequestHeaders({
+      includeLLMHeaders: true,
+      overrideMerchantContext: params.merchantId,
+    }),
+    "Content-Type": "application/json",
+    Accept: "text/event-stream, application/json",
+  };
+
+  const response = await fetch(
+    resolveApiUrl(`/api/v1/merchants/${params.merchantId}/orders/${params.orderId}/investigate-stream`),
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        question: params.question ?? "",
+        create_proposal: Boolean(params.createProposal),
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    let errCode = `HTTP_${response.status}`;
+    let errMsg = `Yêu cầu thất bại với mã HTTP ${response.status}`;
+    try {
+      const payload = (await response.json()) as {
+        detail?: string;
+        error?: { code?: string; message?: string };
+      };
+      errCode = payload.error?.code ?? errCode;
+      errMsg = payload.error?.message ?? payload.detail ?? errMsg;
+    } catch {
+      // Non-JSON error
+    }
+    throw new ApiClientError(response.status, errCode, errMsg);
+  }
+
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!contentType.includes("text/event-stream") || !response.body) {
+    const json: unknown = await response.json();
+    const parsed = InvestigateResponseSchema.parse(json);
+    for (const st of parsed.investigation.tool_trace) {
+      params.onToolStep?.(st);
+    }
+    return parsed;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalPayload: unknown = null;
+
+  const processFrame = (rawFrame: string) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join("\n");
+    let parsedData: Record<string, unknown>;
+    try {
+      parsedData = JSON.parse(rawData) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (eventName === "stage") {
+      const msg = parsedData.message_vi;
+      if (typeof msg === "string" && msg) params.onStage?.(msg);
+    } else if (eventName === "tool_step") {
+      const stepRes = ToolCallStepSchema.safeParse(parsedData);
+      if (stepRes.success) params.onToolStep?.(stepRes.data);
+    } else if (eventName === "complete") {
+      finalPayload = parsedData;
+    } else if (eventName === "error") {
+      const msg = typeof parsedData.message === "string" ? parsedData.message : "Lỗi luồng AI.";
+      throw new ApiClientError(500, "STREAM_ERROR", msg);
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (value) {
+      buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
+      for (const frame of frames) {
+        if (frame.trim()) processFrame(frame);
+      }
+    }
+    if (done) {
+      if (buffer.trim()) processFrame(buffer);
+      break;
+    }
+  }
+
+  if (!finalPayload) {
+    throw new ApiClientError(502, "INCOMPLETE_STREAM", "Luồng phản hồi AI kết thúc trước khi có kết luận.");
+  }
+  return InvestigateResponseSchema.parse(finalPayload);
 }
 
 export function fetchEvidencePack(merchantId: string, orderId: string) {

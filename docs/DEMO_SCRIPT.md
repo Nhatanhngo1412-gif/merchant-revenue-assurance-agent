@@ -1,44 +1,49 @@
-# RevGuard — Kịch bản Demo (< 5 phút)
+# RevGuard — Kịch bản Quay Video Demo 4 Phút 30 Giây (Deliverable #11)
 
-> Thời lượng mục tiêu: **4 phút 30 giây** · Ngày dữ liệu sandbox: `2026-12-02`
-> Khởi chạy trước khi demo:
-> ```powershell
-> python -m data.seed
-> uvicorn api.main:app --port 8000
-> python -m http.server 8080 --bind 127.0.0.1
-> ```
-> Mở UI tại: `http://127.0.0.1:8080/ui/`
+- **Bản chạy thực tế:** https://merchant-revenue-assurance-agent.vercel.app/ (hoặc local `http://127.0.0.1:5173` + FastAPI `:8000`)
+- **Commit nộp bài:** Đọc rõ mã commit mới nhất ở giây đầu tiên của video (`git rev-parse --short HEAD` trên nhánh `production` / `main`)
+- **Ngày chốt đối soát chuẩn (`as_of_date`):** `2026-12-02`
+- **Lưu ý bảo mật:** Toàn bộ tên/SĐT khách mua đã được che ẩn theo Nghị định 13/2023/NĐ-CP trên mọi màn hình và log.
 
 ---
 
-## 1. Mở đầu & Command Center (0:00 – 0:45)
-- Mở tab **Command Center**, chọn `MCH-018` (`Tạp hóa Minh Anh`), bấm **Kiểm tra Dashboard API**.
-- Chốt KPI tổng quan: tỷ lệ khớp lệnh (`match_rate_pct`), tổng `open_exposure_vnd` và hàng đợi ưu tiên `P0/P1` đứng đầu.
+## Chặng 1 (0:00 – 0:45) — Mở đầu trắng sạch & Nạp dữ liệu BTC thật
+1. Nêu tên dự án **RevGuard — AI Merchant Revenue Assurance Agent**, mục tiêu giúp cửa hàng biết chính xác tiền đáng ra nhận, phát hiện thất thoát đa kênh và hành động an toàn có phê duyệt con người, và đọc mã commit GitHub.
+2. Cho thấy màn hình mở đầu ở tab **Đối soát** hoàn toàn trống (`0` đơn, `0` phiếu duyệt chờ sẵn — không dữ liệu bịa sẵn).
+3. Bấm **Chọn thư mục dữ liệu BTC** → chọn thư mục `dataset/` (tự nhận diện 15 tệp CSV, nén `gzip` trên trình duyệt còn `~658 KB`) → bấm **Bước 2: Ghép bảng & soát tiền theo hợp đồng**.
+4. Chốt thanh KPI Bước 2 của **`MCH-018 · Organic Góc Bếp`**:
+   - Tỷ lệ khớp **`86.44%`** · Phí thực tế TB **`1.89%`** · Tốc độ tiền về TB **`2.7` ngày** · dải **Thời gian quá hạn** (`0–7 ngày`, `8–30 ngày`, `31–60 ngày`, `>60 ngày`) · nút **Xuất CSV**.
 
-## 2. Hero Case 1 — `ORD-00047` (COD quá hạn 72 ngày, duyệt 2 lớp) (0:45 – 1:45)
-- Điều tra đơn `ORD-00047` (`MCH-018`):
-  - Doanh thu hợp đồng: `2,450,000 + 35,000 - 71,750 = 2,413,250đ` (`StrictInt`, không dùng `float`).
-  - Phân loại: `COD_NOT_REMITTED` · Mức ưu tiên `P1` · Exposure `2,413,250đ` > ngưỡng `1,000,000đ` → bắt buộc **2 lớp duyệt (Maker-Checker)**.
-- Thao tác: Người duyệt 1 bấm Approve → hệ thống giữ trạng thái chờ người duyệt 2; Người duyệt 2 bấm Approve → mở khóa bước đóng case (chỉ cho đóng khi có `proof_ref`).
+## Chặng 2 (0:45 – 1:40) — Tình huống 1 (`ORD-00047`) & SSE Live 8-Tool Streaming
+1. Bấm chip nhanh **`ORD-00047 · Trễ tiền thu hộ`** (`MCH-018`).
+2. Cho giám khảo thấy **tiến độ streaming trực tiếp từng công cụ chỉ đọc (SSE)**: AI mở lần lượt `8/8` nguồn (`tool_get_order` → `tool_get_contract` → `tool_get_carrier_cod` → … → `tool_get_reconciliation_verdict`), tuyệt đối không dùng AI tính tiền (`0% LLM Math`).
+3. Chỉ rõ kết quả:
+   - Đặt ngày lễ Quốc khánh `02/09/2026` → tính từ `03/09/2026` + `7` ngày làm việc = hẹn về `14/09/2026` (ân hạn `15/09/2026`).
+   - Phải nhận **`418.460 ₫`**, thực nhận `0 ₫`, chênh lệch **`+418.460 ₫`** (`COD_NOT_REMITTED · P1`), trích dẫn thật `CTR-0211`, `PAY-000045`, `SHP-000003` (`JNT00000002`), kèm 6 chốt kiểm định **Đạt** và bản nháp thư đối soát J&T (chưa tự gửi).
+4. Thử bấm 1 câu hỏi nhanh ở ô **Hỏi thêm trợ lý AI** (ví dụ *"Giải thích cách tính phí & ngày hẹn tiền về?"*) để minh họa hỏi đáp ngữ cảnh trực tiếp.
 
-## 3. Hero Case 2 — `ORD-00373` (Refund lỗi, `P0` SLA 24h) (1:45 – 2:25)
-- Chuyển sang `MCH-011` (`Shop An Nhiên Online`), kiểm tra `ORD-00373`:
-  - Refund lỗi ở gateway, merchant giữ thừa `1,890,000đ` → `REFUND_NOT_SYNCED`, mức **`P0`**, **SLA 24h**, bắt buộc 2 approvers.
+## Chặng 3 (1:40 – 2:35) — Tình huống 2 (`ORD-00373` · Tiền khách hàng `P0`) & Maker-Checker 2 Cấp (`HTTP 409`)
+1. Bấm chip **`ORD-00373 · Thu trùng tiền khách · MCH-011`** (`Denim Dust Studio`).
+2. Chỉ rõ: Net hợp đồng **`922.807 ₫`**, cổng VNPAY thu trùng 2 lần (`PAY-000368`, `PAY-000369`) và chuyển về sao kê `1.845.614 ₫` → giữ thừa tiền khách **`-922.807 ₫`** (`DUPLICATE_CAPTURE · P0`, ưu tiên cao nhất, bắt buộc **2 người duyệt độc lập**).
+3. Bấm **`Bước 4: Gửi người duyệt (cần 2 người ký)`** (tạo phiếu tức thì `<100ms`) → sang tab **Duyệt xử lý**:
+   - Đang ở vai **Kế toán (`Nguyễn Lan Anh`)**: bấm duyệt Bước 1 → chuyển `Chờ chủ quán duyệt`.
+   - Thử cố duyệt luôn Bước 2 bằng cùng tài khoản → hệ thống **chặn `HTTP 409`** (không cho 1 người tự duyệt 2 cấp).
+   - Đổi vai sang **Chủ cửa hàng (`Trần Minh Quân`)** ở menu trái → ký duyệt Bước 2 → nhập mã chứng từ `VNPAY-RF-20261202` đóng hồ sơ.
 
-## 4. Hero Case 3 — `ORD-02186` (Sau cut-off 17:00 → `NO_ACTION_WAIT`) (2:25 – 2:55)
-- Kiểm tra `ORD-02186` (`MCH-018`): giao dịch lúc `18:45` ngày `01/12` (sau giờ cut-off `17:00`), vẫn trong hạn thanh toán T+1.
-- Hệ thống trả **`NO_ACTION_WAIT`**, mức `P4`, **`0đ` exposure** → không đòi nhầm merchant (giữ false-chase rate ≤ 2%).
+## Chặng 4 (2:35 – 3:15) — Tình huống 3 (`ORD-02186` · Chống báo động giả) & Tình huống 4 (`ORD-01267` / `ORD-00315`)
+1. Quay về tab **Đối soát** → bấm chip **`ORD-02186 · Sau 17h · Đang chờ`** (`MCH-018`):
+   - Đặt Thứ Bảy `21/11/2026 18:58` (sau cut-off `17:00`) → ngày gốc Thứ Hai `23/11` + `7` ngày làm việc = hạn payout `02/12`, ân hạn `03/12`.
+   - Hệ thống kết luận **`IN_TRANSIT · P4 · 0 ₫`**, ép rỗng thư đòi tiền và **khóa cứng nút gửi khiếu nại** (`NO ACTION / WAIT`).
+2. Bấm nhanh **`ORD-01267 · Bị trừ vượt phí · MCH-033`** (`+33.128 ₫` mất tiền thật do OnePay trừ vượt biểu phí) và **`ORD-00315 · Lệch sổ kế toán`** (`0 ₫` đòi đối tác, chỉ điều chỉnh sổ nội bộ cần 2 người duyệt) để chứng minh tách bạch mất tiền thật vs lệch sổ kế toán.
 
-## 5. Consent Gate & Bank RM SME Lending (2:55 – 3:55)
-- Mở tab **Bank RM**:
-  - Chỉ vào bảng 40 merchant: cột **VPBank Fit** gợi ý `MCH-018` → `MerchantQR + SoftPOS`, `MCH-011` → `EcomPay` (biểu phí hiệu lực `01/08/2026`).
-  - Thẻ **SME Lending (Verified Revenue)** của `MCH-018` đang ở trạng thái **Đã khóa** (`Chưa bật Consent SME_LENDING_VERIFIED_REVENUE`).
-- Bấm **Cấp quyền** → sang **Consent & Audit**, bật công tắc **`SME_LENDING_VERIFIED_REVENUE`** cho `MCH-018`.
-- Quay lại **Bank RM**: thẻ **SME Lending** lập tức **mở khóa**, hiển thị doanh thu xác thực (`425,904,350 ₫`) và tài khoản `VPB-****1018`.
-
-## 6. Audit Trail, Evidence Pack & Upload CSV (3:55 – 4:35)
-- Sang **Consent & Audit**:
-  - Chỉ bảng **Nhật ký Kiểm toán (Append-only)** vừa ghi nhận event `consent_granted` (trigger SQLite khóa cứng chỉ cho `INSERT`), lọc theo `order_id` / người duyệt.
-  - Nhập `ORD-00047` → bấm **Export Evidence Pack (JSON)** để tải gói bằng chứng đã mask PII.
-- Sang **Upload CSV**:
-  - Bấm **Nạp file mẫu (`sample_upload.csv`)** cho hộ kinh doanh chưa có API → nạp 3 đơn (`ingested_count: 3`) và ghi audit tự động.
+## Chặng 5 (3:15 – 4:30) — Tab Phân tích & Tư vấn (`MCH-018` & `MCH-011`), Consent Roadmap & Bảo mật
+1. Mở tab **Phân tích & Tư vấn** (`/insights`) cho `MCH-018` (`Organic Góc Bếp`) và chuyển thử `MCH-011` (`Denim Dust Studio`):
+   - Tab `Gợi ý dịch vụ VPBank`: chỉ rõ hành động kênh (`Giữ kênh`, `Đổi sang QR động`, `Đổi cổng thanh toán`, `Tách tài khoản`), cột **Tốt hơn khi:**, và bấm **Phân tích 6 kênh** để AI chạy live `SYSTEM_PROMPT_ADVISORY`.
+   - Tab `Theo 6 kênh bán`: chỉ đủ 7 cột (`Tỷ lệ khớp`, `Khấu trừ & Phí thực tế`, `Tốc độ tiền về`, `Đáng ra nhận`, `Tiền đang lệch`).
+   - Tab `Ngoài bán hàng & Điều chỉnh kỳ`: chỉ rõ lãi ngân hàng, tiền chủ quán nạp thêm (cảnh báo trộn dòng tiền) được tách khỏi doanh thu bán hàng.
+2. Mở tab **Chia sẻ & Lịch sử** (`/governance`):
+   - Bấm **Thử xem dữ liệu quán khác (sẽ bị chặn)** → hiện lỗi `HTTP 403` và ghi ngay vào lịch sử bất biến.
+   - Đổi vai **Chủ cửa hàng**, bật công tắc **`Chia sẻ doanh thu sạch để xét hạn mức vay` (`Lộ trình mở rộng - Roadmap`)**.
+3. Mở tab **Quản lý cửa hàng** (`/portfolio`, vai **Chuyên viên VPBank**):
+   - Chỉ bảng 40 cửa hàng + tab `Giao dịch ngoài bán hàng (29 cảnh báo trộn dòng tiền)` → thấy `MCH-018` vừa mở khóa doanh thu xác thực (Roadmap), trong khi 39 quán còn lại vẫn khóa chặt.
+4. Kết nhanh ở tab **Trợ lý AI** (`/settings`): cho giám khảo thấy trạng thái **Trực tiếp**, `8` công cụ chỉ đọc · `0` quyền ghi, và nút **Kiểm tra kết nối AI**.

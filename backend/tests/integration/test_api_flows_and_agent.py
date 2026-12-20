@@ -768,3 +768,32 @@ async def test_transparent_guardrails_prose_vnd_intransit_claim_injection_and_li
         assert {"GR-03", "GR-05"}.issubset(adv_intervened)
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_sse_streaming_agent_investigation_and_tenant_precheck(
+    api_client: AsyncClient,
+) -> None:
+    """Verify SSE real-time streaming emits stage, 8 tool_step events, and complete, while blocking cross-tenant with HTTP 403."""
+    cross = await api_client.post(
+        "/api/v1/merchants/MCH-011/orders/ORD-00373/investigate-stream",
+        json={"question": "Check"},
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert cross.status_code == 403
+
+    stream_resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/orders/ORD-00047/investigate-stream",
+        json={"question": "Kiểm tra tiến độ streaming"},
+        headers={
+            **role_headers("merchant_accountant", "MCH-018"),
+            "X-RevGuard-LLM-Mode": "offline",
+        },
+    )
+    assert stream_resp.status_code == 200
+    assert "text/event-stream" in stream_resp.headers.get("content-type", "")
+    body = stream_resp.text
+    assert "event: stage" in body
+    assert body.count("event: tool_step") == 8
+    assert "event: complete" in body
+    assert "COD_NOT_REMITTED" in body

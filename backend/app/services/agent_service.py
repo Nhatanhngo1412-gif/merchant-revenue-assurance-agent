@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.core.client import DatabaseClient, LLMHttpClient, LLMRuntimeConfig
@@ -517,6 +518,7 @@ class AgentService(BaseService):
         llm_config: LLMRuntimeConfig,
         question: str = "",
         custom_system_prompt: str | None = None,
+        on_event: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Execute 8-tool read-only investigation via live LLM tool-calling or deterministic fallback."""
         await self.reconciliation.enforce_tenant_scope(actor, merchant_id)
@@ -532,6 +534,17 @@ class AgentService(BaseService):
 
             raise TenantIsolationError(
                 f"Chặn truy cập chéo (BR-08): đơn '{order_id}' không thuộc phạm vi cửa hàng '{merchant_id}'."
+            )
+
+        if on_event is not None:
+            await on_event(
+                "stage",
+                {
+                    "stage": "init",
+                    "order_id": order_id,
+                    "merchant_id": merchant_id,
+                    "message_vi": "Đang khóa phạm vi 1 cửa hàng & ẩn thông tin cá nhân (GR-01 / GR-02)…",
+                },
             )
 
         detail = json.loads(global_row["detail_json"])
@@ -615,9 +628,18 @@ class AgentService(BaseService):
                     llm_config=llm_config,
                     question=safe_question,
                     system_prompt_override=custom_system_prompt,
+                    on_event=on_event,
                 )
                 ai_mode = AIMode.LIVE_TOOL_CALLING.value
                 llm_metadata.update(meta)
+                if on_event is not None:
+                    await on_event(
+                        "stage",
+                        {
+                            "stage": "guardrails",
+                            "message_vi": "Đang chạy 6 chốt hậu kiểm (khóa số tiền VND, mã chứng từ & chống báo động giả)…",
+                        },
+                    )
                 baseline, guardrail_checks, guardrail_interventions_count = self._apply_post_llm_guardrails(
                     baseline=baseline,
                     detail=detail,
@@ -629,6 +651,10 @@ class AgentService(BaseService):
                 if isinstance(exc, ToolNotAllowedError):
                     raise
                 llm_metadata["fallback_reason"] = exc.message
+
+        if on_event is not None and not live_trace:
+            for det_step in baseline["deterministic_trace"]:
+                await on_event("tool_step", det_step)
 
         final_trace = (
             [step.model_dump(mode="json") for step in live_trace]
@@ -707,6 +733,7 @@ class AgentService(BaseService):
         llm_config: LLMRuntimeConfig,
         question: str,
         system_prompt_override: str | None = None,
+        on_event: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
     ) -> tuple[dict[str, Any], list[ToolCallStep], dict[str, Any]]:
         """Execute multi-turn OpenAI-compatible function-calling loop over the 8 read-only tools."""
         rec = detail["summary"]
@@ -776,19 +803,20 @@ class AgentService(BaseService):
                 if t_name == "tool_get_reconciliation_verdict":
                     verdict_called = True
 
-                trace.append(
-                    ToolCallStep(
-                        step=len(trace) + 1,
-                        tool_name=t_name,
-                        mode="READ_ONLY",
-                        arguments=parsed_args,
-                        status="ok",
-                        duration_ms=dur_ms,
-                        cited_records=cited_ids,
-                        summary=summary_vi,
-                        output_preview=output_dict,
-                    )
+                step_obj = ToolCallStep(
+                    step=len(trace) + 1,
+                    tool_name=t_name,
+                    mode="READ_ONLY",
+                    arguments=parsed_args,
+                    status="ok",
+                    duration_ms=dur_ms,
+                    cited_records=cited_ids,
+                    summary=summary_vi,
+                    output_preview=output_dict,
                 )
+                trace.append(step_obj)
+                if on_event is not None:
+                    await on_event("tool_step", step_obj.model_dump(mode="json"))
                 messages.append(
                     {
                         "role": "tool",
@@ -804,18 +832,28 @@ class AgentService(BaseService):
             out_v, cited_v, sum_v = toolset.execute(
                 "tool_get_reconciliation_verdict", {"order_id": rec["order_id"]}
             )
-            trace.append(
-                ToolCallStep(
-                    step=len(trace) + 1,
-                    tool_name="tool_get_reconciliation_verdict",
-                    mode="READ_ONLY",
-                    arguments={"order_id": rec["order_id"]},
-                    status="ok",
-                    duration_ms=max(1, int((time.perf_counter() - t0) * 1000)),
-                    cited_records=cited_v,
-                    summary=sum_v,
-                    output_preview=out_v,
-                )
+            v_step = ToolCallStep(
+                step=len(trace) + 1,
+                tool_name="tool_get_reconciliation_verdict",
+                mode="READ_ONLY",
+                arguments={"order_id": rec["order_id"]},
+                status="ok",
+                duration_ms=max(1, int((time.perf_counter() - t0) * 1000)),
+                cited_records=cited_v,
+                summary=sum_v,
+                output_preview=out_v,
+            )
+            trace.append(v_step)
+            if on_event is not None:
+                await on_event("tool_step", v_step.model_dump(mode="json"))
+
+        if on_event is not None and not final_content:
+            await on_event(
+                "stage",
+                {
+                    "stage": "synthesizing",
+                    "message_vi": f"Đã đọc xong {len(trace)} nguồn chứng từ — trợ lý AI đang tổng hợp kết luận…",
+                },
             )
 
         if not final_content:
