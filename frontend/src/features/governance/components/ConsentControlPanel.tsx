@@ -3,10 +3,11 @@ import { useState } from "react";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ConsentRecord } from "../types";
 
-const SCOPE_LABELS: Record<string, { title: string; desc: string }> = {
+const SCOPE_LABELS: Record<string, { title: string; desc: string; badge?: string }> = {
   SME_LENDING_VERIFIED_REVENUE: {
     title: "Chia sẻ doanh thu sạch để xét hạn mức vay",
-    desc: "Mặc định khóa. Khi bật, ngân hàng chỉ thấy tổng doanh thu đã kiểm chứng và hoàn toàn không thấy tên hay số điện thoại khách mua.",
+    desc: "Mặc định khóa (Lộ trình mở rộng — Roadmap, không tự động dùng trong MVP). Khi chủ quán bật, ngân hàng chỉ thấy tổng doanh thu đã kiểm chứng và hoàn toàn không thấy tên hay số điện thoại khách mua.",
+    badge: "Lộ trình mở rộng (Roadmap)",
   },
   RECONCILIATION: {
     title: "Tự động đối soát tiền hàng theo 6 kênh bán",
@@ -80,8 +81,9 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
             }}
           >
             <div style={{ flex: 1, minWidth: 240 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <strong>{meta.title}</strong>
+                {meta.badge ? <span className="meta-tag">{meta.badge}</span> : null}
                 <span className={`prio-badge ${c.granted ? "prio-P4" : "prio-P2"}`}>
                   {c.granted ? (
                     <>

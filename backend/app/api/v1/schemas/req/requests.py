@@ -15,6 +15,10 @@ class InvestigateOrderRequest(BaseModel):
     custom_system_prompt: str | None = Field(default=None, max_length=8000)
 
 
+class ChannelAdvisoryRequest(BaseModel):
+    focus_question: str = Field(default="", max_length=500)
+
+
 class TestLLMConnectionRequest(BaseModel):
     base_url: str | None = None
     api_key: str | None = None

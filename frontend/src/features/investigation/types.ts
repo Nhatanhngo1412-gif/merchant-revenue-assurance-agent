@@ -12,6 +12,23 @@ export const ToolCallStepSchema = z.object({
   output_preview: z.record(z.unknown()),
 });
 
+export const GuardrailCheckSchema = z.object({
+  id: z.string(),
+  name_vi: z.string(),
+  status: z.string(),
+  detail_vi: z.string(),
+});
+
+export const ChargebackTrackingSchema = z.object({
+  statement_line_id: z.string(),
+  debit_date: z.string(),
+  response_deadline: z.string(),
+  days_remaining: z.number(),
+  is_overdue: z.boolean(),
+  scheme_note: z.string(),
+  required_documents: z.array(z.string()),
+});
+
 export const InvestigationPayloadSchema = z.object({
   order_id: z.string(),
   merchant_id: z.string(),
@@ -36,6 +53,7 @@ export const InvestigationPayloadSchema = z.object({
   expected_payout_date: z.string().nullable(),
   grace_limit_date: z.string().nullable(),
   requires_two_approvers: z.boolean(),
+  chargeback_tracking: ChargebackTrackingSchema.nullable().optional(),
   confidence: z.number(),
   cited_evidence_ids: z.array(z.string()),
   summary_vi: z.string(),
@@ -44,6 +62,8 @@ export const InvestigationPayloadSchema = z.object({
   approval_note_vi: z.string(),
   claim_draft_vi: z.string(),
   tool_trace: z.array(ToolCallStepSchema),
+  guardrail_checks: z.array(GuardrailCheckSchema).optional(),
+  guardrail_interventions_count: z.number().optional(),
   llm_metadata: z.object({
     provider_endpoint: z.string().nullable().optional(),
     model: z.string(),

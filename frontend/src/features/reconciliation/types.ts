@@ -70,11 +70,23 @@ export const WorkspaceResponseSchema = z.object({
     expected_net_vnd: z.number(),
     actual_received_vnd: z.number(),
     open_exposure_abs_vnd: z.number(),
+    total_deductions_vnd: z.number().optional(),
+    effective_fee_pct: z.string().optional(),
+    avg_settlement_days: z.number().nullable().optional(),
+    chargeback_urgent_count: z.number().optional(),
     p0_count: z.number(),
     p1_count: z.number(),
     pending_approvals: z.number(),
     aml_alert_count: z.number(),
   }),
+  aging: z
+    .record(
+      z.object({
+        count: z.number(),
+        exposure_vnd: z.number(),
+      }),
+    )
+    .optional(),
   sme_lending: z.object({
     locked: z.boolean(),
     verified_revenue_vnd: z.number().nullable(),
@@ -86,6 +98,11 @@ export const WorkspaceResponseSchema = z.object({
       orders: z.number(),
       gmv_vnd: z.number(),
       expected_vnd: z.number(),
+      received_vnd: z.number().optional(),
+      deductions_vnd: z.number().optional(),
+      effective_fee_pct: z.string().optional(),
+      match_rate_pct: z.string().optional(),
+      avg_settlement_days: z.number().nullable().optional(),
       leakage_vnd: z.number(),
       exceptions: z.number(),
     }),
@@ -93,10 +110,13 @@ export const WorkspaceResponseSchema = z.object({
   vpbank_fit: z.array(
     z.object({
       product: z.string(),
+      action_type: z.string().optional(),
+      action_label_vi: z.string().optional(),
       is_market_first: z.boolean(),
       priority: z.string(),
       market_best_vi: z.string(),
       vpbank_closest_vi: z.string(),
+      better_choice_condition_vi: z.string().optional(),
       fee_note: z.string(),
     }),
   ),
@@ -128,6 +148,38 @@ export const WorkspaceResponseSchema = z.object({
   orders: z.array(LedgerOrderRowSchema),
 });
 
+export const ChannelAdvisoryResponseSchema = z.object({
+  merchant_id: z.string(),
+  merchant_name: z.string(),
+  ai_mode: z.string(),
+  prompt_version: z.string(),
+  prompt_used: z.string(),
+  focus_question: z.string().optional(),
+  headline_vi: z.string(),
+  channel_diagnosis_vi: z.string(),
+  vpbank_recommendation_vi: z.string(),
+  vpbank_better_condition_vi: z.string(),
+  disclaimer_vi: z.string(),
+  guardrail_checks: z
+    .array(
+      z.object({
+        id: z.string(),
+        name_vi: z.string(),
+        status: z.string(),
+        detail_vi: z.string(),
+      }),
+    )
+    .optional(),
+  guardrail_interventions_count: z.number().optional(),
+  llm_metadata: z.object({
+    provider_endpoint: z.string().nullable().optional(),
+    model: z.string(),
+    total_latency_ms: z.number(),
+    fallback_reason: z.string().nullable().optional(),
+  }),
+});
+
 export type MerchantDirectoryItem = z.infer<typeof MerchantDirectoryItemSchema>;
 export type LedgerOrderRow = z.infer<typeof LedgerOrderRowSchema>;
 export type WorkspaceResponse = z.infer<typeof WorkspaceResponseSchema>;
+export type ChannelAdvisoryResponse = z.infer<typeof ChannelAdvisoryResponseSchema>;

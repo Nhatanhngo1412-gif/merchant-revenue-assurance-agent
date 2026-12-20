@@ -6,7 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from app.api.v1.schemas.req.requests import InvestigateOrderRequest, TestLLMConnectionRequest
+from app.api.v1.schemas.req.requests import (
+    ChannelAdvisoryRequest,
+    InvestigateOrderRequest,
+    TestLLMConnectionRequest,
+)
 from app.api.v1.schemas.res.responses import AgentSpecResponse, TestLLMConnectionResponse
 from app.core.client import LLMRuntimeConfig
 from app.dependencies import (
@@ -83,3 +87,20 @@ async def investigate_order(
         "investigation": investigation,
         "approval": created_approval,
     }
+
+
+@router.post("/merchants/{merchant_id}/advisory")
+async def advise_merchant_channels(
+    merchant_id: str,
+    body: ChannelAdvisoryRequest | None = None,
+    actor: ActorContext = Depends(get_actor_context),
+    llm_config: LLMRuntimeConfig = Depends(get_llm_runtime_config),
+    agent: AgentService = Depends(get_agent_service),
+) -> dict[str, Any]:
+    req = body or ChannelAdvisoryRequest()
+    return await agent.advise_merchant_channels(
+        actor=actor,
+        merchant_id=merchant_id,
+        llm_config=llm_config,
+        focus_question=req.focus_question,
+    )

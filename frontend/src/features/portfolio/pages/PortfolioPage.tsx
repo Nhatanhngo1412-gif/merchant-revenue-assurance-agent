@@ -93,7 +93,7 @@ export function PortfolioPage() {
               <span className="summary-meta">{data.totals.total_exceptions} đơn cần soát</span>
             </div>
             <div className="summary-cell">
-              <span className="summary-label">Mở chia sẻ vay vốn</span>
+              <span className="summary-label">Mở chia sẻ vay vốn (Roadmap)</span>
               <span className="summary-value brand">
                 {data.totals.consented_lending_count}/{data.totals.merchant_count}
               </span>
@@ -145,7 +145,7 @@ export function PortfolioPage() {
                       </th>
                       <th scope="col">Gợi ý dịch vụ</th>
                       <th scope="col" className="num">
-                        Doanh thu vay vốn
+                        Doanh thu vay vốn (Roadmap)
                       </th>
                     </tr>
                   </thead>

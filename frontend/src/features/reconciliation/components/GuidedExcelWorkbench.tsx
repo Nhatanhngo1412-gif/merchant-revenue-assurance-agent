@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   Bot,
@@ -7,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Lock,
   Play,
   RotateCcw,
@@ -28,6 +30,7 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import { useAgentSpec } from "../../agent-settings/hooks";
+import { useCreateApprovalMutation } from "../../approvals/hooks";
 import { IngestDropzoneCard } from "../../ingest/components/IngestDropzoneCard";
 import {
   useClearUploadedOrdersMutation,
@@ -130,6 +133,7 @@ export function GuidedExcelWorkbench() {
   const uploadBundleMutation = useUploadBtcBundleMutation(session.merchantId);
   const clearUploadedMutation = useClearUploadedOrdersMutation(session.merchantId);
   const investigateMutation = useInvestigateOrderMutation(session.merchantId);
+  const createApprovalMutation = useCreateApprovalMutation(session.merchantId);
 
   // Persisted across sidebar tabs (and same-tab refresh) via WorkbenchProvider
   const {
@@ -167,6 +171,7 @@ export function GuidedExcelWorkbench() {
   const [copiedClaim, setCopiedClaim] = useState(false);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [followUpQuestion, setFollowUpQuestion] = useState("");
 
   // Live filtered query once BTC dataset bundle has been compiled in Step 2
   const liveWorkspaceQuery = useMerchantWorkspace(session.merchantId, {
@@ -237,6 +242,9 @@ export function GuidedExcelWorkbench() {
         exposureAbs: activeBtcWorkspace.kpis.open_exposure_abs_vnd,
         exceptions: activeBtcWorkspace.kpis.exception_orders,
         cleanOrWait: activeBtcWorkspace.kpis.matched_orders,
+        matchRatePct: activeBtcWorkspace.kpis.match_rate_pct,
+        effectiveFeePct: activeBtcWorkspace.kpis.effective_fee_pct ?? "0.00",
+        avgSettlementDays: activeBtcWorkspace.kpis.avg_settlement_days ?? null,
       };
     }
     if (singleResult) {
@@ -246,6 +254,10 @@ export function GuidedExcelWorkbench() {
         expectedNet += o.contractual_net_vnd;
         actualReceived += o.actual_received_vnd;
       }
+      const rate =
+        singleResult.ingested_count > 0
+          ? ((singleResult.clean_or_wait_count * 100) / singleResult.ingested_count).toFixed(2)
+          : "100.00";
       return {
         totalOrders: singleResult.ingested_count,
         expectedNet,
@@ -253,6 +265,9 @@ export function GuidedExcelWorkbench() {
         exposureAbs: singleResult.total_exposure_vnd,
         exceptions: singleResult.exception_count,
         cleanOrWait: singleResult.clean_or_wait_count,
+        matchRatePct: rate,
+        effectiveFeePct: null,
+        avgSettlementDays: null,
       };
     }
     return {
@@ -262,6 +277,9 @@ export function GuidedExcelWorkbench() {
       exposureAbs: 0,
       exceptions: 0,
       cleanOrWait: 0,
+      matchRatePct: null,
+      effectiveFeePct: null,
+      avgSettlementDays: null,
     };
   }, [activeBtcWorkspace, btcResult, singlePreview, singleResult]);
 
@@ -394,6 +412,7 @@ export function GuidedExcelWorkbench() {
     orderId: string,
     targetMerchantId = session.merchantId,
     createProposal = false,
+    questionText = "",
   ) => {
     setErrorMsg(null);
     if (targetMerchantId !== session.merchantId) {
@@ -407,6 +426,7 @@ export function GuidedExcelWorkbench() {
       const res = await investigateMutation.mutateAsync({
         merchantId: targetMerchantId,
         orderId,
+        question: questionText,
         createProposal,
       });
       setInvestigation(res.investigation);
@@ -434,6 +454,83 @@ export function GuidedExcelWorkbench() {
           : "Trợ lý AI chưa kiểm tra được đơn hàng này.",
       );
     }
+  };
+
+  const handleSubmitStep4Approval = async () => {
+    if (!investigation || !investigation.is_exception) return;
+    setErrorMsg(null);
+    try {
+      const res = await createApprovalMutation.mutateAsync({
+        merchantId: investigation.merchant_id,
+        orderId: investigation.order_id,
+        rationale: investigation.recommended_action_vi,
+      });
+      setCreatedApproval({
+        approvalId: res.approval.approval_id,
+        orderId: investigation.order_id,
+        status: res.approval.status,
+        requiredApprovers: res.approval.required_approvers,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiClientError
+          ? err.message
+          : "Không thể tạo phiếu duyệt cho đơn hàng này.",
+      );
+    }
+  };
+
+  const handleExportOrdersCsv = () => {
+    if (displayedOrders.length === 0) return;
+    const esc = (v: string | number | boolean | null | undefined) => {
+      const s = String(v ?? "");
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = [
+      "order_id",
+      "merchant_id",
+      "channel_group",
+      "provider_code",
+      "order_time",
+      "expected_payout_date",
+      "overdue_days",
+      "priority",
+      "root_cause_code",
+      "root_cause_name_vi",
+      "contractual_net_vnd",
+      "actual_received_vnd",
+      "open_exposure_vnd",
+      "requires_two_approvers",
+    ].join(",");
+    const lines = displayedOrders.map((o) =>
+      [
+        o.order_id,
+        o.merchant_id,
+        o.channel_group_vi,
+        o.provider_code,
+        o.order_time,
+        o.expected_payout_date ?? "",
+        o.overdue_days,
+        o.priority,
+        o.root_cause_code,
+        o.root_cause_name_vi,
+        o.contractual_net_vnd,
+        o.actual_received_vnd,
+        o.open_exposure_vnd,
+        o.requires_two_approvers ? "YES" : "NO",
+      ]
+        .map(esc)
+        .join(","),
+    );
+    const blob = new Blob(["\ufeff" + [header, ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `revguard_${session.merchantId}_reconciliation.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleCopyClaim = async () => {
@@ -560,9 +657,9 @@ export function GuidedExcelWorkbench() {
           <div className="summary-value tabular">{metrics.totalOrders}</div>
           <div className="summary-meta">
             {btcResult
-              ? `${metrics.exceptions} đơn lệch · Tổng gói ${btcResult.total_merchants} quán (${btcResult.total_orders} đơn)`
+              ? `Tỷ lệ khớp ${metrics.matchRatePct}% · ${metrics.exceptions} đơn lệch / ${metrics.totalOrders} đơn`
               : singleResult
-                ? `${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
+                ? `Tỷ lệ khớp ${metrics.matchRatePct}% · ${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
                 : btcDraft
                   ? `Đã chọn ${btcDraft.fileNames.length} tệp BTC, chờ soát`
                   : singlePreview
@@ -573,12 +670,20 @@ export function GuidedExcelWorkbench() {
         <div className="summary-cell">
           <div className="summary-label">Đáng ra nhận theo hợp đồng</div>
           <div className="summary-value mono">{formatVnd(metrics.expectedNet, locale)}</div>
-          <div className="summary-meta">Tính bằng công thức cố định</div>
+          <div className="summary-meta">
+            {metrics.effectiveFeePct
+              ? `Phí & khấu trừ thực tế TB: ${metrics.effectiveFeePct}% GMV`
+              : "Tính bằng công thức cố định"}
+          </div>
         </div>
         <div className="summary-cell">
           <div className="summary-label">Thực nhận trên sao kê</div>
           <div className="summary-value mono">{formatVnd(metrics.actualReceived, locale)}</div>
-          <div className="summary-meta">Tiền đã về tài khoản cửa hàng</div>
+          <div className="summary-meta">
+            {metrics.avgSettlementDays !== null
+              ? `Tốc độ tiền về TB: ${metrics.avgSettlementDays} ngày`
+              : "Tiền đã về tài khoản cửa hàng"}
+          </div>
         </div>
         <div className="summary-cell">
           <div className="summary-label">Tiền đang chênh lệch</div>
@@ -872,6 +977,15 @@ export function GuidedExcelWorkbench() {
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button
                 type="button"
+                className="btn btn-sm btn-has-icon"
+                disabled={displayedOrders.length === 0}
+                onClick={handleExportOrdersCsv}
+              >
+                <Download size={13} aria-hidden="true" />
+                Xuất CSV ({displayedOrders.length})
+              </button>
+              <button
+                type="button"
                 className="btn btn-sm"
                 onClick={() => folderInputRef.current?.click()}
               >
@@ -887,6 +1001,39 @@ export function GuidedExcelWorkbench() {
               trợ lý AI tra cứu chứng từ và giải thích nguyên nhân.
             </span>
           </div>
+
+          {btcResult && activeBtcWorkspace?.aging ? (
+            <div
+              className="golden-bar"
+              style={{ borderTop: "1px solid var(--border-subtle)" }}
+              aria-label="Phân bổ tuổi nợ chênh lệch"
+            >
+              <span className="golden-bar-label">Tuổi nợ chênh lệch:</span>
+              {(
+                [
+                  ["0-7d", "0–7 ngày"],
+                  ["8-30d", "8–30 ngày"],
+                  ["31-60d", "31–60 ngày"],
+                  ["60d+", ">60 ngày"],
+                ] as const
+              ).map(([bucketKey, label]) => {
+                const entry = activeBtcWorkspace.aging?.[bucketKey] ?? { count: 0, exposure_vnd: 0 };
+                return (
+                  <span
+                    key={bucketKey}
+                    className="meta-tag tabular"
+                    style={
+                      entry.count > 0 && (bucketKey === "31-60d" || bucketKey === "60d+")
+                        ? { borderColor: "var(--prio-p1-fg)", color: "var(--prio-p1-fg)" }
+                        : undefined
+                    }
+                  >
+                    <strong>{label}:</strong> {entry.count} đơn ({formatVnd(entry.exposure_vnd, locale)})
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
 
           {/* Quick BTC Case Chips + Filters (shown when BTC bundle is active) */}
           {btcResult && activeBtcWorkspace ? (
@@ -1152,26 +1299,158 @@ export function GuidedExcelWorkbench() {
           ) : null}
 
           <div className="guardrail-pills" aria-label="Nguyên tắc an toàn khi dùng trợ lý AI">
-            <span className="guardrail-pill">
-              <ShieldCheck size={13} aria-hidden="true" />
-              Không để AI tự tính tiền
-            </span>
-            <span className="guardrail-pill">
-              <ShieldCheck size={13} aria-hidden="true" />
-              Chỉ xem, không tự sửa sổ
-            </span>
-            <span className="guardrail-pill">
-              <ShieldCheck size={13} aria-hidden="true" />
-              Ẩn tên & số điện thoại khách
-            </span>
-            <span className="guardrail-pill">
-              <ShieldCheck size={13} aria-hidden="true" />
-              Có {investigation.cited_evidence_ids.length} mã chứng từ kèm theo
-            </span>
-            <span className="guardrail-pill">
-              <ShieldCheck size={13} aria-hidden="true" />
-              Chờ người duyệt mới gửi
-            </span>
+            {investigation.guardrail_checks && investigation.guardrail_checks.length > 0 ? (
+              investigation.guardrail_checks.map((g) => (
+                <span
+                  key={g.id}
+                  className="guardrail-pill"
+                  title={g.detail_vi}
+                  style={
+                    g.status === "intervened"
+                      ? {
+                          borderColor: "var(--prio-p1-fg)",
+                          color: "var(--prio-p1-fg)",
+                        }
+                      : undefined
+                  }
+                >
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  {g.name_vi} · {g.status === "intervened" ? "Đã tự chặn" : "Đạt"}
+                </span>
+              ))
+            ) : (
+              <>
+                <span className="guardrail-pill">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  Không để AI tự tính tiền
+                </span>
+                <span className="guardrail-pill">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  Chỉ xem, không tự sửa sổ
+                </span>
+                <span className="guardrail-pill">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  Ẩn tên & số điện thoại khách
+                </span>
+                <span className="guardrail-pill">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  Có {investigation.cited_evidence_ids.length} mã chứng từ kèm theo
+                </span>
+                <span className="guardrail-pill">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  Chờ người duyệt mới gửi
+                </span>
+              </>
+            )}
+          </div>
+
+          {(investigation.guardrail_interventions_count ?? 0) > 0 &&
+          investigation.guardrail_checks ? (
+            <div className="banner" role="status">
+              <span>
+                <strong>Hệ thống kiểm soát đã tự can thiệp:</strong>{" "}
+                {investigation.guardrail_checks
+                  .filter((g) => g.status === "intervened")
+                  .map((g) => `[${g.id}] ${g.detail_vi}`)
+                  .join(" ")}
+              </span>
+            </div>
+          ) : null}
+
+          {investigation.chargeback_tracking ? (
+            <div className="banner error" role="alert" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <AlertTriangle size={15} aria-hidden="true" />
+                <strong>
+                  Theo dõi hạn phản hồi tranh chấp thẻ (Chargeback ·{" "}
+                  {investigation.chargeback_tracking.statement_line_id})
+                </strong>
+                <span className="meta-tag mono">
+                  Hạn chót: {investigation.chargeback_tracking.response_deadline} (
+                  {investigation.chargeback_tracking.is_overdue
+                    ? `Quá hạn ${Math.abs(investigation.chargeback_tracking.days_remaining)} ngày`
+                    : `Còn ${investigation.chargeback_tracking.days_remaining} ngày`}
+                  )
+                </span>
+              </div>
+              <span style={{ fontSize: 12 }}>
+                {investigation.chargeback_tracking.scheme_note} Chứng từ bắt buộc:{" "}
+                {investigation.chargeback_tracking.required_documents.join("; ")}.
+              </span>
+            </div>
+          ) : null}
+
+          {/* Inline Contextual Follow-Up Q&A with Live 8-Tool AI Agent */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              padding: "8px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle)",
+              background: "var(--surface-muted, var(--surface-bg))",
+            }}
+          >
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-secondary)" }}>
+                Hỏi thêm trợ lý AI về đơn {investigation.order_id}:
+              </span>
+              {[
+                "Giải thích cách tính phí & ngày hẹn tiền về?",
+                "Vì sao đơn này cần 1 hay 2 người duyệt?",
+                "Cần chuẩn bị chứng từ gì để xử lý?",
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="btn btn-chip"
+                  disabled={investigateMutation.isPending}
+                  onClick={() => {
+                    setFollowUpQuestion(preset);
+                    void handleRunAgentOnOrder(
+                      investigation.order_id,
+                      investigation.merchant_id,
+                      false,
+                      preset,
+                    );
+                  }}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <form
+              style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!followUpQuestion.trim()) return;
+                void handleRunAgentOnOrder(
+                  investigation.order_id,
+                  investigation.merchant_id,
+                  false,
+                  followUpQuestion.trim(),
+                );
+              }}
+            >
+              <input
+                type="text"
+                className="input"
+                style={{ flex: "1 1 260px", height: 32, fontSize: 12.5 }}
+                value={followUpQuestion}
+                onChange={(e) => setFollowUpQuestion(e.target.value)}
+                placeholder="Nhập câu hỏi cụ thể cho trợ lý AI về đơn hàng này…"
+                aria-label="Hỏi thêm trợ lý AI về đơn hàng đang kiểm tra"
+              />
+              <button
+                type="submit"
+                className="btn btn-sm btn-primary btn-has-icon"
+                disabled={investigateMutation.isPending || !followUpQuestion.trim()}
+              >
+                <Bot size={13} aria-hidden="true" />
+                {investigateMutation.isPending ? "AI đang trả lời…" : "Hỏi trợ lý AI"}
+              </button>
+            </form>
           </div>
 
           <div className="split-grid">
@@ -1377,17 +1656,11 @@ export function GuidedExcelWorkbench() {
                   <button
                     type="button"
                     className="btn btn-primary btn-has-icon"
-                    disabled={investigateMutation.isPending}
-                    onClick={() =>
-                      void handleRunAgentOnOrder(
-                        investigation.order_id,
-                        investigation.merchant_id,
-                        true,
-                      )
-                    }
+                    disabled={createApprovalMutation.isPending}
+                    onClick={() => void handleSubmitStep4Approval()}
                   >
                     <Send size={14} aria-hidden="true" />
-                    {investigateMutation.isPending
+                    {createApprovalMutation.isPending
                       ? "Đang gửi phiếu duyệt…"
                       : investigation.requires_two_approvers
                         ? "Bước 4: Gửi người duyệt (cần 2 người ký)"

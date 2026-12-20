@@ -5,6 +5,21 @@ export function fetchApprovals(merchantId: string) {
   return apiRequest(`/api/v1/merchants/${merchantId}/approvals`, ApprovalsListResponseSchema);
 }
 
+export function createApprovalProposal(params: {
+  merchantId: string;
+  orderId: string;
+  rationale?: string;
+}) {
+  return apiRequest(`/api/v1/merchants/${params.merchantId}/approvals`, ApprovalSingleResponseSchema, {
+    method: "POST",
+    overrideMerchantContext: params.merchantId,
+    body: {
+      order_id: params.orderId,
+      rationale: params.rationale ?? "",
+    },
+  });
+}
+
 export function decideApproval(params: {
   merchantId: string;
   approvalId: string;

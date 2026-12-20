@@ -45,10 +45,20 @@ const MOCK_WORKSPACE = {
     expected_net_vnd: 28100000,
     actual_received_vnd: 24957200,
     open_exposure_abs_vnd: 3142800,
+    total_deductions_vnd: 1740000,
+    effective_fee_pct: "5.83",
+    avg_settlement_days: 3.4,
+    chargeback_urgent_count: 0,
     p0_count: 1,
     p1_count: 2,
     pending_approvals: 2,
     aml_alert_count: 1,
+  },
+  aging: {
+    "0-7d": { count: 2, exposure_vnd: 350000 },
+    "8-30d": { count: 4, exposure_vnd: 1500000 },
+    "31-60d": { count: 1, exposure_vnd: 874340 },
+    "60d+": { count: 1, exposure_vnd: 418460 },
   },
   sme_lending: { locked: true, verified_revenue_vnd: null },
   channels_6: [
@@ -58,6 +68,11 @@ const MOCK_WORKSPACE = {
       orders: 18,
       gmv_vnd: 9200000,
       expected_vnd: 8650000,
+      received_vnd: 8231540,
+      deductions_vnd: 550000,
+      effective_fee_pct: "5.98",
+      match_rate_pct: "94.44",
+      avg_settlement_days: 7.2,
       leakage_vnd: 418460,
       exceptions: 1,
     },
@@ -65,10 +80,13 @@ const MOCK_WORKSPACE = {
   vpbank_fit: [
     {
       product: "VPBank MerchantQR (QR động gắn mã đơn)",
+      action_type: "CHANGE_PROVIDER",
+      action_label_vi: "Đổi sang QR động theo từng đơn",
       is_market_first: false,
       priority: "Cao",
       market_best_vi: "Dùng mã QR động theo đơn.",
       vpbank_closest_vi: "Tự động khớp 100% nội dung chuyển khoản.",
+      better_choice_condition_vi: "Tốt hơn ngay khi có từ 20+ đơn chuyển khoản/tháng.",
       fee_note: "Giả định minh họa.",
     },
   ],
@@ -418,7 +436,70 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
         });
       }
 
+      if (url.includes("/api/v1/merchants/MCH-018/advisory")) {
+        return jsonResp({
+          merchant_id: "MCH-018",
+          merchant_name: "Organic Góc Bếp",
+          ai_mode: "live_tool_calling",
+          prompt_version: "v2.1-hack4biz",
+          prompt_used: "SYSTEM_PROMPT_ADVISORY",
+          focus_question: "",
+          headline_vi: "Ưu tiên xử lý kênh COD Giao vận đang lệch 418.460 ₫.",
+          channel_diagnosis_vi: "Kênh COD Giao vận có phí thực tế 5.98% và tốc độ tiền về 7.2 ngày.",
+          vpbank_recommendation_vi: "Giữ kênh bán và gom đầu nhận về VPBank NEOBiz.",
+          vpbank_better_condition_vi: "VPBank tốt hơn khi gom toàn bộ bảng kê về 1 đầu nhận.",
+          disclaimer_vi: "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank (Roadmap).",
+          guardrail_checks: [
+            {
+              id: "GR-03",
+              name_vi: "Khóa số tiền VND trong tư vấn",
+              status: "passed",
+              detail_vi: "Khớp 100%.",
+            },
+          ],
+          guardrail_interventions_count: 0,
+          llm_metadata: {
+            provider_endpoint: "https://xai247.xyz/v1/chat/completions",
+            model: "deepseek-v4.1-flash",
+            total_latency_ms: 420,
+            fallback_reason: null,
+          },
+        });
+      }
+
       if (url.includes("/api/v1/merchants/MCH-018/approvals")) {
+        if ((init?.method ?? "GET").toUpperCase() === "POST") {
+          return jsonResp({
+            approval: {
+              approval_id: "APR-XLSX-904",
+              proposal_id: "PROP-MCH-018-ORD-XLSX-904",
+              merchant_id: "MCH-018",
+              order_id: "ORD-XLSX-904",
+              required_approvers: 2,
+              approver_1: null,
+              approver_1_at: null,
+              approver_2: null,
+              approver_2_at: null,
+              status: "PENDING",
+              closure_proof_ref: null,
+              reject_reason: null,
+              proposal: {
+                proposal_id: "PROP-MCH-018-ORD-XLSX-904",
+                merchant_id: "MCH-018",
+                order_id: "ORD-XLSX-904",
+                root_cause_code: "DUPLICATE_CAPTURE",
+                root_cause_name_vi: "Thu trùng giao dịch / giữ thừa tiền khách",
+                priority: "P0",
+                amount_at_stake_vnd: 1428250,
+                recommended_action: "Hoàn tiền khách hàng sau khi duyệt 2 cấp.",
+                required_approvers: 2,
+                source_record_ids: ["ORD-XLSX-904"],
+              },
+              created_at: "2026-12-02T10:00:00Z",
+              updated_at: "2026-12-02T10:00:00Z",
+            },
+          });
+        }
         return jsonResp({
           merchant_id: "MCH-018",
           count: 0,
@@ -573,9 +654,21 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       screen.getByRole("button", { name: /Bước 2: Ghép bảng & soát tiền theo hợp đồng/i }),
     );
     expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tuổi nợ chênh lệch:/i)).toBeInTheDocument();
     expect(screen.getByText(/VPBank MerchantQR/i)).toBeInTheDocument();
     expect(screen.getByText(/Dùng mã QR động theo đơn\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Khi nào VPBank tốt hơn:/i)).toBeInTheDocument();
     expect(screen.getByText(/Lưu ý: Giả định minh họa\./i)).toBeInTheDocument();
+
+    // Run live AI Channel Advisory (SYSTEM_PROMPT_ADVISORY) right on the VPBank tab
+    await user.click(screen.getByRole("button", { name: /Nhờ AI phân tích 6 kênh/i }));
+    expect(await screen.findByText(/Ưu tiên xử lý kênh COD Giao vận/i)).toBeInTheDocument();
+
+    // Switch to 6-channel Analyze tab -> verify match rate, effective fee %, and settlement speed
+    await user.click(screen.getByRole("tab", { name: /Theo 6 kênh bán \(1\)/i }));
+    expect(await screen.findByText(/94\.44%/)).toBeInTheDocument();
+    expect(screen.getByText(/5\.98% GMV/)).toBeInTheDocument();
+    expect(screen.getByText(/7\.2 ngày/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Ngoài bán hàng & Điều chỉnh kỳ \(1\)/i }));
     expect(await screen.findByText(/Lãi tiền gửi ngân hàng/i)).toBeInTheDocument();

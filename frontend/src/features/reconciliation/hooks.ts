@@ -1,5 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchMerchantDirectory, fetchMerchantWorkspace, WorkspaceFilters } from "./api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  fetchMerchantDirectory,
+  fetchMerchantWorkspace,
+  runChannelAdvisory,
+  WorkspaceFilters,
+} from "./api";
 
 export function useMerchantDirectory() {
   return useQuery({
@@ -14,5 +19,15 @@ export function useMerchantWorkspace(merchantId: string, filters: WorkspaceFilte
     queryKey: ["workspace", merchantId, filters],
     queryFn: () => fetchMerchantWorkspace(merchantId, filters),
     enabled: Boolean(merchantId),
+  });
+}
+
+export function useChannelAdvisoryMutation(merchantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: runChannelAdvisory,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["audit-events", merchantId] });
+    },
   });
 }

@@ -2,8 +2,9 @@
 
 Nền tảng đối soát dòng tiền đa kênh 100% số nguyên VND kết hợp **Multi-Turn Read-Only Tool-Calling AI Agent (8 công cụ chỉ đọc · 0 công cụ ghi)**, kiểm soát phê duyệt 2 cấp **Maker-Checker**, ẩn danh dữ liệu cá nhân theo **Nghị định 13/2023/NĐ-CP**, và quản trị **Consent vay vốn SME** dành cho hộ kinh doanh/doanh nghiệp và Chuyên viên QHKH **VPBank**.
 
-- **Bản Live Cloudflare Production:** **https://revguard.onlydevs.online**
-- **Swagger / OpenAPI (`/api/v1/docs`):** **https://api-revguard.onlydevs.online/docs**
+- **Bản Live Vercel Production (Full React SPA + FastAPI + Live AI):** https://merchant-revenue-assurance-agent.vercel.app/
+- **Swagger / OpenAPI (`/api/v1/docs`):** https://merchant-revenue-assurance-agent.vercel.app/api/v1/docs
+- **Runtime chính thức:** Python FastAPI (`backend/main.py` trên Local / Docker Compose + PostgreSQL 16 / Vercel `api/index.py`). Tệp `frontend/worker.ts` chỉ là adapter tùy chọn cho Cloudflare D1 tĩnh; mọi kiểm thử nạp thư mục BTC nhiều bảng CSV và Live Tool-Calling Agent chạy đầy đủ trên FastAPI.
 
 ---
 
@@ -36,7 +37,8 @@ merchant-revenue-assurance-agent/
 │   └── tests/                        # Unit & Integration UI tests (Vitest + Testing Library)
 ├── deployment/                       # Multi-stage Dockerfile (BE & FE), docker-compose.yml, postgres/init.sql, Cloudflare D1 seeder
 ├── docs/                             # BRD, Business Flow, Use Cases, OpenAPI, Brand Design, Logo Spec & Wireframes
-├── prompt/                           # Tài liệu Prompt Engineering & Guardrails (Deliverable #8 — khớp 1:1 với code)
+├── prompt/                           # Tài liệu Prompt Engineering & 6 Guardrails (Deliverable #8 — khớp 1:1 với code)
+├── scripts/                          # Kịch bản đánh giá định lượng AI Agent trên model thật (run_ai_eval.py)
 ├── dataset/                          # Tập dữ liệu chuẩn 40 cửa hàng · 2.400 đơn · 50 ca T+2 practice
 ├── .pre-commit-config.yaml           # Chốt chặn Lint + Typecheck + Test tự động cho cả BE & FE
 └── Makefile                          # Bộ lệnh 1 chạm đa nền tảng (Windows / macOS / Linux)
@@ -86,7 +88,8 @@ make docker-up
 1. **Ngày chốt đối soát chuẩn (`as_of_date`)**: Mặc định khóa tại **`2026-12-02`** theo quy chuẩn bộ dữ liệu chính thức để mọi con số ngày quá hạn, tuổi nợ và hạn thanh toán tái lập chính xác 100%.
 2. **Lịch ngày làm việc Việt Nam năm 2026 & Giờ Cut-off**: Tính Thứ Hai – Thứ Sáu, trừ các ngày lễ quốc gia Việt Nam năm 2026 (lễ Quốc khánh nghỉ ngày `02/09/2026`, ngày `03/09/2026` tính ngày làm việc bình thường theo `dataset/docs/reconciliation-rules.md`). Giao dịch phát sinh vào ngày nghỉ hoặc sau `cutoff_hour` của hợp đồng (ví dụ `17:00`) được dời ngày gốc sang ngày làm việc kế tiếp.
 3. **Biểu phí thẻ đa rail chưa rõ loại thẻ**: Khi một cửa hàng có đồng thời hợp đồng thẻ nội địa và thẻ quốc tế mà phí thực thu trên cổng không khớp chính xác biểu nào, Engine tạm tính theo biểu thẻ nội địa và gắn cờ `assumed_card_rail = true` để nhân viên kiểm chứng.
-4. **Tư vấn dịch vụ VPBank**: Tài liệu tham chiếu dịch vụ VPBank không công bố biểu phí cố định công khai; mọi gợi ý `VPBank MerchantQR`, `SmartPOS`, `SoftPOS`, `EcomPay`, `VPBank NEOBiz` đều tuân thủ nguyên tắc **Market-First** và ghi rõ lưu ý xác nhận biểu phí chính thức từ VPBank.
+4. **Tư vấn dịch vụ VPBank & Lộ trình mở rộng (Roadmap)**: Tài liệu tham chiếu dịch vụ VPBank không công bố biểu phí cố định công khai; mọi gợi ý `VPBank MerchantQR`, `SmartPOS`, `SoftPOS`, `EcomPay`, `VPBank NEOBiz` đều tuân thủ nguyên tắc **Market-First** (`Giữ / Đổi nhà cung cấp / Thêm / Giảm-Bỏ kênh`), nêu rõ **điều kiện để VPBank trở thành lựa chọn tốt hơn**, và ghi rõ lưu ý xác nhận biểu phí chính thức từ VPBank. Phần chia sẻ doanh thu xác thực cho vay vốn SME được đánh dấu rõ là **Lộ trình mở rộng (Roadmap)** và mặc định khóa chờ sự đồng ý của chủ cửa hàng.
+5. **Theo dõi hạn phản hồi Chargeback**: Các bút toán tranh chấp thẻ (`CHARGEBACK`) tự động gắn mốc hạn phản hồi giả định 14 ngày theo quy tắc tổ chức thẻ (Visa/Mastercard/NAPAS) kèm danh sách chứng từ bắt buộc cần nộp.
 
 ### Giới hạn hiện tại (Limitations)
 1. **Không tự động dịch chuyển tiền thật**: Theo nguyên tắc an toàn tài chính (`BR-01`), AI Agent chỉ có **8 công cụ đọc (`0` công cụ ghi)** — không gọi trực tiếp API chuyển khoản hoàn tiền hay ghi đè ERP của đối tác; bước thực thi cuối cùng sau phê duyệt Maker-Checker được xác nhận thông qua mã chứng từ `proof_ref`.
@@ -100,10 +103,11 @@ make docker-up
 
 ```bash
 make lint        # Ruff check + Ruff format + ESLint + TypeScript strict check
-make test        # Pytest (Unit & Integration BE) + Vitest (Unit & Integration FE)
+make test        # Pytest (20 Unit & Integration BE) + Vitest (6 Unit & Integration FE)
 make pre-commit  # Chạy toàn bộ pre-commit hooks trên tất cả các file
+.venv/Scripts/python scripts/run_ai_eval.py  # Chạy bộ AI Eval 5 kịch bản thật trên LLM đang kết nối
 ```
-- **Độ chính xác định lượng trên bộ dữ liệu chuẩn**: **`40`** cửa hàng · **`2.400`** đơn hàng · **`22/22`** nhóm nguyên nhân gốc · **`50/50` (`100%`)** khớp tập `practice_t2_payouts.csv` · **`145/145`** vận đơn COD · **`29`** tín hiệu AML/dòng tiền trộn lẫn.
+- **Độ chính xác định lượng trên bộ dữ liệu chuẩn**: **`40`** cửa hàng · **`2.400`** đơn hàng · **`22/22`** nhóm nguyên nhân gốc · **`50/50` (`100%`)** khớp tập `practice_t2_payouts.csv` · **`145/145`** vận đơn COD · **`29`** tín hiệu AML/dòng tiền trộn lẫn · Đủ 6 chỉ số `6.2 Analyze` theo cửa hàng và từng kênh (`match rate`, `khấu trừ & phí thực tế %`, `tốc độ tiền về ngày TB`, `đơn lệch`, `open exposure`, `ageing 0-7d/8-30d/31-60d/>60d`) + xuất CSV an toàn PII (`/api/v1/merchants/{id}/export.csv`).
 
 ### Bốn Tình huống Đối soát Trọng tâm (The Four Core Situations)
 
@@ -123,7 +127,8 @@ make pre-commit  # Chạy toàn bộ pre-commit hooks trên tất cả các file
    - **Tenant Isolation (`HTTP 403`)**: Tài khoản `MCH-018` cố truy vấn `MCH-011` bị chặn `403` và ghi ngay sự kiện `cross_tenant_access_blocked` vào `audit_log`.
    - **Chặn tự phê duyệt 2 bước (`HTTP 409 Conflict`)**: Người duyệt Bước 1 cố bấm duyệt Bước 2 trên cùng hồ sơ bị chặn `409` (`maker_checker_self_approval_blocked`).
    - **Chặn RM tự mở khóa dữ liệu vay (`HTTP 403`)**: `bank_rm` gọi API bật Consent bị từ chối `403` (`unauthorized_consent_toggle_blocked`).
-   - **Chống AI bịa mã chứng từ & 0% LLM Math**: Mọi mã chứng từ không thuộc hồ sơ đơn bị lọc bỏ bởi Post-LLM Citation Guard; thiếu chứng từ tự động trả `ABSTAIN`.
+   - **Chống AI bịa mã chứng từ, bịa số tiền trong câu văn, báo động giả & Prompt Injection (`GR-03`–`GR-06`)**: Hậu kiểm mọi số tiền VND và mã chứng từ trong văn bản AI sinh ra, ép rỗng thư đòi tiền cho đơn `IN_TRANSIT`, vô hiệu hóa Prompt Injection trong `<untrusted_user_question>`, và hiển thị minh bạch từng chốt kiểm tra (`Đạt` / `Đã tự chặn`) lên giao diện lẫn `audit_log`.
+   - **Live AI Channel Advisory (`POST /api/v1/merchants/{id}/advisory`)**: Kích hoạt thật `SYSTEM_PROMPT_ADVISORY` trên số liệu 6 kênh đã kiểm chứng, chặn số liệu bịa và khóa bắt buộc lưu ý biểu phí VPBank + nhãn Roadmap.
 
 ---
 

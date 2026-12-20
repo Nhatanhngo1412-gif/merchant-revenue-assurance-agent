@@ -11,7 +11,7 @@ import csv
 import json
 import re
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -31,6 +31,7 @@ from app.services.contract_math import (
 )
 
 OFFICIAL_AS_OF_DATE = date(2026, 12, 2)
+CHARGEBACK_RESPONSE_DAYS = 14
 
 PRIORITY_BY_ROOT_CAUSE: dict[str, str] = {
     "DUPLICATE_CAPTURE": "P0",
@@ -804,6 +805,63 @@ class OfficialDatasetCompiler:
         evidence_ids.extend(sorted({g["journal_id"] for g in self.gl_by_oid.get(oid, [])})[:2])
         evidence_ids = list(dict.fromkeys(evidence_ids))
 
+        order_date = datetime.fromisoformat(order["order_time"]).date()
+        settled_days: int | None = None
+        if method == "CASH":
+            settled_days = 0
+        elif bank_lines_linked:
+            b_dates = [
+                date.fromisoformat(str(b["booking_date"])[:10])
+                for b in bank_lines_linked
+                if b.get("booking_date")
+            ]
+            if b_dates:
+                settled_days = max(0, (min(b_dates) - order_date).days)
+        elif settle_ids:
+            s_dates: list[date] = []
+            for sid in settle_ids:
+                s_obj = self.settlements_by_id.get(sid) or {}
+                raw_d = s_obj.get("payout_date") or s_obj.get("settlement_date") or s_obj.get("period_end")
+                if raw_d:
+                    s_dates.append(date.fromisoformat(str(raw_d)[:10]))
+            if s_dates:
+                settled_days = max(0, (min(s_dates) - order_date).days)
+
+        contractual_deductions = (
+            breakdown["processing_fee_vnd"]
+            + breakdown["commission_vnd"]
+            + breakdown["withholding_vnd"]
+            + breakdown["shipping_merchant_vnd"]
+        )
+        deductions_vnd = (
+            (fee_sl_sum + comm_sl_sum + wh_sl_sum + pen_sl_sum + breakdown["shipping_merchant_vnd"])
+            if slines
+            else contractual_deductions
+        )
+
+        chargeback_tracking: dict[str, Any] | None = None
+        if rc_code == "CHARGEBACK" and cbs:
+            cb0 = cbs[0]
+            cb_date_str = str(cb0.get("booking_date") or self.as_of_date.isoformat())[:10]
+            cb_date = date.fromisoformat(cb_date_str)
+            cb_deadline = cb_date + timedelta(days=CHARGEBACK_RESPONSE_DAYS)
+            days_left = (cb_deadline - self.as_of_date).days
+            chargeback_tracking = {
+                "statement_line_id": cb0["statement_line_id"],
+                "debit_date": cb_date.isoformat(),
+                "response_deadline": cb_deadline.isoformat(),
+                "days_remaining": days_left,
+                "is_overdue": days_left < 0,
+                "scheme_note": (
+                    f"Quy tắc tranh chấp thẻ (Visa/Mastercard/NAPAS — giả định khung phản hồi {CHARGEBACK_RESPONSE_DAYS} ngày kể từ ngày ghi nợ)."
+                ),
+                "required_documents": [
+                    "Hóa đơn bán hàng / chứng từ giao dịch gốc (POS hoặc cổng Ecom)",
+                    "Bằng chứng giao hàng thành công có xác nhận nhận hàng (POD)",
+                    "Nhật ký đối chiếu giao dịch cổng thanh toán và trao đổi với chủ thẻ",
+                ],
+            }
+
         vat_registered = int(self.merchants[mid]["vat_registered"]) == 1
         vat_rate_bps = _as_int(order.get("vat_rate_bps"))
         is_mp = order["channel_code"] in {"SHOPEE", "TIKTOK", "LAZADA", "SFOOD", "GRAB"}
@@ -832,6 +890,9 @@ class OfficialDatasetCompiler:
             "contractual_net_vnd": contractual_net,
             "actual_received_vnd": actual_received,
             "open_exposure_vnd": open_exposure,
+            "deductions_vnd": max(0, deductions_vnd),
+            "settled_days": settled_days,
+            "chargeback_tracking": chargeback_tracking,
             "vat_registered": vat_registered,
             "vat_rate_bps": vat_rate_bps,
             "vat_base_vnd": vat_base if vat_registered else 0,
@@ -1039,26 +1100,38 @@ class OfficialDatasetCompiler:
         by_group: dict[str, dict[str, int]] = {}
         for o in orders:
             g = by_group.setdefault(
-                o["channel_group"], {"orders": 0, "gmv": 0, "exceptions": 0, "exposure": 0}
+                o["channel_group"],
+                {"orders": 0, "gmv": 0, "exceptions": 0, "exposure": 0, "fee_overcharge": 0},
             )
             g["orders"] += 1
             g["gmv"] += o["gmv_vnd"]
             if o["is_exception"]:
                 g["exceptions"] += 1
                 g["exposure"] += abs(o["open_exposure_vnd"])
+            if o["root_cause_code"] == "FEE_OVERCHARGE":
+                g["fee_overcharge"] += 1
 
         cod_g = by_group.get("cod", {})
         mp_g = by_group.get("marketplace", {})
         if cod_g.get("exceptions", 0) > 0 or mp_g.get("exceptions", 0) > 0 or mp_g.get("orders", 0) >= 8:
             ext_orders = cod_g.get("orders", 0) + mp_g.get("orders", 0)
             ext_exc = cod_g.get("exceptions", 0) + mp_g.get("exceptions", 0)
+            cod_rate = (cod_g.get("exceptions", 0) / cod_g["orders"]) if cod_g.get("orders", 0) else 0.0
+            should_reduce_cod = cod_g.get("orders", 0) >= 4 and cod_rate >= 0.4
             recs.append(
                 {
                     "product": "Giữ kênh sàn / hãng ship + gom đầu nhận về VPBank NEOBiz",
+                    "action_type": "DROP" if should_reduce_cod else "KEEP",
+                    "action_label_vi": (
+                        "Giữ sàn TMĐT · Cân nhắc giảm tỷ trọng hãng COD trễ"
+                        if should_reduce_cod
+                        else "Giữ kênh hiện tại + gom đầu nhận"
+                    ),
                     "is_market_first": True,
                     "priority": "Cao" if ext_exc > 0 else "Trung bình",
-                    "market_best_vi": f"Phương án thị trường tối ưu ({ext_orders} đơn sàn/COD, {ext_exc} đơn lệch): Giữ kênh thu hộ sẵn có của sàn/hãng vận chuyển và bật đối soát tự động theo mã vận đơn.",
-                    "vpbank_closest_vi": "Giải pháp VPBank gần nhất: Gom tài khoản nhận quyết toán về Tài khoản Kinh doanh VPBank NEOBiz và chuyển khách lẻ sang quét VPBank MerchantQR.",
+                    "market_best_vi": f"Phương án thị trường tối ưu ({ext_orders} đơn sàn/COD, {ext_exc} đơn lệch): Giữ kênh bán của sàn/hãng vận chuyển để không mất đơn và bật đối soát tự động theo mã vận đơn.",
+                    "vpbank_closest_vi": "Giải pháp VPBank gần nhất: Gom toàn bộ tiền quyết toán về Tài khoản Kinh doanh VPBank NEOBiz và chuyển khách mua lại sang thanh toán trực tiếp qua VPBank MerchantQR.",
+                    "better_choice_condition_vi": "VPBank trở thành lựa chọn tốt hơn khi cửa hàng muốn gom sao kê nhiều sàn/hãng về 1 đầu nhận duy nhất để tự động đối soát, giảm tồn đọng COD và chuyển dần khách quen sang trả trước qua MerchantQR (không bị giam tiền COD).",
                     "fee_note": "Giả định minh họa quy trình gom bảng kê tự động, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
@@ -1069,26 +1142,52 @@ class OfficialDatasetCompiler:
             recs.append(
                 {
                     "product": "VPBank MerchantQR (QR động gắn mã đơn)",
+                    "action_type": "CHANGE_PROVIDER",
+                    "action_label_vi": "Đổi sang QR động theo từng đơn",
                     "is_market_first": False,
                     "priority": "Cao" if unmatched_cnt > 0 else "Trung bình",
-                    "market_best_vi": "Thay mã QR cá nhân tĩnh bằng mã QR động sinh tự động theo từng đơn hàng.",
-                    "vpbank_closest_vi": f"VPBank MerchantQR giúp tự động khớp 100% nội dung chuyển khoản ({unmatched_cnt} ca chuyển khoản thiếu mã đơn).",
+                    "market_best_vi": "Thay mã QR cá nhân tĩnh bằng mã QR động sinh tự động có gắn sẵn mã đơn hàng trên từng hóa đơn.",
+                    "vpbank_closest_vi": f"VPBank MerchantQR giúp tự động khớp 100% nội dung chuyển khoản khi tiền vừa về ({unmatched_cnt} ca chuyển khoản thiếu mã đơn).",
+                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn ngay khi cửa hàng có từ 20+ đơn chuyển khoản/tháng hoặc phát sinh ca chuyển nhầm/thiếu nội dung, giúp loại bỏ hoàn toàn bước dò sao kê thủ công.",
                     "fee_note": "Giả định minh họa tính năng gắn mã đơn tự động, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
 
+        ew = by_group.get("ewallet", {})
         card = by_group.get("card", {})
         cash = by_group.get("cash", {})
+        if ew.get("fee_overcharge", 0) > 0 or (ew.get("orders", 0) >= 4 and ew.get("exceptions", 0) >= 2):
+            recs.append(
+                {
+                    "product": "VPBank EcomPay Gateway",
+                    "action_type": "CHANGE_PROVIDER",
+                    "action_label_vi": "Đổi cổng thanh toán trực tuyến",
+                    "is_market_first": False,
+                    "priority": "Cao",
+                    "market_best_vi": f"Rà soát lại hợp đồng cổng ví/QR hiện tại ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} đơn lệch) hoặc chuyển sang cổng có bảng kê tách phí minh bạch theo từng đơn.",
+                    "vpbank_closest_vi": "VPBank EcomPay gom thanh toán thẻ nội địa, quốc tế và QR trực tuyến về 1 cổng duy nhất, đồng bộ sao kê trực tiếp với tài khoản VPBank.",
+                    "better_choice_condition_vi": "VPBank EcomPay là lựa chọn tốt hơn khi biểu phí thỏa thuận chính thức cạnh tranh hơn cổng hiện tại, không phát sinh phụ phí ẩn và ngân hàng trực tiếp đứng ra xử lý tra soát/chargeback.",
+                    "fee_note": "Tham chiếu danh mục dịch vụ công khai của VPBank (chưa gồm biểu phí hợp đồng — cần xác nhận chính thức từ VPBank).",
+                }
+            )
+
         if card.get("orders", 0) > 0 or cash.get("exceptions", 0) > 0:
             use_softpos = card.get("orders", 0) <= 12
             prod = "VPBank SoftPOS (NFC trên điện thoại)" if use_softpos else "VPBank POS & SmartPOS"
             recs.append(
                 {
                     "product": prod,
+                    "action_type": "CHANGE_PROVIDER" if card.get("exceptions", 0) > 0 else "ADD",
+                    "action_label_vi": (
+                        "Đổi thiết bị nhận thẻ"
+                        if card.get("exceptions", 0) > 0
+                        else "Thêm kênh nhận thẻ gọn nhẹ"
+                    ),
                     "is_market_first": False,
                     "priority": "Cao" if card.get("exceptions", 0) > 0 else "Trung bình",
-                    "market_best_vi": "Chốt ca tự động trên thiết bị nhận thẻ để loại bỏ sai lệch nhập tay.",
-                    "vpbank_closest_vi": f"{prod} xử lý {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và khóa sổ cuối ca chính xác.",
+                    "market_best_vi": "Chốt ca tự động trên thiết bị nhận thẻ để giảm tiền mặt hụt két và loại bỏ sai lệch nhập tay.",
+                    "vpbank_closest_vi": f"{prod} xử lý {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và khóa sổ cuối ca chính xác, hỗ trợ tra soát trực tiếp với ngân hàng thanh toán.",
+                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn khi cửa hàng muốn miễn chi phí đầu tư máy POS cứng (dùng SoftPOS) hoặc cần VPBank làm đơn vị thanh toán trực tiếp xử lý tranh chấp thẻ nhanh hơn.",
                     "fee_note": "Tham chiếu danh mục dịch vụ VPBank, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
@@ -1098,14 +1197,17 @@ class OfficialDatasetCompiler:
             recs.append(
                 {
                     "product": "Tài khoản Kinh doanh độc lập VPBank NEOBiz",
+                    "action_type": "ADD",
+                    "action_label_vi": "Thêm tài khoản tách dòng tiền",
                     "is_market_first": False,
                     "priority": "Cao",
                     "market_best_vi": "Tách bạch hoàn toàn tài khoản nhận doanh thu bán hàng khỏi tài khoản chi tiêu/nạp vốn cá nhân.",
-                    "vpbank_closest_vi": f"Phát hiện {len(aml_hits)} giao dịch nạp vốn/chuyển khoản cá nhân trộn lẫn; tách riêng trên VPBank NEOBiz để chứng minh doanh thu vay SME.",
-                    "fee_note": "Khuyến nghị chuẩn hóa sao kê hộ kinh doanh.",
+                    "vpbank_closest_vi": f"Phát hiện {len(aml_hits)} giao dịch nạp vốn/chuyển khoản cá nhân trộn lẫn; tách riêng trên VPBank NEOBiz giúp sổ sách sạch và sẵn sàng cho lộ trình vay vốn SME (Roadmap).",
+                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn ngay khi chủ cửa hàng cần tách riêng dòng tiền kinh doanh khỏi chi tiêu cá nhân, giảm rủi ro cảnh báo AML và tích lũy lịch sử doanh thu xác thực tại một ngân hàng.",
+                    "fee_note": "Khuyến nghị chuẩn hóa sao kê hộ kinh doanh (biểu phí dịch vụ tài khoản xác nhận chính thức từ VPBank).",
                 }
             )
-        return recs[:3]
+        return recs[:4]
 
     def _build_merchant_summary(self, mid: str) -> dict[str, Any]:
         m = self.merchants[mid]
@@ -1134,8 +1236,12 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
             "vietqr_transfer": {
                 "key": "vietqr_transfer",
@@ -1143,8 +1249,12 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
             "card": {
                 "key": "card",
@@ -1152,8 +1262,12 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
             "ewallet": {
                 "key": "ewallet",
@@ -1161,8 +1275,12 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
             "cod": {
                 "key": "cod",
@@ -1170,8 +1288,12 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
             "marketplace": {
                 "key": "marketplace",
@@ -1179,18 +1301,89 @@ class OfficialDatasetCompiler:
                 "orders": 0,
                 "gmv_vnd": 0,
                 "expected_vnd": 0,
+                "received_vnd": 0,
+                "deductions_vnd": 0,
                 "leakage_vnd": 0,
                 "exceptions": 0,
+                "_settled_days_sum": 0,
+                "_settled_count": 0,
             },
         }
+        total_deductions = 0
+        all_settled_days: list[int] = []
         for o in orders:
             c = channels_6[o["channel_group"]]
             c["orders"] += 1
             c["gmv_vnd"] += o["gmv_vnd"]
             c["expected_vnd"] += o["contractual_net_vnd"]
+            c["received_vnd"] += o["actual_received_vnd"]
+            d_vnd = int(o.get("deductions_vnd") or 0)
+            c["deductions_vnd"] += d_vnd
+            total_deductions += d_vnd
+            if o.get("settled_days") is not None:
+                sd = int(o["settled_days"])
+                c["_settled_days_sum"] += sd
+                c["_settled_count"] += 1
+                all_settled_days.append(sd)
             if o["is_exception"]:
                 c["exceptions"] += 1
                 c["leakage_vnd"] += abs(o["open_exposure_vnd"])
+
+        channels_6_out: list[dict[str, Any]] = []
+        for c in channels_6.values():
+            ch_orders = c["orders"]
+            ch_matched = ch_orders - c["exceptions"]
+            ch_match_pct = (
+                str(
+                    (Decimal(ch_matched * 100) / Decimal(ch_orders)).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                )
+                if ch_orders
+                else "100.00"
+            )
+            ch_eff_fee_pct = (
+                str(
+                    (Decimal(c["deductions_vnd"] * 100) / Decimal(c["gmv_vnd"])).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                )
+                if c["gmv_vnd"] > 0
+                else "0.00"
+            )
+            ch_avg_days = (
+                round(c["_settled_days_sum"] / c["_settled_count"], 1) if c["_settled_count"] > 0 else None
+            )
+            channels_6_out.append(
+                {
+                    "key": c["key"],
+                    "label": c["label"],
+                    "orders": ch_orders,
+                    "gmv_vnd": c["gmv_vnd"],
+                    "expected_vnd": c["expected_vnd"],
+                    "received_vnd": c["received_vnd"],
+                    "deductions_vnd": c["deductions_vnd"],
+                    "effective_fee_pct": ch_eff_fee_pct,
+                    "match_rate_pct": ch_match_pct,
+                    "avg_settlement_days": ch_avg_days,
+                    "leakage_vnd": c["leakage_vnd"],
+                    "exceptions": c["exceptions"],
+                }
+            )
+
+        merchant_eff_fee_pct = (
+            str(
+                (Decimal(total_deductions * 100) / Decimal(gmv)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            )
+            if gmv > 0
+            else "0.00"
+        )
+        merchant_avg_settle_days = (
+            round(sum(all_settled_days) / len(all_settled_days), 1) if all_settled_days else None
+        )
+        chargeback_urgent_cnt = sum(1 for o in orders if o["root_cause_code"] == "CHARGEBACK")
 
         fraud_flags: list[dict[str, str]] = []
         refund_cnt = sum(
@@ -1241,6 +1434,10 @@ class OfficialDatasetCompiler:
             "actual_received_vnd": received,
             "open_exposure_abs_vnd": exposure_abs,
             "open_exposure_signed_vnd": exposure_signed,
+            "total_deductions_vnd": total_deductions,
+            "effective_fee_pct": merchant_eff_fee_pct,
+            "avg_settlement_days": merchant_avg_settle_days,
+            "chargeback_urgent_count": chargeback_urgent_cnt,
             "verified_revenue_vnd": max(0, expected - exposure_abs),
             "p0_count": sum(1 for o in exceptions if o["priority"] == "P0"),
             "p1_count": sum(1 for o in exceptions if o["priority"] == "P1"),
@@ -1257,7 +1454,7 @@ class OfficialDatasetCompiler:
                 for a in adjustments
             ],
             "fraud_flags": fraud_flags,
-            "channels_6": list(channels_6.values()),
+            "channels_6": channels_6_out,
             "vpbank_fit": self._build_vpbank_fit(orders, non_sales),
             "non_sales_lines": non_sales,
         }
@@ -1289,6 +1486,12 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
     )
     row = await db.fetch_one("SELECT COUNT(*) AS cnt FROM merchants")
     if row and int(row["cnt"]) >= 40:
+        sample = await db.fetch_one("SELECT summary_json FROM merchants WHERE merchant_id = 'MCH-018'")
+        raw_s = str(sample["summary_json"]) if sample and sample.get("summary_json") else ""
+        if '"effective_fee_pct"' in raw_s and '"better_choice_condition_vi"' in raw_s:
+            return
+        compiler = get_compiled_dataset(str(dataset_dir.resolve()))
+        await persist_compiled_bundle(db, compiler)
         return
 
     compiler = get_compiled_dataset(str(dataset_dir.resolve()))

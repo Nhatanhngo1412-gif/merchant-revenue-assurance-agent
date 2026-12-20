@@ -258,9 +258,9 @@ class LLMRuntimeConfig:
         model: str,
         temperature: float = 0.0,
         top_p: float = 1.0,
-        max_tokens: int = 1200,
+        max_tokens: int = 2600,
         max_tool_rounds: int = 5,
-        timeout_seconds: float = 22.0,
+        timeout_seconds: float = 30.0,
         source: str = "env",
     ) -> None:
         self.base_url = base_url.strip() or "https://api.openai.com/v1"

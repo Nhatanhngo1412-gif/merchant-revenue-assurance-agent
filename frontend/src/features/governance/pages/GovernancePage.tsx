@@ -17,6 +17,7 @@ const SCOPE_TITLE_VI: Record<string, string> = {
 
 const ACTION_LABEL_VI: Record<string, { label: string; isBlock?: boolean }> = {
   ai_agent_order_investigated: { label: "Trợ lý AI kiểm tra chứng từ đơn hàng" },
+  ai_channel_advisory_generated: { label: "Trợ lý AI phân tích & tư vấn 6 kênh bán" },
   btc_bundle_ingested: { label: "Nạp bộ dữ liệu nhiều bảng BTC" },
   batch_file_ingested: { label: "Tải bảng kê Excel / CSV lên đối soát" },
   uploaded_trial_orders_cleared: { label: "Xóa dữ liệu bảng kê thử nghiệm" },
@@ -53,7 +54,15 @@ function summarizeAuditPayload(
     const tools = Number(payload.readonly_tools_used ?? payload.tools_used ?? 0);
     const exposure = Number(payload.open_exposure_vnd ?? 0);
     const mode = payload.ai_mode === "live_tool_calling" ? "AI trực tiếp" : "Chế độ nội bộ";
-    return `${mode} · Đã mở ${tools} nguồn chứng từ · Chênh lệch ${formatVnd(exposure, locale)}`;
+    const grCnt = Number(payload.guardrail_interventions_count ?? 0);
+    const grNote = grCnt > 0 ? ` · Guardrail đã tự chặn ${grCnt} sai lệch` : " · Đạt đủ chốt an toàn";
+    return `${mode} · Đã mở ${tools} nguồn chứng từ · Chênh lệch ${formatVnd(exposure, locale)}${grNote}`;
+  }
+  if (action === "ai_channel_advisory_generated") {
+    const mode = payload.ai_mode === "live_tool_calling" ? "AI trực tiếp" : "Phân tích nội bộ";
+    const grCnt = Number(payload.guardrail_interventions_count ?? 0);
+    const grNote = grCnt > 0 ? ` · Guardrail kiểm soát ${grCnt} mục` : " · Đạt kiểm định Market-First";
+    return `${mode} · Đã tư vấn tối ưu 6 kênh bán & giải pháp VPBank${grNote}`;
   }
   if (action === "btc_bundle_ingested") {
     const files = Number(payload.file_count ?? 0);

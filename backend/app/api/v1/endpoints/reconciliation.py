@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import PlainTextResponse
 
 from app.dependencies import get_actor_context, get_workspace_service
 from app.models.base import ActorContext
@@ -60,6 +61,27 @@ async def export_evidence_pack(
         actor=actor,
         merchant_id=merchant_id,
         order_id=order_id,
+    )
+
+
+@router.get("/merchants/{merchant_id}/export.csv", response_class=PlainTextResponse)
+async def export_merchant_csv(
+    merchant_id: str,
+    only_exceptions: bool = Query(default=False),
+    actor: ActorContext = Depends(get_actor_context),
+    service: WorkspaceService = Depends(get_workspace_service),
+) -> PlainTextResponse:
+    csv_body = await service.export_merchant_reconciliation_csv(
+        actor=actor,
+        merchant_id=merchant_id,
+        only_exceptions=only_exceptions,
+    )
+    return PlainTextResponse(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="revguard_{merchant_id}_reconciliation.csv"'
+        },
     )
 
 

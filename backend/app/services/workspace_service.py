@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.core.exceptions import ResourceNotFoundError, RolePermissionError, TenantIsolationError
@@ -101,6 +104,23 @@ class WorkspaceService(BaseService):
         expected_net = sum(int(o["contractual_net_vnd"]) for o in all_orders)
         actual_rec = sum(int(o["actual_received_vnd"]) for o in all_orders)
         gmv_total = sum(int(o["gmv_vnd"]) for o in all_orders)
+        deductions_total = sum(int(o.get("deductions_vnd") or 0) for o in all_orders)
+        eff_fee_pct = (
+            str(
+                (Decimal(deductions_total * 100) / Decimal(gmv_total)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            )
+            if gmv_total > 0
+            else str(summary.get("effective_fee_pct") or "0.00")
+        )
+        settled_list = [int(o["settled_days"]) for o in all_orders if o.get("settled_days") is not None]
+        avg_settle_days = (
+            round(sum(settled_list) / len(settled_list), 1)
+            if settled_list
+            else summary.get("avg_settlement_days")
+        )
+        chargeback_urgent = sum(1 for o in all_orders if o["root_cause_code"] == "CHARGEBACK")
         match_pct = f"{(matched_orders * 100) / total_orders:.2f}" if total_orders else "100.00"
 
         return {
@@ -129,6 +149,10 @@ class WorkspaceService(BaseService):
                 "actual_received_vnd": actual_rec,
                 "open_exposure_abs_vnd": exposure_abs,
                 "open_exposure_signed_vnd": sum(int(o["open_exposure_vnd"]) for o in exc_orders),
+                "total_deductions_vnd": deductions_total,
+                "effective_fee_pct": eff_fee_pct,
+                "avg_settlement_days": avg_settle_days,
+                "chargeback_urgent_count": chargeback_urgent,
                 "p0_count": sum(1 for o in exc_orders if o["priority"] == "P0"),
                 "p1_count": sum(1 for o in exc_orders if o["priority"] == "P1"),
                 "pending_approvals": pending_cnt,
@@ -227,6 +251,64 @@ class WorkspaceService(BaseService):
             payload={"integrity_sha256": digest},
         )
         return canonical_body
+
+    async def export_merchant_reconciliation_csv(
+        self,
+        *,
+        actor: ActorContext,
+        merchant_id: str,
+        only_exceptions: bool = False,
+    ) -> str:
+        """Export PII-safe merchant reconciliation ledger as UTF-8 BOM CSV."""
+        await self.merchants.enforce_tenant_scope(actor, merchant_id)
+        orders = await self.reconciliation.list_merchant_orders(merchant_id)
+        if only_exceptions:
+            orders = [o for o in orders if o["is_exception"]]
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "order_id",
+                "merchant_id",
+                "channel_group",
+                "provider_code",
+                "order_time",
+                "expected_payout_date",
+                "overdue_days",
+                "priority",
+                "root_cause_code",
+                "root_cause_name_vi",
+                "customer_payable_vnd",
+                "contractual_net_vnd",
+                "actual_received_vnd",
+                "open_exposure_vnd",
+                "deductions_vnd",
+                "requires_two_approvers",
+            ]
+        )
+        for o in orders:
+            writer.writerow(
+                [
+                    o["order_id"],
+                    o["merchant_id"],
+                    o["channel_group_vi"],
+                    o["provider_code"],
+                    o["order_time"],
+                    o.get("expected_payout_date") or "",
+                    o.get("overdue_days", 0),
+                    o["priority"],
+                    o["root_cause_code"],
+                    o["root_cause_name_vi"],
+                    o["customer_payable_vnd"],
+                    o["contractual_net_vnd"],
+                    o["actual_received_vnd"],
+                    o["open_exposure_vnd"],
+                    o.get("deductions_vnd", 0),
+                    "YES" if o["requires_two_approvers"] else "NO",
+                ]
+            )
+        return "\ufeff" + buf.getvalue()
 
     async def get_portfolio_overview(self, *, actor: ActorContext) -> dict[str, Any]:
         if not actor.permissions.get("can_view_portfolio"):

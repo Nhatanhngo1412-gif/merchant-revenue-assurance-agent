@@ -20,6 +20,7 @@ from app.services.prompt_registry import (
     OPENAI_READONLY_TOOLS,
     PROMPT_VERSION,
     READONLY_TOOL_NAMES,
+    SYSTEM_PROMPT_ADVISORY,
     SYSTEM_PROMPT_INVESTIGATION,
     WRITE_VERB_DENYLIST,
 )
@@ -91,9 +92,11 @@ def test_deliverable_8_prompt_doc_matches_code() -> None:
         assert tool_name in doc_text
         assert not any(v in tool_name.lower() for v in WRITE_VERB_DENYLIST)
 
-    # First core paragraph of SYSTEM_PROMPT_INVESTIGATION must appear verbatim in Prompt_Engineering_Doc.md
-    first_line = SYSTEM_PROMPT_INVESTIGATION.splitlines()[0].strip()
-    assert first_line in doc_text
+    # Core paragraphs of BOTH SYSTEM_PROMPT_INVESTIGATION and SYSTEM_PROMPT_ADVISORY must appear verbatim
+    inv_first_line = SYSTEM_PROMPT_INVESTIGATION.splitlines()[0].strip()
+    adv_first_line = SYSTEM_PROMPT_ADVISORY.splitlines()[0].strip()
+    assert inv_first_line in doc_text
+    assert adv_first_line in doc_text
 
 
 def test_llm_endpoint_ssrf_guard_blocks_metadata_and_invalid_schemes(

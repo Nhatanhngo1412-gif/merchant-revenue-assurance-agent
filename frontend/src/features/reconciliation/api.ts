@@ -1,5 +1,7 @@
 import { apiRequest } from "../../shared/http/apiClient";
 import {
+  ChannelAdvisoryResponse,
+  ChannelAdvisoryResponseSchema,
   MerchantDirectoryResponseSchema,
   WorkspaceResponse,
   WorkspaceResponseSchema,
@@ -29,5 +31,23 @@ export function fetchMerchantWorkspace(
   return apiRequest(
     `/api/v1/merchants/${merchantId}/workspace${qs ? `?${qs}` : ""}`,
     WorkspaceResponseSchema,
+  );
+}
+
+export function runChannelAdvisory(params: {
+  merchantId: string;
+  focusQuestion?: string;
+}): Promise<ChannelAdvisoryResponse> {
+  return apiRequest(
+    `/api/v1/merchants/${params.merchantId}/advisory`,
+    ChannelAdvisoryResponseSchema,
+    {
+      method: "POST",
+      includeLLMHeaders: true,
+      overrideMerchantContext: params.merchantId,
+      body: {
+        focus_question: params.focusQuestion ?? "",
+      },
+    },
   );
 }
