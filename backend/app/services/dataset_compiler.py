@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.client import DatabaseClient
-from app.models.base import PRIORITY_RANK, ApprovalStatus, ConsentScope
+from app.models.base import PRIORITY_RANK, ConsentScope
 from app.repositories.base_repository import SCHEMA_STATEMENTS
 from app.services.contract_math import (
     add_business_days_vn,
@@ -1266,6 +1266,9 @@ def get_compiled_dataset(dataset_dir_str: str) -> OfficialDatasetCompiler:
 async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
     """Idempotently initialize tables and seed the 40-merchant / 2,400-order dataset."""
     await db.execute_script(SCHEMA_STATEMENTS)
+    await db.execute(
+        "DELETE FROM approvals WHERE approval_id LIKE '%-SEED' AND status = 'PENDING' AND approver_1 IS NULL"
+    )
     row = await db.fetch_one("SELECT COUNT(*) AS cnt FROM merchants")
     if row and int(row["cnt"]) >= 40:
         return
@@ -1337,45 +1340,6 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
                 (mid, scope, default_val, "system:seed", now, None if default_val else now)
             )
 
-    seed_approval_oids = ("ORD-00047", "ORD-00373", "ORD-01267")
-    approval_params: list[tuple[Any, ...]] = []
-    for oid in seed_approval_oids:
-        if oid in compiler.reconciled_by_oid:
-            rec = compiler.reconciled_by_oid[oid]
-            req_app = 2 if rec["requires_two_approvers"] else 1
-            prop = {
-                "proposal_id": f"PROP-{rec['merchant_id']}-{oid}",
-                "merchant_id": rec["merchant_id"],
-                "order_id": oid,
-                "root_cause_code": rec["root_cause_code"],
-                "root_cause_name_vi": rec["root_cause_name_vi"],
-                "priority": rec["priority"],
-                "amount_at_stake_vnd": abs(int(rec["open_exposure_vnd"])),
-                "recommended_action": rec["default_action_vi"],
-                "required_approvers": req_app,
-                "source_record_ids": rec["evidence_ids"],
-                "rule_version": "btc-v2.1-int-vnd",
-            }
-            approval_params.append(
-                (
-                    f"APR-{oid}-SEED",
-                    prop["proposal_id"],
-                    rec["merchant_id"],
-                    oid,
-                    req_app,
-                    None,
-                    None,
-                    None,
-                    None,
-                    ApprovalStatus.PENDING.value,
-                    None,
-                    None,
-                    json.dumps(prop, ensure_ascii=False),
-                    now,
-                    now,
-                )
-            )
-
     bench_json = json.dumps(compiler.benchmark_payload(), ensure_ascii=False)
 
     if db.backend == "sqlite":
@@ -1392,10 +1356,6 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
             conn.executemany(
                 "INSERT OR IGNORE INTO consents VALUES (?,?,?,?,?,?)",
                 consent_params,
-            )
-            conn.executemany(
-                "INSERT OR IGNORE INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                approval_params,
             )
             conn.execute(
                 "INSERT OR REPLACE INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?)",
@@ -1422,11 +1382,6 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
         await db.execute(
             "INSERT INTO consents VALUES (?,?,?,?,?,?) ON CONFLICT(merchant_id, scope) DO NOTHING",
             cp,
-        )
-    for ap in approval_params:
-        await db.execute(
-            "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(approval_id) DO NOTHING",
-            ap,
         )
     await db.execute(
         "INSERT INTO benchmarks_meta (meta_key, payload_json) VALUES (?, ?) "

@@ -15,7 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 
-from app.models.base import PRIORITY_RANK, ApprovalStatus, ConsentScope
+from app.models.base import PRIORITY_RANK, ConsentScope
 from app.services.dataset_compiler import get_compiled_dataset
 
 
@@ -84,44 +84,6 @@ def main() -> None:
                 )
             )
             core_lines.append(f"INSERT OR IGNORE INTO consents VALUES ({c_vals});")
-
-    for oid in ("ORD-00047", "ORD-00373", "ORD-01267"):
-        rec = compiler.reconciled_by_oid[oid]
-        req_app = 2 if rec["requires_two_approvers"] else 1
-        prop = {
-            "proposal_id": f"PROP-{rec['merchant_id']}-{oid}",
-            "merchant_id": rec["merchant_id"],
-            "order_id": oid,
-            "root_cause_code": rec["root_cause_code"],
-            "root_cause_name_vi": rec["root_cause_name_vi"],
-            "priority": rec["priority"],
-            "amount_at_stake_vnd": abs(int(rec["open_exposure_vnd"])),
-            "recommended_action": rec["default_action_vi"],
-            "required_approvers": req_app,
-            "source_record_ids": rec["evidence_ids"],
-            "rule_version": "btc-v2.1-int-vnd",
-        }
-        a_vals = ", ".join(
-            sql_lit(v)
-            for v in (
-                f"APR-{oid}-SEED",
-                prop["proposal_id"],
-                rec["merchant_id"],
-                oid,
-                req_app,
-                None,
-                None,
-                None,
-                None,
-                ApprovalStatus.PENDING.value,
-                None,
-                None,
-                json.dumps(prop, ensure_ascii=False),
-                now,
-                now,
-            )
-        )
-        core_lines.append(f"INSERT OR IGNORE INTO approvals VALUES ({a_vals});")
 
     bench_json = json.dumps(compiler.benchmark_payload(), ensure_ascii=False)
     core_lines.append(

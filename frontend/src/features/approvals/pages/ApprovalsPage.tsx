@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useI18n } from "../../../providers/I18nProvider";
 import { ROLE_ACTORS, useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
@@ -190,8 +191,31 @@ export function ApprovalsPage() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: "center", padding: 28 }}>
-                    Chưa có hồ sơ chờ duyệt cho {session.merchantId}.
+                  <td colSpan={6} style={{ textAlign: "center", padding: 32 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 8,
+                        color: "var(--fg-secondary)",
+                      }}
+                    >
+                      <span>
+                        Chưa có phiếu chờ duyệt nào cho cửa hàng{" "}
+                        <strong className="mono" translate="no">
+                          {session.merchantId}
+                        </strong>
+                        .
+                      </span>
+                      <span style={{ fontSize: 12.5, color: "var(--fg-muted)" }}>
+                        Hãy tải bảng kê ở mục Đối soát, nhờ AI kiểm tra đơn lệch rồi bấm{" "}
+                        <strong>“Bước 4: Gửi người duyệt”</strong> để tạo phiếu mới.
+                      </span>
+                      <Link to="/" className="btn btn-sm btn-primary" style={{ marginTop: 4 }}>
+                        Về màn hình Đối soát
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               )}

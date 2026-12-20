@@ -599,7 +599,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     await user.click(screen.getByRole("link", { name: /Duyệt xử lý/i }));
     expect(await screen.findByRole("heading", { name: /Duyệt xử lý/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: /Đối soát/i }));
+    await user.click(screen.getByRole("link", { name: /^Đối soát$/i }));
     expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
     expect(screen.getByText(/1\. Đối chiếu vận đơn giao hàng/i)).toBeInTheDocument();
 

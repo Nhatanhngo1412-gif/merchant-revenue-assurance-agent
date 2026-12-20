@@ -82,7 +82,15 @@ async def test_cross_tenant_isolation_blocks_with_403_and_audits(api_client: Asy
 
 @pytest.mark.asyncio
 async def test_maker_checker_dual_control_409_and_proof_closure(api_client: AsyncClient) -> None:
-    # Create 2-approver P0 case on MCH-011 ORD-00373 (or reuse seed APR-ORD-00373-SEED)
+    # Clean-slate startup must have 0 pre-seeded dummy approvals until Step 4 submits one
+    initial_ap = await api_client.get(
+        "/api/v1/merchants/MCH-018/approvals",
+        headers=role_headers("merchant_accountant", "MCH-018"),
+    )
+    assert initial_ap.status_code == 200
+    assert initial_ap.json()["count"] == 0
+
+    # Create 2-approver P0 case on MCH-011 ORD-00373
     create_resp = await api_client.post(
         "/api/v1/merchants/MCH-011/approvals",
         json={"order_id": "ORD-00373"},
