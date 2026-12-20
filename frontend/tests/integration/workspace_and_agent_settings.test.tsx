@@ -654,7 +654,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       screen.getByRole("button", { name: /Bước 2: Ghép bảng & soát tiền theo hợp đồng/i }),
     );
     expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
-    expect(screen.getByText(/Tuổi nợ chênh lệch:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tuổi nợ:/i)).toBeInTheDocument();
     expect(screen.getByText(/VPBank MerchantQR/i)).toBeInTheDocument();
     expect(screen.getByText(/Dùng mã QR động theo đơn\./i)).toBeInTheDocument();
     expect(screen.getByText(/Khi nào VPBank tốt hơn:/i)).toBeInTheDocument();

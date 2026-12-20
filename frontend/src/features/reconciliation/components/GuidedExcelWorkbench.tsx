@@ -996,9 +996,8 @@ export function GuidedExcelWorkbench() {
 
           <div className="guided-callout">
             <span>
-              Đã tính xong tiền đáng ra nhận theo hợp đồng thật, ngày nghỉ lễ và mốc 17:00 (không
-              dùng AI tính toán). Bấm <strong>“Nhờ AI kiểm tra”</strong> ở từng đơn bên dưới để
-              trợ lý AI tra cứu chứng từ và giải thích nguyên nhân.
+              Đã đối soát xong theo hợp đồng và mốc 17:00. Bấm <strong>“Nhờ AI kiểm tra”</strong> ở
+              từng đơn để xem nguyên nhân.
             </span>
           </div>
 
@@ -1006,9 +1005,9 @@ export function GuidedExcelWorkbench() {
             <div
               className="golden-bar"
               style={{ borderTop: "1px solid var(--border-subtle)" }}
-              aria-label="Phân bổ tuổi nợ chênh lệch"
+              aria-label="Tuổi nợ chênh lệch"
             >
-              <span className="golden-bar-label">Tuổi nợ chênh lệch:</span>
+              <span className="golden-bar-label">Tuổi nợ:</span>
               {(
                 [
                   ["0-7d", "0–7 ngày"],
@@ -1028,7 +1027,10 @@ export function GuidedExcelWorkbench() {
                         : undefined
                     }
                   >
-                    <strong>{label}:</strong> {entry.count} đơn ({formatVnd(entry.exposure_vnd, locale)})
+                    <strong>{label}:</strong>{" "}
+                    {entry.count > 0
+                      ? `${entry.count} đơn · ${formatVnd(entry.exposure_vnd, locale)}`
+                      : "0 đơn"}
                   </span>
                 );
               })}
