@@ -70,9 +70,9 @@ const DEFAULT_SESSION: SessionState = {
 
 const DEFAULT_LLM_CONFIG: CustomLLMConfig = {
   preset: "custom",
-  baseUrl: "https://api.xah.io/v1",
+  baseUrl: "https://xai247.xyz/v1",
   apiKey: "",
-  model: "dungcsnd113/deepseek-v4.1-flash-1214",
+  model: "deepseek-v4.1-flash",
   temperature: 0,
   maxToolRounds: 5,
 };
@@ -115,11 +115,19 @@ export const tokenStore = {
         return memoryLlmConfig;
       }
       const parsed = JSON.parse(rawMeta) as Partial<CustomLLMConfig>;
+      const isLegacyXahDefault =
+        typeof parsed.baseUrl === "string" &&
+        parsed.baseUrl.includes("api.xah.io") &&
+        !sessionKey.trim();
       memoryLlmConfig = {
         preset: parsed.preset ?? DEFAULT_LLM_CONFIG.preset,
-        baseUrl: parsed.baseUrl ?? DEFAULT_LLM_CONFIG.baseUrl,
+        baseUrl: isLegacyXahDefault
+          ? DEFAULT_LLM_CONFIG.baseUrl
+          : (parsed.baseUrl ?? DEFAULT_LLM_CONFIG.baseUrl),
         apiKey: sessionKey,
-        model: parsed.model ?? DEFAULT_LLM_CONFIG.model,
+        model: isLegacyXahDefault
+          ? DEFAULT_LLM_CONFIG.model
+          : (parsed.model ?? DEFAULT_LLM_CONFIG.model),
         temperature: typeof parsed.temperature === "number" ? parsed.temperature : 0,
         maxToolRounds: typeof parsed.maxToolRounds === "number" ? parsed.maxToolRounds : 5,
       };
