@@ -41,7 +41,6 @@ import { InvestigationDrawer } from "../../investigation/components/Investigatio
 import { useInvestigateOrderMutation } from "../../investigation/hooks";
 import { useMerchantWorkspace } from "../hooks";
 import { LedgerOrderRow } from "../types";
-import { MerchantInsightsPanel } from "./MerchantInsightsPanel";
 
 const CHANNEL_LABEL_VI: Record<string, string> = {
   cod: "Giao hàng thu hộ",
@@ -155,8 +154,6 @@ export function GuidedExcelWorkbench() {
     setChannelGroup,
     onlyExceptions,
     setOnlyExceptions,
-    bottomTab,
-    setBottomTab,
     activeOrderId,
     setActiveOrderId,
     investigation,
@@ -975,6 +972,12 @@ export function GuidedExcelWorkbench() {
             </div>
 
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {btcResult ? (
+                <Link to="/insights" className="btn btn-sm btn-has-icon">
+                  Phân tích & Tư vấn
+                  <ArrowRight size={13} aria-hidden="true" />
+                </Link>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-sm btn-has-icon"
@@ -1673,16 +1676,6 @@ export function GuidedExcelWorkbench() {
             </div>
           </div>
         </section>
-      ) : null}
-
-      {/* VPBANK RECOMMENDATIONS, 6-CHANNEL BREAKDOWN & NON-SALES LINES (VISIBLE RIGHT AFTER STEP 2 FOR BTC BUNDLE) */}
-      {btcResult && activeBtcWorkspace ? (
-        <MerchantInsightsPanel
-          workspace={activeBtcWorkspace}
-          activeTab={bottomTab}
-          onChangeTab={setBottomTab}
-          locale={locale}
-        />
       ) : null}
 
       <InvestigationDrawer

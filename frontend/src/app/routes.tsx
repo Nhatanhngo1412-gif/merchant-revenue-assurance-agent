@@ -5,6 +5,7 @@ import { GovernancePage } from "../features/governance/pages/GovernancePage";
 import { IngestPage } from "../features/ingest/pages/IngestPage";
 import { InvestigationStandalonePage } from "../features/investigation/pages/InvestigationStandalonePage";
 import { PortfolioPage } from "../features/portfolio/pages/PortfolioPage";
+import { InsightsPage } from "../features/reconciliation/pages/InsightsPage";
 import { ReconciliationPage } from "../features/reconciliation/pages/ReconciliationPage";
 import { WorkspaceShell } from "./WorkspaceShell";
 
@@ -14,6 +15,7 @@ export const appRoutes: RouteObject[] = [
     element: <WorkspaceShell />,
     children: [
       { index: true, element: <ReconciliationPage /> },
+      { path: "insights", element: <InsightsPage /> },
       { path: "orders/:orderId", element: <InvestigationStandalonePage /> },
       { path: "approvals", element: <ApprovalsPage /> },
       { path: "portfolio", element: <PortfolioPage /> },

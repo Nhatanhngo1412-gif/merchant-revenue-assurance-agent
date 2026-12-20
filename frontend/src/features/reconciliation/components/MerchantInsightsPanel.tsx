@@ -57,7 +57,7 @@ export function MerchantInsightsPanel({
       aria-label="Gợi ý dịch vụ VPBank, kênh bán và giao dịch ngoài bán hàng"
     >
       <div className="ledger-toolbar">
-        <div className="seg-tabs" role="tablist" aria-label="Chế độ xem kênh bán và dịch vụ VPBank">
+        <div className="seg-tabs" role="tablist" aria-label="Chế độ xem phân tích và tư vấn">
           <button
             type="button"
             role="tab"
@@ -91,7 +91,7 @@ export function MerchantInsightsPanel({
 
       {activeTab === "vpbank" ? (
         <div style={{ display: "flex", flexDirection: "column" }}>
-          {/* Live AI Channel Advisory Bar (invokes SYSTEM_PROMPT_ADVISORY) */}
+          {/* Compact AI Channel Advisory Bar (invokes SYSTEM_PROMPT_ADVISORY) */}
           <div
             className="guided-callout"
             style={{
@@ -110,20 +110,26 @@ export function MerchantInsightsPanel({
                 flexWrap: "wrap",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <Sparkles size={14} color="var(--brand-primary)" aria-hidden="true" />
-                <strong style={{ fontSize: 12.5 }}>
-                  Tư vấn tối ưu kênh bằng Trợ lý AI (Market-First · chỉ đọc số liệu đã kiểm chứng)
-                </strong>
+                <strong style={{ fontSize: 12.5 }}>Tư vấn 6 kênh bằng AI</strong>
               </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: "1 1 320px", justifyContent: "flex-end" }}>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  flexWrap: "wrap",
+                  flex: "1 1 280px",
+                  justifyContent: "flex-end",
+                }}
+              >
                 <input
                   type="text"
                   className="input"
-                  style={{ minWidth: 210, flex: "1 1 210px", maxWidth: 340, height: 30, fontSize: 12 }}
+                  style={{ minWidth: 200, flex: "1 1 200px", maxWidth: 320, height: 30, fontSize: 12 }}
                   value={focusQuestion}
                   onChange={(e) => setFocusQuestion(e.target.value)}
-                  placeholder="Hỏi thêm (vd: Có nên giảm bớt kênh COD không?)"
+                  placeholder="Hỏi thêm về kênh bán…"
                   aria-label="Câu hỏi tư vấn kênh thu tiền cho AI"
                 />
                 <button
@@ -134,10 +140,10 @@ export function MerchantInsightsPanel({
                 >
                   <Bot size={13} aria-hidden="true" />
                   {advisoryMutation.isPending
-                    ? "AI đang phân tích 6 kênh…"
+                    ? "Đang phân tích…"
                     : advisory
-                      ? "Phân tích lại bằng AI"
-                      : "Nhờ AI phân tích 6 kênh"}
+                      ? "Phân tích lại"
+                      : "Phân tích 6 kênh"}
                 </button>
               </div>
             </div>
@@ -157,7 +163,7 @@ export function MerchantInsightsPanel({
                   padding: "10px 12px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: 6,
+                  gap: 5,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -169,13 +175,13 @@ export function MerchantInsightsPanel({
                   <strong style={{ fontSize: 13 }}>{advisory.headline_vi}</strong>
                 </div>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                  <strong>Chẩn đoán kênh:</strong> {advisory.channel_diagnosis_vi}
+                  <strong>Chẩn đoán:</strong> {advisory.channel_diagnosis_vi}
                 </p>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-primary)" }}>
-                  <strong>Đề xuất Market-First & VPBank:</strong> {advisory.vpbank_recommendation_vi}
+                  <strong>Đề xuất:</strong> {advisory.vpbank_recommendation_vi}
                 </p>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--brand-primary)" }}>
-                  <strong>Điều kiện để VPBank tốt hơn:</strong> {advisory.vpbank_better_condition_vi}
+                  <strong>Tốt hơn khi:</strong> {advisory.vpbank_better_condition_vi}
                 </p>
                 <p style={{ margin: 0, fontSize: 11.5, color: "var(--fg-muted)" }}>
                   {advisory.disclaimer_vi}
@@ -197,7 +203,7 @@ export function MerchantInsightsPanel({
                         }
                       >
                         <ShieldCheck size={12} aria-hidden="true" />
-                        {g.name_vi} ({g.status === "intervened" ? "Đã kiểm soát" : "Đạt"})
+                        {g.name_vi} · {g.status === "intervened" ? "Đã kiểm soát" : "Đạt"}
                       </span>
                     ))}
                   </div>
@@ -215,47 +221,39 @@ export function MerchantInsightsPanel({
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th scope="col">Hành động & Giải pháp</th>
-                  <th scope="col">Mức ưu tiên</th>
-                  <th scope="col">Phương án tốt nhất thị trường</th>
-                  <th scope="col">Phương án VPBank gần nhất & Điều kiện chọn VPBank</th>
+                  <th scope="col">Giải pháp</th>
+                  <th scope="col">Ưu tiên</th>
+                  <th scope="col">Phương án thị trường</th>
+                  <th scope="col">VPBank gần nhất & Khi nào tốt hơn</th>
                 </tr>
               </thead>
               <tbody>
                 {workspace.vpbank_fit.map((rec) => (
                   <tr key={rec.product}>
-                    <td style={{ fontWeight: 600, color: "var(--brand-primary)" }}>
+                    <td style={{ fontWeight: 600, color: "var(--brand-primary)", width: "22%" }}>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <span>{rec.product}</span>
-                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                          {rec.action_label_vi ? (
-                            <span className="meta-tag">{rec.action_label_vi}</span>
-                          ) : null}
-                          {rec.is_market_first ? (
-                            <span className="meta-tag">Giữ kênh thị trường</span>
-                          ) : null}
-                        </div>
+                        {rec.action_label_vi ? (
+                          <span className="meta-tag" style={{ alignSelf: "flex-start" }}>
+                            {rec.action_label_vi}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
-                    <td>
+                    <td style={{ whiteSpace: "nowrap" }}>
                       <span className="meta-tag">{rec.priority}</span>
                     </td>
-                    <td style={{ color: "var(--fg-secondary)", fontSize: 12.5 }}>
+                    <td style={{ color: "var(--fg-secondary)", fontSize: 12.5, width: "28%" }}>
                       {rec.market_best_vi}
                     </td>
                     <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                         <span style={{ color: "var(--fg-primary)", fontSize: 12.5 }}>
                           {rec.vpbank_closest_vi}
                         </span>
                         {rec.better_choice_condition_vi ? (
                           <span style={{ color: "var(--brand-primary)", fontSize: 12 }}>
-                            <strong>Khi nào VPBank tốt hơn:</strong> {rec.better_choice_condition_vi}
-                          </span>
-                        ) : null}
-                        {rec.fee_note ? (
-                          <span style={{ color: "var(--fg-muted)", fontSize: 11.5 }}>
-                            Lưu ý: {rec.fee_note}
+                            <strong>Tốt hơn khi:</strong> {rec.better_choice_condition_vi}
                           </span>
                         ) : null}
                       </div>
@@ -264,6 +262,18 @@ export function MerchantInsightsPanel({
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div
+            style={{
+              padding: "8px 14px",
+              borderTop: "1px solid var(--border-subtle)",
+              fontSize: 11.5,
+              color: "var(--fg-muted)",
+            }}
+          >
+            Lưu ý: Gợi ý theo nguyên tắc khách quan (giữ kênh đang bán tốt nếu phù hợp). Biểu phí
+            và tốc độ quyết toán VPBank là giả định minh họa — cần xác nhận chính thức từ VPBank.
           </div>
         </div>
       ) : activeTab === "channels" ? (
@@ -346,9 +356,8 @@ export function MerchantInsightsPanel({
         >
           <div className="guided-callout" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
             <span>
-              Hệ thống tự động tách riêng tiền lãi ngân hàng, phí tài khoản, tiền chủ quán nạp thêm
-              và các khoản cấn trừ quảng cáo không gắn đơn để không cộng nhầm vào doanh thu bán
-              hàng.
+              Tự động tách tiền lãi, phí tài khoản, tiền chủ quán nạp thêm và khoản cấn trừ quảng
+              cáo để không cộng nhầm vào doanh thu bán hàng.
             </span>
           </div>
           <table className="ledger-table">

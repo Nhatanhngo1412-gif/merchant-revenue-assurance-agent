@@ -649,29 +649,12 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     expect(await screen.findByText(/Bước 1 · Bộ dữ liệu BTC/i)).toBeInTheDocument();
     expect(screen.getByText(/3 tệp đã nhận diện/i)).toBeInTheDocument();
 
-    // Step 2: Compile BTC bundle -> shows 40-merchant workspace + Market-First VPBank Fit + non-sales tab
+    // Step 2: Compile BTC bundle -> shows 40-merchant workspace with concise ageing strip & clean Đối soát page
     await user.click(
       screen.getByRole("button", { name: /Bước 2: Ghép bảng & soát tiền theo hợp đồng/i }),
     );
     expect(await screen.findByText(/Bước 2 · BTC-TEST2400/i)).toBeInTheDocument();
     expect(screen.getByText(/Thời gian quá hạn:/i)).toBeInTheDocument();
-    expect(screen.getByText(/VPBank MerchantQR/i)).toBeInTheDocument();
-    expect(screen.getByText(/Dùng mã QR động theo đơn\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Khi nào VPBank tốt hơn:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Lưu ý: Giả định minh họa\./i)).toBeInTheDocument();
-
-    // Run live AI Channel Advisory (SYSTEM_PROMPT_ADVISORY) right on the VPBank tab
-    await user.click(screen.getByRole("button", { name: /Nhờ AI phân tích 6 kênh/i }));
-    expect(await screen.findByText(/Ưu tiên xử lý kênh COD Giao vận/i)).toBeInTheDocument();
-
-    // Switch to 6-channel Analyze tab -> verify match rate, effective fee %, and settlement speed
-    await user.click(screen.getByRole("tab", { name: /Theo 6 kênh bán \(1\)/i }));
-    expect(await screen.findByText(/94\.44%/)).toBeInTheDocument();
-    expect(screen.getByText(/5\.98% GMV/)).toBeInTheDocument();
-    expect(screen.getByText(/7\.2 ngày/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: /Ngoài bán hàng & Điều chỉnh kỳ \(1\)/i }));
-    expect(await screen.findByText(/Lãi tiền gửi ngân hàng/i)).toBeInTheDocument();
 
     // Click P1 golden case ORD-00047 -> runs AI inline and shows 8-tool checklist + responsible team
     await user.click(screen.getByRole("button", { name: /ORD-00047 · Trễ tiền thu hộ/i }));
@@ -687,8 +670,27 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
     });
     expect(lockedBtn).toBeDisabled();
 
-    // Close drawer, navigate to Approvals tab, then return to Đối soát -> uploaded BTC data MUST persist!
+    // Close drawer, navigate to dedicated Phân tích & Tư vấn tab -> verify concise VPBank Fit, AI Advisory & 6-channel metrics
     await user.keyboard("{Escape}");
+    await user.click(screen.getAllByRole("link", { name: /^Phân tích & Tư vấn$/i })[0]);
+    expect(await screen.findByText(/VPBank MerchantQR/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dùng mã QR động theo đơn\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Tốt hơn khi:/i)).toBeInTheDocument();
+
+    // Run live AI Channel Advisory (SYSTEM_PROMPT_ADVISORY) right on the dedicated Insights tab
+    await user.click(screen.getByRole("button", { name: /Phân tích 6 kênh/i }));
+    expect(await screen.findByText(/Ưu tiên xử lý kênh COD Giao vận/i)).toBeInTheDocument();
+
+    // Switch to 6-channel Analyze tab -> verify match rate, effective fee %, and settlement speed
+    await user.click(screen.getByRole("tab", { name: /Theo 6 kênh bán \(1\)/i }));
+    expect(await screen.findByText(/94\.44%/)).toBeInTheDocument();
+    expect(screen.getByText(/5\.98% GMV/)).toBeInTheDocument();
+    expect(screen.getByText(/7\.2 ngày/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Ngoài bán hàng & Điều chỉnh kỳ \(1\)/i }));
+    expect(await screen.findByText(/Lãi tiền gửi ngân hàng/i)).toBeInTheDocument();
+
+    // Navigate to Approvals tab, then return to Đối soát -> uploaded BTC data MUST persist!
     await user.click(screen.getByRole("link", { name: /Duyệt xử lý/i }));
     expect(await screen.findByRole("heading", { name: /Duyệt xử lý/i })).toBeInTheDocument();
 

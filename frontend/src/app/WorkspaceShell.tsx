@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Building2,
   CheckSquare,
   Cpu,
@@ -121,6 +122,16 @@ export function WorkspaceShell() {
               <span className="nav-item-main">
                 <Scale size={15} className="nav-item-icon" aria-hidden="true" />
                 <span>{t("tabLedger")}</span>
+              </span>
+            </NavLink>
+
+            <NavLink
+              to="/insights"
+              className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}
+            >
+              <span className="nav-item-main">
+                <BarChart3 size={15} className="nav-item-icon" aria-hidden="true" />
+                <span>{t("tabInsights")}</span>
               </span>
             </NavLink>
 

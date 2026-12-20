@@ -1120,19 +1120,15 @@ class OfficialDatasetCompiler:
             should_reduce_cod = cod_g.get("orders", 0) >= 4 and cod_rate >= 0.4
             recs.append(
                 {
-                    "product": "Giữ kênh sàn / hãng ship + gom đầu nhận về VPBank NEOBiz",
+                    "product": "VPBank NEOBiz + Giữ kênh sàn / COD",
                     "action_type": "DROP" if should_reduce_cod else "KEEP",
-                    "action_label_vi": (
-                        "Giữ sàn TMĐT · Cân nhắc giảm tỷ trọng hãng COD trễ"
-                        if should_reduce_cod
-                        else "Giữ kênh hiện tại + gom đầu nhận"
-                    ),
+                    "action_label_vi": "Giảm hãng COD trễ" if should_reduce_cod else "Giữ kênh",
                     "is_market_first": True,
                     "priority": "Cao" if ext_exc > 0 else "Trung bình",
-                    "market_best_vi": f"Phương án thị trường tối ưu ({ext_orders} đơn sàn/COD, {ext_exc} đơn lệch): Giữ kênh bán của sàn/hãng vận chuyển để không mất đơn và bật đối soát tự động theo mã vận đơn.",
-                    "vpbank_closest_vi": "Giải pháp VPBank gần nhất: Gom toàn bộ tiền quyết toán về Tài khoản Kinh doanh VPBank NEOBiz và chuyển khách mua lại sang thanh toán trực tiếp qua VPBank MerchantQR.",
-                    "better_choice_condition_vi": "VPBank trở thành lựa chọn tốt hơn khi cửa hàng muốn gom sao kê nhiều sàn/hãng về 1 đầu nhận duy nhất để tự động đối soát, giảm tồn đọng COD và chuyển dần khách quen sang trả trước qua MerchantQR (không bị giam tiền COD).",
-                    "fee_note": "Giả định minh họa quy trình gom bảng kê tự động, cần xác nhận biểu phí chính thức từ VPBank.",
+                    "market_best_vi": f"Giữ kênh sàn/COD ({ext_orders} đơn, {ext_exc} lệch) và đối soát tự động theo vận đơn.",
+                    "vpbank_closest_vi": "Gom tiền quyết toán về VPBank NEOBiz; chuyển khách quen sang quét MerchantQR.",
+                    "better_choice_condition_vi": "Cần gom sao kê nhiều sàn về 1 đầu nhận và giảm tiền kẹt COD.",
+                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
 
@@ -1141,15 +1137,15 @@ class OfficialDatasetCompiler:
         if vt.get("orders", 0) > 0 or unmatched_cnt > 0:
             recs.append(
                 {
-                    "product": "VPBank MerchantQR (QR động gắn mã đơn)",
+                    "product": "VPBank MerchantQR",
                     "action_type": "CHANGE_PROVIDER",
-                    "action_label_vi": "Đổi sang QR động theo từng đơn",
+                    "action_label_vi": "Đổi sang QR động",
                     "is_market_first": False,
                     "priority": "Cao" if unmatched_cnt > 0 else "Trung bình",
-                    "market_best_vi": "Thay mã QR cá nhân tĩnh bằng mã QR động sinh tự động có gắn sẵn mã đơn hàng trên từng hóa đơn.",
-                    "vpbank_closest_vi": f"VPBank MerchantQR giúp tự động khớp 100% nội dung chuyển khoản khi tiền vừa về ({unmatched_cnt} ca chuyển khoản thiếu mã đơn).",
-                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn ngay khi cửa hàng có từ 20+ đơn chuyển khoản/tháng hoặc phát sinh ca chuyển nhầm/thiếu nội dung, giúp loại bỏ hoàn toàn bước dò sao kê thủ công.",
-                    "fee_note": "Giả định minh họa tính năng gắn mã đơn tự động, cần xác nhận biểu phí chính thức từ VPBank.",
+                    "market_best_vi": "Dùng QR động gắn sẵn mã đơn thay mã QR cá nhân tĩnh.",
+                    "vpbank_closest_vi": f"Tự khớp 100% chuyển khoản ngay khi tiền về ({unmatched_cnt} ca thiếu mã đơn).",
+                    "better_choice_condition_vi": "Có từ 20+ đơn chuyển khoản/tháng hoặc hay thiếu nội dung chuyển tiền.",
+                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
 
@@ -1161,34 +1157,32 @@ class OfficialDatasetCompiler:
                 {
                     "product": "VPBank EcomPay Gateway",
                     "action_type": "CHANGE_PROVIDER",
-                    "action_label_vi": "Đổi cổng thanh toán trực tuyến",
+                    "action_label_vi": "Đổi cổng thanh toán",
                     "is_market_first": False,
                     "priority": "Cao",
-                    "market_best_vi": f"Rà soát lại hợp đồng cổng ví/QR hiện tại ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} đơn lệch) hoặc chuyển sang cổng có bảng kê tách phí minh bạch theo từng đơn.",
-                    "vpbank_closest_vi": "VPBank EcomPay gom thanh toán thẻ nội địa, quốc tế và QR trực tuyến về 1 cổng duy nhất, đồng bộ sao kê trực tiếp với tài khoản VPBank.",
-                    "better_choice_condition_vi": "VPBank EcomPay là lựa chọn tốt hơn khi biểu phí thỏa thuận chính thức cạnh tranh hơn cổng hiện tại, không phát sinh phụ phí ẩn và ngân hàng trực tiếp đứng ra xử lý tra soát/chargeback.",
-                    "fee_note": "Tham chiếu danh mục dịch vụ công khai của VPBank (chưa gồm biểu phí hợp đồng — cần xác nhận chính thức từ VPBank).",
+                    "market_best_vi": f"Chọn cổng tách rõ phí từng đơn ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} lệch).",
+                    "vpbank_closest_vi": "Gom thẻ và QR trực tuyến về 1 cổng, đồng bộ sao kê trực tiếp với VPBank.",
+                    "better_choice_condition_vi": "Biểu phí thỏa thuận tốt hơn và cần ngân hàng xử lý tra soát trực tiếp.",
+                    "fee_note": "Chưa gồm biểu phí hợp đồng — cần xác nhận chính thức từ VPBank.",
                 }
             )
 
         if card.get("orders", 0) > 0 or cash.get("exceptions", 0) > 0:
             use_softpos = card.get("orders", 0) <= 12
-            prod = "VPBank SoftPOS (NFC trên điện thoại)" if use_softpos else "VPBank POS & SmartPOS"
+            prod = "VPBank SoftPOS (NFC)" if use_softpos else "VPBank SmartPOS"
             recs.append(
                 {
                     "product": prod,
                     "action_type": "CHANGE_PROVIDER" if card.get("exceptions", 0) > 0 else "ADD",
-                    "action_label_vi": (
-                        "Đổi thiết bị nhận thẻ"
-                        if card.get("exceptions", 0) > 0
-                        else "Thêm kênh nhận thẻ gọn nhẹ"
-                    ),
+                    "action_label_vi": "Đổi máy nhận thẻ"
+                    if card.get("exceptions", 0) > 0
+                    else "Thêm kênh thẻ",
                     "is_market_first": False,
                     "priority": "Cao" if card.get("exceptions", 0) > 0 else "Trung bình",
-                    "market_best_vi": "Chốt ca tự động trên thiết bị nhận thẻ để giảm tiền mặt hụt két và loại bỏ sai lệch nhập tay.",
-                    "vpbank_closest_vi": f"{prod} xử lý {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} đơn lệch) và khóa sổ cuối ca chính xác, hỗ trợ tra soát trực tiếp với ngân hàng thanh toán.",
-                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn khi cửa hàng muốn miễn chi phí đầu tư máy POS cứng (dùng SoftPOS) hoặc cần VPBank làm đơn vị thanh toán trực tiếp xử lý tranh chấp thẻ nhanh hơn.",
-                    "fee_note": "Tham chiếu danh mục dịch vụ VPBank, cần xác nhận biểu phí chính thức từ VPBank.",
+                    "market_best_vi": "Chốt ca tự động trên thiết bị nhận thẻ để tránh hụt két và nhập tay sai.",
+                    "vpbank_closest_vi": f"{prod} xử lý {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} lệch), khóa sổ cuối ca tự động.",
+                    "better_choice_condition_vi": "Muốn miễn phí mua máy POS (SoftPOS) và tra soát tranh chấp thẻ nhanh hơn.",
+                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
                 }
             )
 
@@ -1196,15 +1190,15 @@ class OfficialDatasetCompiler:
         if aml_hits:
             recs.append(
                 {
-                    "product": "Tài khoản Kinh doanh độc lập VPBank NEOBiz",
+                    "product": "Tài khoản VPBank NEOBiz",
                     "action_type": "ADD",
-                    "action_label_vi": "Thêm tài khoản tách dòng tiền",
+                    "action_label_vi": "Tách tài khoản",
                     "is_market_first": False,
                     "priority": "Cao",
-                    "market_best_vi": "Tách bạch hoàn toàn tài khoản nhận doanh thu bán hàng khỏi tài khoản chi tiêu/nạp vốn cá nhân.",
-                    "vpbank_closest_vi": f"Phát hiện {len(aml_hits)} giao dịch nạp vốn/chuyển khoản cá nhân trộn lẫn; tách riêng trên VPBank NEOBiz giúp sổ sách sạch và sẵn sàng cho lộ trình vay vốn SME (Roadmap).",
-                    "better_choice_condition_vi": "Trở thành lựa chọn tốt hơn ngay khi chủ cửa hàng cần tách riêng dòng tiền kinh doanh khỏi chi tiêu cá nhân, giảm rủi ro cảnh báo AML và tích lũy lịch sử doanh thu xác thực tại một ngân hàng.",
-                    "fee_note": "Khuyến nghị chuẩn hóa sao kê hộ kinh doanh (biểu phí dịch vụ tài khoản xác nhận chính thức từ VPBank).",
+                    "market_best_vi": "Tách riêng tài khoản nhận doanh thu khỏi chi tiêu và nạp vốn cá nhân.",
+                    "vpbank_closest_vi": f"Tách {len(aml_hits)} giao dịch nạp vốn/cá nhân trộn lẫn để sạch sao kê kinh doanh.",
+                    "better_choice_condition_vi": "Cần kiểm soát dòng tiền sạch, giảm cảnh báo AML và chuẩn bị vay SME (Roadmap).",
+                    "fee_note": "Cần xác nhận biểu phí tài khoản chính thức từ VPBank.",
                 }
             )
         return recs[:4]
@@ -1488,7 +1482,11 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
     if row and int(row["cnt"]) >= 40:
         sample = await db.fetch_one("SELECT summary_json FROM merchants WHERE merchant_id = 'MCH-018'")
         raw_s = str(sample["summary_json"]) if sample and sample.get("summary_json") else ""
-        if '"effective_fee_pct"' in raw_s and '"better_choice_condition_vi"' in raw_s:
+        if (
+            '"effective_fee_pct"' in raw_s
+            and '"better_choice_condition_vi"' in raw_s
+            and '"VPBank NEOBiz + Giữ kênh sàn / COD"' in raw_s
+        ):
             return
         compiler = get_compiled_dataset(str(dataset_dir.resolve()))
         await persist_compiled_bundle(db, compiler)
