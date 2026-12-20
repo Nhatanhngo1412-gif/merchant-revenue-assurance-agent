@@ -321,9 +321,16 @@ export function GuidedExcelWorkbench() {
         );
         return;
       }
-      const totalBytes = btcMatched.reduce((acc, f) => acc + f.size, 0);
+      const uploadFiles =
+        hasSalesOrders && hasSqlite
+          ? btcMatched.filter((f) => {
+              const lower = baseFileName(f.name).toLowerCase();
+              return !lower.endsWith(".sqlite") && !lower.endsWith(".db");
+            })
+          : btcMatched;
+      const totalBytes = uploadFiles.reduce((acc, f) => acc + f.size, 0);
       setBtcDraft({
-        files: btcMatched,
+        files: uploadFiles,
         fileNames: Array.from(new Set(btcMatched.map((f) => baseFileName(f.name)))).sort(),
         hasSqlite,
         hasSalesOrders,

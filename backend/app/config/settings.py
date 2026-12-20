@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -63,7 +64,11 @@ class AppSettings(BaseSettings):
             p = Path(rel)
             if p.is_absolute():
                 return p
+            if os.environ.get("VERCEL"):
+                return Path("/tmp/revguard.db")
             return (_default_repo_root() / p).resolve()
+        if os.environ.get("VERCEL"):
+            return Path("/tmp/revguard.db")
         return (_default_repo_root() / "backend" / "data" / "revguard.db").resolve()
 
 

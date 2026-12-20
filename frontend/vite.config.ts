@@ -2,7 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const enableCloudflareEdge =
-  !process.env.VITEST && process.env.VITE_BUILD_TARGET !== "docker";
+  !process.env.VITEST &&
+  process.env.VITE_BUILD_TARGET !== "docker" &&
+  process.env.VITE_BUILD_TARGET !== "vercel" &&
+  !process.env.VERCEL;
 
 export default defineConfig(async () => {
   const plugins = [react()];
