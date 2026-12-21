@@ -27,6 +27,7 @@ class AgentSpecResponse(BaseModel):
     model_parameters: dict[str, Any]
     system_prompt_investigation: str
     system_prompt_advisory: str
+    system_prompt_owner_qa: str
     tools: list[dict[str, Any]]
     guardrails: list[dict[str, str]]
 

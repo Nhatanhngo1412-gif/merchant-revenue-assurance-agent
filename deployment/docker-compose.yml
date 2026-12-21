@@ -33,11 +33,24 @@ services:
       DATABASE_BACKEND: postgres
       DATABASE_URL: postgresql://${POSTGRES_USER:-revguard}:${POSTGRES_PASSWORD:-revguard_secret}@postgres:5432/${POSTGRES_DB:-revguard}
       DATASET_DIR: /srv/dataset
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      ALLOW_PRIVATE_LLM_ENDPOINTS: ${ALLOW_PRIVATE_LLM_ENDPOINTS:-true}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-ollama-local}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b-instruct}
     ports:
       - "8000:8000"
+
+  # 100% Local On-Premise Air-Gapped LLM (zero 3rd-party data egress for banks)
+  # Start with: docker compose -f deployment/docker-compose.yml --profile local-llm up -d
+  ollama:
+    image: ollama/ollama:latest
+    container_name: revguard-ollama-local
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - revguard_ollama_data:/root/.ollama
 
   frontend:
     build:
@@ -53,3 +66,4 @@ services:
 
 volumes:
   revguard_pgdata:
+  revguard_ollama_data:

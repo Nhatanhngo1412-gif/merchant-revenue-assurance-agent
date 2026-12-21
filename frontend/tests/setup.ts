@@ -39,6 +39,24 @@ beforeAll(() => {
       configurable: true,
     });
   }
+  const NativeRequest = globalThis.Request;
+  if (typeof NativeRequest === "function") {
+    class JsdomSafeRequest extends NativeRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        if (init && "signal" in init) {
+          const rest = { ...init };
+          delete rest.signal;
+          super(input, rest);
+        } else {
+          super(input, init);
+        }
+      }
+    }
+    Object.defineProperty(globalThis, "Request", {
+      value: JsdomSafeRequest,
+      configurable: true,
+    });
+  }
   if (typeof HTMLDialogElement !== "undefined") {
     HTMLDialogElement.prototype.showModal = function showModal() {
       this.setAttribute("open", "");

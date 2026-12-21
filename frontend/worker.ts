@@ -44,6 +44,7 @@ interface D1DatabaseBinding {
 }
 
 export interface Env {
+  REVGUARD_API_ORIGIN?: string;
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
@@ -1958,6 +1959,25 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const p = url.pathname;
+    // Delegate the whole v1 API when configured, so consent, evidence and audit share one DB.
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    const origin = env.REVGUARD_API_ORIGIN || (local ? "http://127.0.0.1:8000" : "");
+    if (p.startsWith("/api/v1/") && origin) {
+      try {
+        const target = new URL(origin);
+        if (target.origin === url.origin) throw new Error("Recursive API binding");
+        target.pathname = p;
+        target.search = url.search;
+        const upstream = new Request(target.toString(), request);
+        upstream.headers.delete("Host");
+        return await fetch(upstream, { redirect: "manual" });
+      } catch {
+        return jsonResponse({ detail: "FastAPI is unavailable. Check REVGUARD_API_ORIGIN." }, 503);
+      }
+    }
+    if (request.method === "POST" && /^\/api\/v1\/merchants\/[^/]+\/(advisory|ask-owner)$/.test(p)) {
+      return jsonResponse({ detail: "Configure REVGUARD_API_ORIGIN for Python decisions." }, 503);
+    }
     if (
       p.startsWith("/api/") ||
       p === "/health" ||

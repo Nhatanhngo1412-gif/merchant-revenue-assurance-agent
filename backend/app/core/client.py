@@ -208,8 +208,22 @@ _BLOCKED_METADATA_HOSTS = {
 }
 
 
+def _is_private_or_local_host(host: str) -> bool:
+    if (
+        host in {"localhost", "127.0.0.1", "::1", "ollama", "vllm", "host.docker.internal"}
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return False
+
+
 def validate_llm_endpoint_url(endpoint: str) -> str:
-    """Reject non-HTTP(S) schemes and SSRF targets (cloud metadata & private hosts in prod)."""
+    """Reject non-HTTP(S) schemes and SSRF targets while supporting 100% On-Premise Bank VPC LLMs."""
     parsed = urlparse(endpoint)
     scheme = (parsed.scheme or "").lower()
     host = (parsed.hostname or "").strip().lower()
@@ -220,8 +234,14 @@ def validate_llm_endpoint_url(endpoint: str) -> str:
     if host in _BLOCKED_METADATA_HOSTS:
         raise UpstreamLLMError("Địa chỉ LLM API bị chặn vì thuộc dải metadata nội bộ.")
 
+    allow_private = os.environ.get("ALLOW_PRIVATE_LLM_ENDPOINTS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     is_prod = bool(os.environ.get("VERCEL")) or os.environ.get("APP_ENV", "").lower() == "production"
-    if is_prod:
+    if is_prod and not allow_private:
         if scheme != "https":
             raise UpstreamLLMError("Môi trường production chỉ cho phép kết nối LLM API qua HTTPS.")
         if (
@@ -275,7 +295,14 @@ class LLMRuntimeConfig:
         self.source = source
 
     @property
+    def is_local_onprem(self) -> bool:
+        host = (urlparse(self.endpoint).hostname or "").strip().lower()
+        return _is_private_or_local_host(host)
+
+    @property
     def is_configured(self) -> bool:
+        if self.is_local_onprem and self.source != "offline_forced":
+            return True
         return bool(
             self.api_key
             and not self.api_key.startswith("your_")
@@ -312,9 +339,12 @@ class LLMHttpClient:
                 payload["tool_choice"] = tool_choice
 
         headers = {
-            "Authorization": f"Bearer {config.api_key}",
             "Content-Type": "application/json",
         }
+        if config.api_key:
+            headers["Authorization"] = f"Bearer {config.api_key}"
+        elif config.is_local_onprem:
+            headers["Authorization"] = "Bearer ollama-local"
 
         t0 = time.perf_counter()
         if sys.platform == "emscripten":

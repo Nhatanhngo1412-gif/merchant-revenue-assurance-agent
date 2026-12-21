@@ -862,6 +862,28 @@ class OfficialDatasetCompiler:
                 ],
             }
 
+        double_charge_breakdown: dict[str, Any] | None = None
+        if rc_code == "DUPLICATE_CAPTURE" and len(valid_pays) >= 2:
+            gross_charged = sum(_as_int(p["amount_vnd"]) for p in valid_pays)
+            order_payable = _as_int(order["customer_payable_vnd"])
+            refund_gross = max(0, gross_charged - order_payable)
+            net_over = abs(open_exposure)
+            dup_fee = max(0, refund_gross - net_over)
+            double_charge_breakdown = {
+                "duplicate_charge_count": len(valid_pays),
+                "customer_charged_total_vnd": gross_charged,
+                "customer_refund_gross_vnd": refund_gross,
+                "merchant_net_overcollected_vnd": net_over,
+                "duplicate_gateway_fee_vnd": dup_fee,
+                "provider_code": provider,
+                "fee_responsibility_note_vi": (
+                    f"Phải hoàn đủ {format_vnd(refund_gross)} cho khách hàng (toàn bộ lần trừ trùng). "
+                    f"Cửa hàng đang giữ thừa net {format_vnd(net_over)}; khoản phí cổng thu trùng "
+                    f"{format_vnd(dup_fee)} cần lập tra soát đòi {provider} hoàn phí "
+                    "(nếu cổng không hoàn thì xử lý theo điều khoản hợp đồng giữa cửa hàng và acquirer)."
+                ),
+            }
+
         vat_registered = int(self.merchants[mid]["vat_registered"]) == 1
         vat_rate_bps = _as_int(order.get("vat_rate_bps"))
         is_mp = order["channel_code"] in {"SHOPEE", "TIKTOK", "LAZADA", "SFOOD", "GRAB"}
@@ -915,6 +937,8 @@ class OfficialDatasetCompiler:
             "requires_two_approvers": requires_two_approvers,
             "assumed_card_rail": assumed_card_rail,
             "contract_id": contract["contract_id"] if contract else None,
+            "cutoff_hour": _as_int(contract.get("cutoff_hour")) if contract else None,
+            "double_charge_breakdown": double_charge_breakdown,
             "breakdown": breakdown,
             "evidence_ids": evidence_ids,
             "transfer_candidates": transfer_candidates,
@@ -1094,114 +1118,393 @@ class OfficialDatasetCompiler:
         }
 
     def _build_vpbank_fit(
-        self, orders: list[dict[str, Any]], non_sales: list[dict[str, Any]]
+        self,
+        orders: list[dict[str, Any]],
+        non_sales: list[dict[str, Any]],
+        channels_6: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        recs: list[dict[str, Any]] = []
-        by_group: dict[str, dict[str, int]] = {}
-        for o in orders:
-            g = by_group.setdefault(
-                o["channel_group"],
-                {"orders": 0, "gmv": 0, "exceptions": 0, "exposure": 0, "fee_overcharge": 0},
-            )
-            g["orders"] += 1
-            g["gmv"] += o["gmv_vnd"]
-            if o["is_exception"]:
-                g["exceptions"] += 1
-                g["exposure"] += abs(o["open_exposure_vnd"])
-            if o["root_cause_code"] == "FEE_OVERCHARGE":
-                g["fee_overcharge"] += 1
-
-        cod_g = by_group.get("cod", {})
-        mp_g = by_group.get("marketplace", {})
-        if cod_g.get("exceptions", 0) > 0 or mp_g.get("exceptions", 0) > 0 or mp_g.get("orders", 0) >= 8:
-            ext_orders = cod_g.get("orders", 0) + mp_g.get("orders", 0)
-            ext_exc = cod_g.get("exceptions", 0) + mp_g.get("exceptions", 0)
-            cod_rate = (cod_g.get("exceptions", 0) / cod_g["orders"]) if cod_g.get("orders", 0) else 0.0
-            should_reduce_cod = cod_g.get("orders", 0) >= 4 and cod_rate >= 0.4
-            recs.append(
-                {
-                    "product": "VPBank NEOBiz + Giữ kênh sàn / COD",
-                    "action_type": "DROP" if should_reduce_cod else "KEEP",
-                    "action_label_vi": "Giảm hãng COD trễ" if should_reduce_cod else "Giữ kênh",
-                    "is_market_first": True,
-                    "priority": "Cao" if ext_exc > 0 else "Trung bình",
-                    "market_best_vi": f"Giữ kênh sàn/COD ({ext_orders} đơn, {ext_exc} lệch) và đối soát tự động theo vận đơn.",
-                    "vpbank_closest_vi": "Gom tiền quyết toán về VPBank NEOBiz; chuyển khách quen sang quét MerchantQR.",
-                    "better_choice_condition_vi": "Cần gom sao kê nhiều sàn về 1 đầu nhận và giảm tiền kẹt COD.",
-                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
-                }
-            )
+        """Build honest, shop-specific Market-First channel advice driven by real fee, speed, and match metrics."""
+        recs: list[tuple[int, dict[str, Any]]] = []
+        by_key = {c["key"]: c for c in channels_6}
 
         unmatched_cnt = sum(1 for o in orders if o["root_cause_code"] == "TRANSFER_UNMATCHED")
-        vt = by_group.get("vietqr_transfer", {})
-        if vt.get("orders", 0) > 0 or unmatched_cnt > 0:
+        fee_overcharge_by_ch: dict[str, int] = {}
+        cb_by_ch: dict[str, int] = {}
+        for o in orders:
+            cg = o["channel_group"]
+            if o["root_cause_code"] == "FEE_OVERCHARGE":
+                fee_overcharge_by_ch[cg] = fee_overcharge_by_ch.get(cg, 0) + 1
+            if o["root_cause_code"] == "CHARGEBACK":
+                cb_by_ch[cg] = cb_by_ch.get(cg, 0) + 1
+
+        # 1. Evaluate Marketplace channel (honest high-fee warning vs keep)
+        mp = by_key.get("marketplace", {})
+        if int(mp.get("orders") or 0) > 0:
+            mp_fee = float(mp.get("effective_fee_pct") or 0.0)
+            mp_match = float(mp.get("match_rate_pct") or 100.0)
+            mp_days = mp.get("avg_settlement_days")
+            mp_leak = int(mp.get("leakage_vnd") or 0)
+            mp_provs = ", ".join(mp.get("providers") or ["Sàn TMĐT"])
+            if mp_fee >= 15.0:
+                recs.append(
+                    (
+                        100 + int(mp_fee),
+                        {
+                            "channel_key": "marketplace",
+                            "providers": mp.get("providers") or [],
+                            "product": f"Giảm lệ thuộc {mp['label']} ({mp_provs} · phí {mp['effective_fee_pct']}%)",
+                            "action_type": "DROP",
+                            "action_label_vi": "Giảm tỷ trọng / Tối ưu phí",
+                            "is_market_first": True,
+                            "priority": "Cao",
+                            "market_best_vi": (
+                                f"Kênh {mp_provs} đang có phí thực tế rất cao ({mp['effective_fee_pct']}%, khấu trừ "
+                                f"{format_vnd(int(mp['deductions_vnd']))} trên {mp['orders']} đơn, khớp {mp['match_rate_pct']}%). "
+                                "Lựa chọn #1 thị trường: rà soát gói voucher/hoa hồng sàn và kéo khách mua lại sang kênh trực tiếp (Web/Zalo/QR)."
+                            ),
+                            "vpbank_closest_vi": (
+                                "VPBank không thay thế được lưu lượng đơn từ sàn TMĐT; giải pháp bổ trợ gần nhất là "
+                                "chuyển khách quen sang trả trước qua VPBank MerchantQR và gom tiền sàn về VPBank NEOBiz."
+                            ),
+                            "better_choice_condition_vi": (
+                                "VPBank chỉ là lựa chọn tốt hơn cho nhóm khách mua lại trực tiếp (không cần sàn kéo traffic) "
+                                "và khi cửa hàng cần gom đối soát nhiều sàn về 1 tài khoản."
+                            ),
+                            "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
+                        },
+                    )
+                )
+            elif mp_match >= 95.0 and mp_leak == 0:
+                recs.append(
+                    (
+                        20,
+                        {
+                            "channel_key": "marketplace",
+                            "providers": mp.get("providers") or [],
+                            "product": f"Giữ kênh {mp['label']} ({mp_provs})",
+                            "action_type": "KEEP",
+                            "action_label_vi": "Giữ nhà cung cấp hiện tại",
+                            "is_market_first": True,
+                            "priority": "Thấp",
+                            "market_best_vi": (
+                                f"Kênh {mp_provs} đang vận hành tốt ({mp['orders']} đơn, khớp {mp['match_rate_pct']}%, "
+                                f"phí thực tế {mp['effective_fee_pct']}%, tiền về TB {mp_days if mp_days is not None else 0} ngày, lệch 0 ₫). "
+                                "Khuyến nghị GIỮ nguyên nhà cung cấp hiện tại, không cần thay đổi."
+                            ),
+                            "vpbank_closest_vi": (
+                                "Không cần chuyển đổi sang sản phẩm VPBank ở kênh này; chỉ gom tiền quyết toán về "
+                                "tài khoản kinh doanh (như VPBank NEOBiz) nếu muốn tự động đối soát."
+                            ),
+                            "better_choice_condition_vi": (
+                                "Chỉ cân nhắc VPBank NEOBiz khi muốn tự động đối chiếu sao kê nhiều sàn cùng lúc."
+                            ),
+                            "fee_note": "Giữ nhà cung cấp hiện tại — biểu phí VPBank cần xác nhận chính thức nếu mở thêm.",
+                        },
+                    )
+                )
+            elif mp_leak > 0 or int(mp.get("exceptions") or 0) > 0:
+                recs.append(
+                    (
+                        65,
+                        {
+                            "channel_key": "marketplace",
+                            "providers": mp.get("providers") or [],
+                            "product": f"Giữ {mp['label']} ({mp_provs}) + Siết đối soát",
+                            "action_type": "KEEP",
+                            "action_label_vi": "Giữ kênh & Siết đối soát",
+                            "is_market_first": True,
+                            "priority": "Trung bình",
+                            "market_best_vi": (
+                                f"Giữ {mp_provs} ({mp['orders']} đơn, phí thực tế {mp['effective_fee_pct']}%, "
+                                f"khớp {mp['match_rate_pct']}%, lệch {format_vnd(mp_leak)}) nhưng bật đối soát tự động "
+                                "để thu hồi chênh lệch hoa hồng/trợ giá."
+                            ),
+                            "vpbank_closest_vi": (
+                                "VPBank không thay thế sàn TMĐT; phương án hỗ trợ gần nhất là VPBank NEOBiz nhận quyết toán tập trung."
+                            ),
+                            "better_choice_condition_vi": (
+                                "Cần gom bảng kê nhiều sàn về 1 tài khoản doanh nghiệp riêng biệt."
+                            ),
+                            "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
+                        },
+                    )
+                )
+
+        # 2. Evaluate COD channel
+        cod = by_key.get("cod", {})
+        if int(cod.get("orders") or 0) > 0:
+            cod_match = float(cod.get("match_rate_pct") or 100.0)
+            cod_leak = int(cod.get("leakage_vnd") or 0)
+            cod_days = cod.get("avg_settlement_days")
+            cod_provs = ", ".join(cod.get("providers") or ["COD"])
+            if cod_match <= 65.0 or cod_leak >= 300_000:
+                act = "DROP" if cod_match <= 65.0 else "CHANGE_PROVIDER"
+                act_lbl = "Giảm tỷ trọng hãng COD chậm" if act == "DROP" else "Đổi hãng COD / Chuyển trả trước"
+                recs.append(
+                    (
+                        95,
+                        {
+                            "channel_key": "cod",
+                            "providers": cod.get("providers") or [],
+                            "product": f"Tối ưu COD ({cod_provs} · khớp {cod['match_rate_pct']}%)",
+                            "action_type": act,
+                            "action_label_vi": act_lbl,
+                            "is_market_first": True,
+                            "priority": "Cao",
+                            "market_best_vi": (
+                                f"COD qua {cod_provs} đang có tỷ lệ khớp {cod['match_rate_pct']}% ({cod['exceptions']}/{cod['orders']} đơn lệch, "
+                                f"kẹt {format_vnd(cod_leak)}, phí thực tế {cod['effective_fee_pct']}%, về tiền TB "
+                                f"{cod_days if cod_days is not None else 'N/A'} ngày). Lựa chọn #1 thị trường: cắt giảm hãng trễ, "
+                                "chuyển sang hãng đối soát ≤ 3 ngày làm việc và khuyến khích khách thanh toán trước bằng QR động."
+                            ),
+                            "vpbank_closest_vi": (
+                                "VPBank không trực tiếp giao hàng COD; giải pháp thay thế dòng tiền là chuyển khách nội thành/khách quen "
+                                "sang trả trước bằng VPBank MerchantQR và gom tiền COD về VPBank NEOBiz."
+                            ),
+                            "better_choice_condition_vi": (
+                                "Khách chấp nhận trả trước QR khi miễn/giảm phí ship, giúp rút vòng quay tiền từ 7+ ngày xuống tức thì."
+                            ),
+                            "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
+                        },
+                    )
+                )
+            elif cod_match >= 95.0 and cod_leak == 0:
+                recs.append(
+                    (
+                        18,
+                        {
+                            "channel_key": "cod",
+                            "providers": cod.get("providers") or [],
+                            "product": f"Giữ kênh COD ({cod_provs})",
+                            "action_type": "KEEP",
+                            "action_label_vi": "Giữ nhà cung cấp hiện tại",
+                            "is_market_first": True,
+                            "priority": "Thấp",
+                            "market_best_vi": (
+                                f"Hãng {cod_provs} đang đối soát chuẩn ({cod['orders']} đơn, khớp {cod['match_rate_pct']}%, "
+                                f"phí thực tế {cod['effective_fee_pct']}%, lệch 0 ₫). Khuyến nghị GIỮ nhà cung cấp hiện tại."
+                            ),
+                            "vpbank_closest_vi": "Không cần đổi đối tác ở kênh COD hiện tại.",
+                            "better_choice_condition_vi": "Chỉ mở rộng sang QR trả trước VPBank khi muốn giảm thêm tỷ lệ hoàn đơn COD.",
+                            "fee_note": "Giữ nhà cung cấp hiện tại — không phát sinh chi phí chuyển đổi.",
+                        },
+                    )
+                )
+
+        # 3. Evaluate VietQR & Bank Transfer channel
+        vt = by_key.get("vietqr_transfer", {})
+        if int(vt.get("orders") or 0) > 0 or unmatched_cnt > 0:
+            vt_match = float(vt.get("match_rate_pct") or 100.0)
+            vt_leak = int(vt.get("leakage_vnd") or 0)
+            vt_provs = ", ".join(vt.get("providers") or ["Chuyển khoản"])
+            if unmatched_cnt > 0 or int(vt.get("exceptions") or 0) > 0:
+                recs.append(
+                    (
+                        85,
+                        {
+                            "channel_key": "vietqr_transfer",
+                            "providers": vt.get("providers") or [],
+                            "product": "QR Động gắn mã đơn (So sánh: VPBank MerchantQR)",
+                            "action_type": "CHANGE_PROVIDER",
+                            "action_label_vi": "Đổi sang QR động",
+                            "is_market_first": True,
+                            "priority": "Cao",
+                            "market_best_vi": (
+                                f"Kênh chuyển khoản ({vt['orders']} đơn, khớp {vt['match_rate_pct']}%, {unmatched_cnt} ca thiếu mã đơn) "
+                                "đang phải dò sao kê thủ công. Lựa chọn #1 thị trường: đổi từ chuyển khoản/QR tĩnh sang VietQR động "
+                                "gắn sẵn mã đơn (của ngân hàng hiện tại hoặc bất kỳ ngân hàng hỗ trợ QR động nào)."
+                            ),
+                            "vpbank_closest_vi": (
+                                f"VPBank MerchantQR tự sinh mã QR động theo đơn, khóa nội dung chuyển khoản và báo có tức thì "
+                                f"để loại bỏ hoàn toàn {unmatched_cnt} ca thiếu mã đơn."
+                            ),
+                            "better_choice_condition_vi": (
+                                "VPBank MerchantQR tốt hơn khi ngân hàng hiện tại chưa cấp API đối soát QR động tự động hoặc có phí cao hơn."
+                            ),
+                            "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
+                        },
+                    )
+                )
+            elif vt_match >= 95.0 and vt_leak == 0 and int(vt.get("orders") or 0) >= 3:
+                recs.append(
+                    (
+                        25,
+                        {
+                            "channel_key": "vietqr_transfer",
+                            "providers": vt.get("providers") or [],
+                            "product": f"Giữ kênh VietQR & CK ({vt_provs})",
+                            "action_type": "KEEP",
+                            "action_label_vi": "Giữ nhà cung cấp hiện tại",
+                            "is_market_first": True,
+                            "priority": "Thấp",
+                            "market_best_vi": (
+                                f"Kênh chuyển khoản/VietQR hiện tại khớp {vt['match_rate_pct']}% trên {vt['orders']} đơn, "
+                                f"phí thực tế {vt['effective_fee_pct']}%, lệch 0 ₫. Khuyến nghị GIỮ nguyên ngân hàng hiện tại."
+                            ),
+                            "vpbank_closest_vi": (
+                                "Không khuyến nghị đổi sang VPBank MerchantQR khi kênh hiện tại đã khớp 100% và miễn phí."
+                            ),
+                            "better_choice_condition_vi": (
+                                "Chỉ cân nhắc VPBank MerchantQR khi mở thêm nhiều chi nhánh cần phân quyền nhân viên thu ngân & loa báo nhận tiền."
+                            ),
+                            "fee_note": "Giữ nhà cung cấp hiện tại — không cần đổi ngân hàng.",
+                        },
+                    )
+                )
+
+        # 4. Evaluate E-Wallet & QR Gateway channel
+        ew = by_key.get("ewallet", {})
+        if int(ew.get("orders") or 0) > 0:
+            ew_match = float(ew.get("match_rate_pct") or 100.0)
+            ew_leak = int(ew.get("leakage_vnd") or 0)
+            ew_fee = float(ew.get("effective_fee_pct") or 0.0)
+            ew_provs = ", ".join(ew.get("providers") or ["Ví điện tử"])
+            ew_over = fee_overcharge_by_ch.get("ewallet", 0)
+            if ew_over > 0 or int(ew.get("exceptions") or 0) >= 2 or ew_leak > 0:
+                recs.append(
+                    (
+                        80,
+                        {
+                            "channel_key": "ewallet",
+                            "providers": ew.get("providers") or [],
+                            "product": f"Rà soát cổng thanh toán ({ew_provs} · So sánh: VPBank EcomPay)",
+                            "action_type": "CHANGE_PROVIDER",
+                            "action_label_vi": "Đổi / Đàm phán lại cổng",
+                            "is_market_first": True,
+                            "priority": "Cao" if (ew_over > 0 or ew_leak >= 200_000) else "Trung bình",
+                            "market_best_vi": (
+                                f"Cổng {ew_provs} có {ew['exceptions']}/{ew['orders']} đơn lệch (khớp {ew['match_rate_pct']}%, "
+                                f"lệch {format_vnd(ew_leak)}, phí thực tế {ew['effective_fee_pct']}%). Lựa chọn #1 thị trường: "
+                                "đối soát lại phụ lục phí với nhà cung cấp hiện tại hoặc chọn cổng tách minh bạch phí từng giao dịch."
+                            ),
+                            "vpbank_closest_vi": (
+                                "VPBank EcomPay Gateway gom thẻ và QR trực tuyến về 1 cổng thanh toán của ngân hàng, đồng bộ sao kê trực tiếp."
+                            ),
+                            "better_choice_condition_vi": (
+                                "VPBank EcomPay tốt hơn nếu biểu phí đàm phán thấp hơn mức "
+                                f"{ew['effective_fee_pct']}% hiện tại và cửa hàng cần ngân hàng đứng ra tra soát trực tiếp."
+                            ),
+                            "fee_note": "Chưa gồm biểu phí hợp đồng — cần xác nhận chính thức từ VPBank.",
+                        },
+                    )
+                )
+            elif ew_match >= 95.0 and ew_fee < 3.0 and int(ew.get("orders") or 0) >= 3:
+                recs.append(
+                    (
+                        15,
+                        {
+                            "channel_key": "ewallet",
+                            "providers": ew.get("providers") or [],
+                            "product": f"Giữ cổng {ew['label']} ({ew_provs})",
+                            "action_type": "KEEP",
+                            "action_label_vi": "Giữ nhà cung cấp hiện tại",
+                            "is_market_first": True,
+                            "priority": "Thấp",
+                            "market_best_vi": (
+                                f"Cổng {ew_provs} ổn định ({ew['orders']} đơn, khớp {ew['match_rate_pct']}%, "
+                                f"phí thực tế {ew['effective_fee_pct']}%, lệch 0 ₫). Khuyến nghị GIỮ nguyên nhà cung cấp hiện tại."
+                            ),
+                            "vpbank_closest_vi": "Không cần chuyển đổi cổng thanh toán khi phí và tỷ lệ khớp hiện tại đã tối ưu.",
+                            "better_choice_condition_vi": "Chỉ cân nhắc VPBank EcomPay nếu muốn gom hợp đồng thanh toán về 1 đầu mối duy nhất.",
+                            "fee_note": "Giữ nhà cung cấp hiện tại.",
+                        },
+                    )
+                )
+
+        # 5. Evaluate Card (POS / Web) & Cash shortage
+        card = by_key.get("card", {})
+        cash = by_key.get("cash", {})
+        card_orders = int(card.get("orders") or 0)
+        card_exc = int(card.get("exceptions") or 0)
+        card_leak = int(card.get("leakage_vnd") or 0)
+        card_provs = ", ".join(card.get("providers") or ["POS/Thẻ"])
+        cash_exc = int(cash.get("exceptions") or 0)
+        if card_exc > 0 or cb_by_ch.get("card", 0) > 0 or cash_exc > 0:
+            use_softpos = card_orders <= 12
+            vp_prod = "VPBank SoftPOS (NFC)" if use_softpos else "VPBank SmartPOS"
+            act = "CHANGE_PROVIDER" if card_exc > 0 else "ADD"
             recs.append(
-                {
-                    "product": "VPBank MerchantQR",
-                    "action_type": "CHANGE_PROVIDER",
-                    "action_label_vi": "Đổi sang QR động",
-                    "is_market_first": False,
-                    "priority": "Cao" if unmatched_cnt > 0 else "Trung bình",
-                    "market_best_vi": "Dùng QR động gắn sẵn mã đơn thay mã QR cá nhân tĩnh.",
-                    "vpbank_closest_vi": f"Tự khớp 100% chuyển khoản ngay khi tiền về ({unmatched_cnt} ca thiếu mã đơn).",
-                    "better_choice_condition_vi": "Có từ 20+ đơn chuyển khoản/tháng hoặc hay thiếu nội dung chuyển tiền.",
-                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
-                }
+                (
+                    75 if card_exc > 0 else 55,
+                    {
+                        "channel_key": "card" if card_exc > 0 else "cash",
+                        "providers": card.get("providers") or ["CASH"],
+                        "product": f"Tối ưu nhận thẻ / chốt ca (So sánh: {vp_prod})",
+                        "action_type": act,
+                        "action_label_vi": "Đổi thiết bị / ngân hàng acquirer" if card_exc > 0 else "Bổ sung thanh toán không tiền mặt",
+                        "is_market_first": True,
+                        "priority": "Cao" if (cb_by_ch.get("card", 0) > 0 or card_leak > 0) else "Trung bình",
+                        "market_best_vi": (
+                            f"Kênh thẻ ({card_provs}: {card_orders} đơn, {card_exc} lệch, phí {card.get('effective_fee_pct', '0.00')}%) "
+                            + (f"và tiền mặt ({cash_exc} ca hụt két) " if cash_exc > 0 else "")
+                            + "cần thiết bị chốt ca tự động và quy trình xử lý tra soát/chargeback rõ ràng từ ngân hàng acquirer."
+                        ),
+                        "vpbank_closest_vi": (
+                            f"{vp_prod} cho phép chốt ca tự động cuối ngày"
+                            + (" và không tốn chi phí mua máy POS riêng (chạm NFC trên điện thoại)." if use_softpos else " và in hóa đơn tại quầy.")
+                        ),
+                        "better_choice_condition_vi": (
+                            "VPBank tốt hơn khi biểu phí thẻ nội địa/quốc tế cạnh tranh hơn hợp đồng hiện tại và hỗ trợ tra soát chargeback nhanh."
+                        ),
+                        "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
+                    },
+                )
+            )
+        elif card_orders >= 3 and card_exc == 0:
+            recs.append(
+                (
+                    16,
+                    {
+                        "channel_key": "card",
+                        "providers": card.get("providers") or [],
+                        "product": f"Giữ kênh thẻ hiện tại ({card_provs})",
+                        "action_type": "KEEP",
+                        "action_label_vi": "Giữ nhà cung cấp hiện tại",
+                        "is_market_first": True,
+                        "priority": "Thấp",
+                        "market_best_vi": (
+                            f"Kênh thẻ qua {card_provs} đạt khớp {card.get('match_rate_pct', '100.00')}% trên {card_orders} đơn, "
+                            f"phí thực tế {card.get('effective_fee_pct', '0.00')}%, lệch 0 ₫. Khuyến nghị GIỮ nguyên máy POS/cổng hiện tại."
+                        ),
+                        "vpbank_closest_vi": "Không cần thay đổi thiết bị POS hiện tại.",
+                        "better_choice_condition_vi": "Chỉ cân nhắc đổi sang VPBank SmartPOS/SoftPOS khi hết hạn hợp đồng POS cũ hoặc phí thẻ thấp hơn.",
+                        "fee_note": "Giữ nhà cung cấp hiện tại.",
+                    },
+                )
             )
 
-        ew = by_group.get("ewallet", {})
-        card = by_group.get("card", {})
-        cash = by_group.get("cash", {})
-        if ew.get("fee_overcharge", 0) > 0 or (ew.get("orders", 0) >= 4 and ew.get("exceptions", 0) >= 2):
-            recs.append(
-                {
-                    "product": "VPBank EcomPay Gateway",
-                    "action_type": "CHANGE_PROVIDER",
-                    "action_label_vi": "Đổi cổng thanh toán",
-                    "is_market_first": False,
-                    "priority": "Cao",
-                    "market_best_vi": f"Chọn cổng tách rõ phí từng đơn ({ew.get('orders', 0)} đơn, {ew.get('exceptions', 0)} lệch).",
-                    "vpbank_closest_vi": "Gom thẻ và QR trực tuyến về 1 cổng, đồng bộ sao kê trực tiếp với VPBank.",
-                    "better_choice_condition_vi": "Biểu phí thỏa thuận tốt hơn và cần ngân hàng xử lý tra soát trực tiếp.",
-                    "fee_note": "Chưa gồm biểu phí hợp đồng — cần xác nhận chính thức từ VPBank.",
-                }
-            )
-
-        if card.get("orders", 0) > 0 or cash.get("exceptions", 0) > 0:
-            use_softpos = card.get("orders", 0) <= 12
-            prod = "VPBank SoftPOS (NFC)" if use_softpos else "VPBank SmartPOS"
-            recs.append(
-                {
-                    "product": prod,
-                    "action_type": "CHANGE_PROVIDER" if card.get("exceptions", 0) > 0 else "ADD",
-                    "action_label_vi": "Đổi máy nhận thẻ"
-                    if card.get("exceptions", 0) > 0
-                    else "Thêm kênh thẻ",
-                    "is_market_first": False,
-                    "priority": "Cao" if card.get("exceptions", 0) > 0 else "Trung bình",
-                    "market_best_vi": "Chốt ca tự động trên thiết bị nhận thẻ để tránh hụt két và nhập tay sai.",
-                    "vpbank_closest_vi": f"{prod} xử lý {card.get('orders', 0)} đơn thẻ ({card.get('exceptions', 0)} lệch), khóa sổ cuối ca tự động.",
-                    "better_choice_condition_vi": "Muốn miễn phí mua máy POS (SoftPOS) và tra soát tranh chấp thẻ nhanh hơn.",
-                    "fee_note": "Giả định minh họa, cần xác nhận biểu phí chính thức từ VPBank.",
-                }
-            )
-
+        # 6. AML Mixed Cashflow (only when detected!)
         aml_hits = [n for n in non_sales if n["category"] in ("OWNER_TOPUP", "UNIDENTIFIED_TRANSFER")]
         if aml_hits:
+            aml_total = sum(abs(int(n["amount_vnd"])) for n in aml_hits)
             recs.append(
-                {
-                    "product": "Tài khoản VPBank NEOBiz",
-                    "action_type": "ADD",
-                    "action_label_vi": "Tách tài khoản",
-                    "is_market_first": False,
-                    "priority": "Cao",
-                    "market_best_vi": "Tách riêng tài khoản nhận doanh thu khỏi chi tiêu và nạp vốn cá nhân.",
-                    "vpbank_closest_vi": f"Tách {len(aml_hits)} giao dịch nạp vốn/cá nhân trộn lẫn để sạch sao kê kinh doanh.",
-                    "better_choice_condition_vi": "Cần kiểm soát dòng tiền sạch, giảm cảnh báo AML và chuẩn bị vay SME (Roadmap).",
-                    "fee_note": "Cần xác nhận biểu phí tài khoản chính thức từ VPBank.",
-                }
+                (
+                    90,
+                    {
+                        "channel_key": "non_sales_aml",
+                        "providers": ["BANK_ACCOUNT"],
+                        "product": "Tách tài khoản kinh doanh riêng (So sánh: VPBank NEOBiz)",
+                        "action_type": "ADD",
+                        "action_label_vi": "Tách dòng tiền cá nhân",
+                        "is_market_first": True,
+                        "priority": "Cao",
+                        "market_best_vi": (
+                            f"Phát hiện {len(aml_hits)} giao dịch nạp vốn/cá nhân trộn lẫn ({format_vnd(aml_total)}) trong sao kê bán hàng. "
+                            "Lựa chọn #1 thị trường: mở 1 tài khoản chuyên biệt chỉ nhận doanh thu bán hàng (tại ngân hàng đang dùng hoặc bất kỳ ngân hàng nào) để tách sạch dòng tiền."
+                        ),
+                        "vpbank_closest_vi": (
+                            "Tài khoản Kinh doanh VPBank NEOBiz tách riêng doanh thu kinh doanh, giảm cảnh báo AML và chuẩn hóa hồ sơ doanh thu xác thực (SME Lending là Roadmap, cần chủ quán bật đồng ý)."
+                        ),
+                        "better_choice_condition_vi": (
+                            "VPBank NEOBiz tốt hơn khi cửa hàng muốn đồng bộ trực tiếp sao kê doanh thu với RevGuard để đối soát tự động."
+                        ),
+                        "fee_note": "Cần xác nhận biểu phí tài khoản chính thức từ VPBank.",
+                    },
+                )
             )
-        return recs[:4]
+
+        recs.sort(key=lambda item: (-item[0], item[1]["product"]))
+        return [r for _, r in recs[:5]]
 
     def _build_merchant_summary(self, mid: str) -> dict[str, Any]:
         m = self.merchants[mid]
@@ -1305,9 +1608,12 @@ class OfficialDatasetCompiler:
         }
         total_deductions = 0
         all_settled_days: list[int] = []
+        by_provider: dict[str, dict[str, list[dict[str, Any]]]] = {k: {} for k in channels_6}
         for o in orders:
             c = channels_6[o["channel_group"]]
             c["orders"] += 1
+            provider = str(o.get("provider_code") or "UNASSIGNED")
+            by_provider[o["channel_group"]].setdefault(provider, []).append(o)
             c["gmv_vnd"] += o["gmv_vnd"]
             c["expected_vnd"] += o["contractual_net_vnd"]
             c["received_vnd"] += o["actual_received_vnd"]
@@ -1348,10 +1654,28 @@ class OfficialDatasetCompiler:
             ch_avg_days = (
                 round(c["_settled_days_sum"] / c["_settled_count"], 1) if c["_settled_count"] > 0 else None
             )
+            provider_metrics = []
+            for code, rows in sorted(by_provider[c["key"]].items()):
+                gross = sum(row["gmv_vnd"] for row in rows)
+                fees = sum(int(row.get("deductions_vnd") or 0) for row in rows)
+                issues = [row for row in rows if row["is_exception"]]
+                days = [int(row["settled_days"]) for row in rows if row.get("settled_days") is not None]
+                fee = Decimal(100 * fees) / gross if gross > 0 else Decimal(0)
+                match = Decimal(100 * (len(rows) - len(issues))) / len(rows)
+                provider_metrics.append({
+                    "provider_code": code,
+                    "orders": len(rows),
+                    "effective_fee_pct": str(fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                    "match_rate_pct": str(match.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                    "avg_settlement_days": round(sum(days) / len(days), 1) if days else None,
+                    "leakage_vnd": sum(abs(row["open_exposure_vnd"]) for row in issues),
+                })
             channels_6_out.append(
                 {
                     "key": c["key"],
                     "label": c["label"],
+                    "providers": sorted(by_provider[c["key"]]),
+                    "provider_metrics": provider_metrics,
                     "orders": ch_orders,
                     "gmv_vnd": c["gmv_vnd"],
                     "expected_vnd": c["expected_vnd"],
@@ -1449,7 +1773,7 @@ class OfficialDatasetCompiler:
             ],
             "fraud_flags": fraud_flags,
             "channels_6": channels_6_out,
-            "vpbank_fit": self._build_vpbank_fit(orders, non_sales),
+            "vpbank_fit": self._build_vpbank_fit(orders, non_sales, channels_6_out),
             "non_sales_lines": non_sales,
         }
 
@@ -1485,7 +1809,8 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
         if (
             '"effective_fee_pct"' in raw_s
             and '"better_choice_condition_vi"' in raw_s
-            and '"VPBank NEOBiz + Giữ kênh sàn / COD"' in raw_s
+            and '"provider_metrics"' in raw_s
+            and '"channel_key"' in raw_s
         ):
             return
         compiler = get_compiled_dataset(str(dataset_dir.resolve()))
@@ -1552,7 +1877,7 @@ async def ensure_database_seeded(db: DatabaseClient, dataset_dir: Path) -> None:
     for mid in compiler.merchants:
         for scope, default_val in (
             (ConsentScope.RECONCILIATION.value, 1),
-            (ConsentScope.VPBANK_PRODUCT_FIT.value, 1),
+            (ConsentScope.VPBANK_PRODUCT_FIT.value, 0),
             (ConsentScope.SME_LENDING_VERIFIED_REVENUE.value, 0),
         ):
             consent_params.append(

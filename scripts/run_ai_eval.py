@@ -68,7 +68,7 @@ async def run_eval() -> dict[str, Any]:
         source="eval_env" if settings.llm_api_key else "offline",
     )
     agent = AgentService(db)
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(1 if llm_cfg.is_local_onprem else 3)
 
     def _actor(mid: str) -> ActorContext:
         return ActorContext(
@@ -248,6 +248,9 @@ async def run_eval() -> dict[str, Any]:
         _run_advisory_case(),
     ]
 
+    if "--business-only" in sys.argv:
+        # Keep the eight order cases and merchant advisory; exclude the separate GR-06 exercise.
+        tasks.pop(8).close()
     results = list(await asyncio.gather(*tasks))
     await db.close()
     tmp_dir.cleanup()
@@ -259,6 +262,7 @@ async def run_eval() -> dict[str, Any]:
         "total_cases": len(results),
         "passed_cases": passed_count,
         "pass_rate_pct": round((passed_count * 100.0) / len(results), 2),
+        "fallback_cases": sum(r["ai_mode"] != "live_tool_calling" for r in results),
         "results": results,
     }
 
@@ -266,5 +270,5 @@ async def run_eval() -> dict[str, Any]:
 if __name__ == "__main__":
     report = asyncio.run(run_eval())
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    if report["passed_cases"] != report["total_cases"]:
+    if report["passed_cases"] != report["total_cases"] or report["fallback_cases"]:
         sys.exit(1)

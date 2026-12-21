@@ -11,10 +11,10 @@ export interface SessionState {
 }
 
 export type LLMProviderPreset =
+  | "local_onprem"
   | "openai"
   | "gemini"
-  | "openrouter"
-  | "groq"
+  | "deepseek"
   | "custom"
   | "offline";
 
@@ -31,28 +31,28 @@ export const LLM_PRESET_DEFAULTS: Record<
   Exclude<LLMProviderPreset, "offline">,
   { label: string; baseUrl: string; defaultModel: string }
 > = {
+  local_onprem: {
+    label: "100% Local On-Premise (Ollama / vLLM — Nội bộ Ngân hàng)",
+    baseUrl: "http://localhost:11434/v1",
+    defaultModel: "qwen2.5:3b",
+  },
   openai: {
     label: "OpenAI Official",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
   },
   gemini: {
-    label: "Google Gemini (OpenAI-Compatible)",
+    label: "Google Gemini Official (OpenAI-Compatible)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     defaultModel: "gemini-2.5-flash",
   },
-  openrouter: {
-    label: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    defaultModel: "openai/gpt-4o-mini",
-  },
-  groq: {
-    label: "Groq Cloud",
-    baseUrl: "https://api.groq.com/openai/v1",
-    defaultModel: "llama-3.3-70b-versatile",
+  deepseek: {
+    label: "DeepSeek Official",
+    baseUrl: "https://api.deepseek.com/v1",
+    defaultModel: "deepseek-chat",
   },
   custom: {
-    label: "Custom OpenAI-Compatible Endpoint",
+    label: "Custom OpenAI-Compatible Endpoint (VPC / Private)",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
   },
@@ -69,10 +69,10 @@ const DEFAULT_SESSION: SessionState = {
 };
 
 const DEFAULT_LLM_CONFIG: CustomLLMConfig = {
-  preset: "custom",
-  baseUrl: "https://xai247.xyz/v1",
+  preset: "openai",
+  baseUrl: "https://api.openai.com/v1",
   apiKey: "",
-  model: "deepseek-v4.1-flash",
+  model: "gpt-4o-mini",
   temperature: 0,
   maxToolRounds: 5,
 };
@@ -115,19 +115,18 @@ export const tokenStore = {
         return memoryLlmConfig;
       }
       const parsed = JSON.parse(rawMeta) as Partial<CustomLLMConfig>;
-      const isLegacyXahDefault =
-        typeof parsed.baseUrl === "string" &&
-        parsed.baseUrl.includes("api.xah.io") &&
-        !sessionKey.trim();
+      const preset = parsed.preset;
+      if (!preset || (preset !== "offline" && !Object.hasOwn(LLM_PRESET_DEFAULTS, preset)) ||
+          (preset !== "custom" && preset !== "local_onprem" && preset !== "offline" &&
+            parsed.baseUrl !== LLM_PRESET_DEFAULTS[preset].baseUrl)) {
+        this.setLLMConfig({ ...DEFAULT_LLM_CONFIG, preset: "offline" });
+        return memoryLlmConfig;
+      }
       memoryLlmConfig = {
-        preset: parsed.preset ?? DEFAULT_LLM_CONFIG.preset,
-        baseUrl: isLegacyXahDefault
-          ? DEFAULT_LLM_CONFIG.baseUrl
-          : (parsed.baseUrl ?? DEFAULT_LLM_CONFIG.baseUrl),
+        preset,
+        baseUrl: parsed.baseUrl ?? DEFAULT_LLM_CONFIG.baseUrl,
         apiKey: sessionKey,
-        model: isLegacyXahDefault
-          ? DEFAULT_LLM_CONFIG.model
-          : (parsed.model ?? DEFAULT_LLM_CONFIG.model),
+        model: parsed.model ?? DEFAULT_LLM_CONFIG.model,
         temperature: typeof parsed.temperature === "number" ? parsed.temperature : 0,
         maxToolRounds: typeof parsed.maxToolRounds === "number" ? parsed.maxToolRounds : 5,
       };

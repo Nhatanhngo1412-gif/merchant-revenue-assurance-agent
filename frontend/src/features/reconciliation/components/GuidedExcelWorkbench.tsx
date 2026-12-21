@@ -989,7 +989,7 @@ export function GuidedExcelWorkbench() {
                   ? `Bộ dữ liệu BTC (${btcResult.total_merchants} cửa hàng · ${btcResult.total_orders} đơn)`
                   : singleResult?.filename}
               </strong>
-              <span className="meta-tag">Tính đúng biểu phí hợp đồng · Mốc chốt 17:00</span>
+              <span className="meta-tag">Tính đúng biểu phí hợp đồng · Mốc chốt theo hợp đồng</span>
             </div>
 
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1020,7 +1020,7 @@ export function GuidedExcelWorkbench() {
 
           <div className="guided-callout">
             <span>
-              Đã đối soát xong theo hợp đồng và mốc 17:00. Bấm <strong>“Nhờ AI kiểm tra”</strong> ở
+              Đã đối soát xong theo hợp đồng và mốc chốt tương ứng. Bấm <strong>“Nhờ AI kiểm tra”</strong> ở
               từng đơn để xem nguyên nhân.
             </span>
           </div>
@@ -1400,8 +1400,8 @@ export function GuidedExcelWorkbench() {
                   style={
                     g.status === "intervened"
                       ? {
-                          borderColor: "var(--prio-p1-fg)",
-                          color: "var(--prio-p1-fg)",
+                          borderColor: "var(--prio-p0-fg)",
+                          color: "var(--prio-p0-fg)",
                         }
                       : undefined
                   }
@@ -1702,7 +1702,7 @@ export function GuidedExcelWorkbench() {
                     <strong>Chưa cần khiếu nại — Đang trong thời gian chờ</strong>
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    Đơn này đã khớp tiền hoặc đặt sau 17:00 nên vẫn còn trong thời hạn chuyển khoản.
+                    Đơn này đã khớp tiền hoặc đặt sau giờ chốt hợp đồng nên vẫn còn trong thời hạn chuyển khoản.
                     Hệ thống tự khóa nút gửi để tránh khiếu nại nhầm đối tác.
                   </p>
                   <button type="button" className="btn btn-has-icon" disabled>

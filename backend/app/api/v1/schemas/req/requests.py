@@ -19,6 +19,14 @@ class ChannelAdvisoryRequest(BaseModel):
     focus_question: str = Field(default="", max_length=500)
 
 
+class OwnerQuestionRequest(BaseModel):
+    question: str = Field(
+        default="Sao tuần này tôi nhận ít tiền hơn?",
+        min_length=2,
+        max_length=500,
+    )
+
+
 class TestLLMConnectionRequest(BaseModel):
     base_url: str | None = None
     api_key: str | None = None

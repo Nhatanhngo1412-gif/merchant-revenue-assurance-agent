@@ -409,7 +409,7 @@ class IngestService(BaseService):
             elif actual_vnd == 0 and in_grace:
                 rc_code, rc_vi, prio, is_exc, exposure = (
                     "IN_TRANSIT",
-                    "Trong hạn quyết toán SLA / sau giờ cut-off 17:00",
+                    f"Trong hạn quyết toán SLA / sau giờ cut-off {eff_cutoff_hour:02d}:00",
                     "P4",
                     False,
                     0,
@@ -547,7 +547,7 @@ class IngestService(BaseService):
                         "title": "Quyết toán kỳ vọng",
                         "status": "danger" if is_exc else "info",
                         "amount_vnd": actual_vnd,
-                        "detail": f"Hạn {exp_date.isoformat()} (cut-off 17:00)",
+                        "detail": f"Hạn {exp_date.isoformat()} (cut-off {eff_cutoff_hour:02d}:00)",
                     },
                     {
                         "step": 4,

@@ -93,6 +93,9 @@ class WorkspaceService(BaseService):
         lending_granted = await self.consents.is_granted(
             merchant_id, ConsentScope.SME_LENDING_VERIFIED_REVENUE
         )
+        vpbank_fit_granted = await self.consents.is_granted(
+            merchant_id, ConsentScope.VPBANK_PRODUCT_FIT
+        )
         approvals = await self.approvals.list_for_merchant(merchant_id)
         pending_cnt = sum(1 for a in approvals if a["status"] in ("PENDING", "AWAITING_SECOND_APPROVER"))
 
@@ -163,6 +166,7 @@ class WorkspaceService(BaseService):
                 "locked": not lending_granted,
                 "verified_revenue_vnd": max(0, expected_net - exposure_abs) if lending_granted else None,
             },
+            "vpbank_fit_consented": vpbank_fit_granted,
             "channels_6": summary["channels_6"],
             "aging": aging,
             "root_cause_breakdown": sorted(

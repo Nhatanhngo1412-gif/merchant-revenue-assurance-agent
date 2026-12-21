@@ -29,6 +29,39 @@ export const ChargebackTrackingSchema = z.object({
   required_documents: z.array(z.string()),
 });
 
+export const DoubleChargeBreakdownSchema = z.object({
+  duplicate_charge_count: z.number(),
+  customer_charged_total_vnd: z.number(),
+  customer_refund_gross_vnd: z.number(),
+  merchant_net_overcollected_vnd: z.number(),
+  duplicate_gateway_fee_vnd: z.number(),
+  provider_code: z.string(),
+  fee_responsibility_note_vi: z.string(),
+});
+
+export const UnclearMatchDecisionSchema = z.object({
+  selected_statement_line_id: z.string().nullable().optional(),
+  candidate_amount_vnd: z.number(),
+  candidate_booking_date: z.string(),
+  candidate_sender_masked: z.string(),
+  evidence_amount_vi: z.string(),
+  evidence_time_vi: z.string(),
+  evidence_sender_vi: z.string(),
+  rationale_vi: z.string(),
+  confidence: z.number(),
+  requires_human_confirmation: z.boolean(),
+});
+
+export const RootCauseSecondOpinionSchema = z.object({
+  opinion_status: z.string().optional(),
+  agrees_with_python: z.boolean().nullable(),
+  python_root_cause: z.string(),
+  ai_proposed_root_cause: z.string().nullable().optional(),
+  disagreement_reason_vi: z.string(),
+  escalate_to_human: z.boolean(),
+  confidence: z.number(),
+});
+
 export const InvestigationPayloadSchema = z.object({
   order_id: z.string(),
   merchant_id: z.string(),
@@ -52,6 +85,8 @@ export const InvestigationPayloadSchema = z.object({
   open_exposure_vnd: z.number(),
   expected_payout_date: z.string().nullable(),
   grace_limit_date: z.string().nullable(),
+  cutoff_hour: z.number().nullable().optional(),
+  double_charge_breakdown: DoubleChargeBreakdownSchema.nullable().optional(),
   requires_two_approvers: z.boolean(),
   chargeback_tracking: ChargebackTrackingSchema.nullable().optional(),
   confidence: z.number(),
@@ -61,6 +96,9 @@ export const InvestigationPayloadSchema = z.object({
   recommended_action_vi: z.string(),
   approval_note_vi: z.string(),
   claim_draft_vi: z.string(),
+  second_opinion: RootCauseSecondOpinionSchema.nullable().optional(),
+  unclear_match_decision: UnclearMatchDecisionSchema.nullable().optional(),
+  decision_layer_schema: z.string().optional(),
   tool_trace: z.array(ToolCallStepSchema),
   guardrail_checks: z.array(GuardrailCheckSchema).optional(),
   guardrail_interventions_count: z.number().optional(),
@@ -106,6 +144,8 @@ export const OrderDetailSchema = z.object({
     priority: z.string(),
     requires_two_approvers: z.boolean(),
     contract_id: z.string().nullable(),
+    cutoff_hour: z.number().nullable().optional(),
+    double_charge_breakdown: DoubleChargeBreakdownSchema.nullable().optional(),
     evidence_ids: z.array(z.string()),
     buyer_masked: z.object({
       name: z.string(),

@@ -69,7 +69,7 @@ def main() -> None:
 
         for scope, default_val in (
             (ConsentScope.RECONCILIATION.value, 1),
-            (ConsentScope.VPBANK_PRODUCT_FIT.value, 1),
+            (ConsentScope.VPBANK_PRODUCT_FIT.value, 0),
             (ConsentScope.SME_LENDING_VERIFIED_REVENUE.value, 0),
         ):
             c_vals = ", ".join(

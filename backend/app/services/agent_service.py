@@ -15,9 +15,21 @@ from typing import Any
 
 from app.core.client import DatabaseClient, LLMHttpClient, LLMRuntimeConfig
 from app.core.exceptions import ResourceNotFoundError, ToolNotAllowedError, UpstreamLLMError
-from app.models.base import ActorContext, AIMode, ToolCallStep
+from app.models.base import ActorContext, AIMode, ConsentScope, ToolCallStep
 from app.services.base_service import BaseService
 from app.services.contract_math import assert_no_raw_pii, format_vnd, sanitize_pii
+from app.services.dataset_compiler import PRIORITY_BY_ROOT_CAUSE
+from app.services.decision_layer import (
+    DECISION_LABEL_VI,
+    ChannelAdvisoryDecision,
+    ChannelMetricsSnapshot,
+    ChannelRankedOption,
+    verify_channel_rankings,
+    verify_owner_answer,
+    verify_prose_percentages,
+    verify_root_cause_second_opinion,
+    verify_unclear_match_decision,
+)
 from app.services.prompt_registry import (
     DEFAULT_MODEL_PARAMETERS,
     GUARDRAIL_POLICIES,
@@ -27,6 +39,7 @@ from app.services.prompt_registry import (
     RULE_ENGINE_VERSION,
     SYSTEM_PROMPT_ADVISORY,
     SYSTEM_PROMPT_INVESTIGATION,
+    SYSTEM_PROMPT_OWNER_QA,
     WRITE_VERB_DENYLIST,
 )
 
@@ -102,6 +115,16 @@ def _collect_allowed_order_vnd_amounts(detail: dict[str, Any]) -> set[int]:
 
     _add_int(int(rec.get("contractual_net_vnd") or 0) - int(rec.get("actual_received_vnd") or 0))
     _add_int(int(rec.get("customer_payable_vnd") or 0) - int(rec.get("contractual_net_vnd") or 0))
+
+    dcb = rec.get("double_charge_breakdown") or {}
+    if isinstance(dcb, dict):
+        for k in (
+            "customer_charged_total_vnd",
+            "customer_refund_gross_vnd",
+            "merchant_net_overcollected_vnd",
+            "duplicate_gateway_fee_vnd",
+        ):
+            _add_int(dcb.get(k))
 
     bd = rec.get("breakdown") or {}
     if isinstance(bd, dict):
@@ -414,6 +437,9 @@ class ScopedReadOnlyToolset:
             "open_exposure_vnd": rec["open_exposure_vnd"],
             "expected_payout_date": rec["expected_payout_date"],
             "grace_limit_date": rec["grace_limit_date"],
+            "cutoff_hour": rec.get("cutoff_hour"),
+            "double_charge_breakdown": rec.get("double_charge_breakdown"),
+            "assumed_card_rail": rec.get("assumed_card_rail", False),
             "overdue_days": rec["overdue_days"],
             "default_owner": rec["default_owner"],
             "default_owner_vi": rec["default_owner_vi"],
@@ -460,6 +486,7 @@ class AgentService(BaseService):
             },
             "system_prompt_investigation": SYSTEM_PROMPT_INVESTIGATION,
             "system_prompt_advisory": SYSTEM_PROMPT_ADVISORY,
+            "system_prompt_owner_qa": SYSTEM_PROMPT_OWNER_QA,
             "tools": OPENAI_READONLY_TOOLS,
             "guardrails": GUARDRAIL_POLICIES,
         }
@@ -686,6 +713,8 @@ class AgentService(BaseService):
             "open_exposure_vnd": rec["open_exposure_vnd"],
             "expected_payout_date": rec["expected_payout_date"],
             "grace_limit_date": rec["grace_limit_date"],
+            "cutoff_hour": rec.get("cutoff_hour"),
+            "double_charge_breakdown": rec.get("double_charge_breakdown"),
             "requires_two_approvers": rec["requires_two_approvers"],
             "chargeback_tracking": rec.get("chargeback_tracking"),
             "confidence": baseline["confidence"],
@@ -695,12 +724,30 @@ class AgentService(BaseService):
             "recommended_action_vi": baseline["recommended_action_vi"],
             "approval_note_vi": baseline["approval_note_vi"],
             "claim_draft_vi": baseline["claim_draft_vi"],
+            "second_opinion": baseline["second_opinion"],
+            "unclear_match_decision": baseline["unclear_match_decision"],
+            "decision_layer_schema": "OrderInvestigationDecision",
             "tool_trace": final_trace,
             "transfer_candidates": rec.get("transfer_candidates", []),
             "guardrail_checks": guardrail_checks,
             "guardrail_interventions_count": guardrail_interventions_count,
             "llm_metadata": llm_metadata,
         }
+
+        if baseline["second_opinion"].get("escalate_to_human"):
+            await self.audit.append_event(
+                merchant_id=merchant_id,
+                order_id=order_id,
+                actor=actor.actor_name,
+                action="ai_root_cause_disagreement_escalated",
+                rule_version=RULE_ENGINE_VERSION,
+                source_record_ids=result_payload["cited_evidence_ids"],
+                payload={
+                    "python_root_cause": rec["root_cause_code"],
+                    "ai_proposed_root_cause": baseline["second_opinion"].get("ai_proposed_root_cause"),
+                    "disagreement_reason_vi": baseline["second_opinion"].get("disagreement_reason_vi"),
+                },
+            )
 
         await self.audit.append_event(
             merchant_id=merchant_id,
@@ -1011,6 +1058,22 @@ class AgentService(BaseService):
                 "Độ tin cậy dưới ngưỡng 0.5 hoặc thiếu mã chứng từ -> tự động bật ABSTAIN_MISSING_EVIDENCE."
             )
 
+        # Type-Safe Decision Layer verification for Unclear Matches (e.g. ORD-00186) and Root Cause Second Opinion
+        unclear_dec, unclear_notes = verify_unclear_match_decision(
+            llm_json.get("unclear_match_decision"),
+            rec.get("transfer_candidates") or [],
+            allowed_vnd=allowed_vnd,
+        )
+        merged["unclear_match_decision"] = unclear_dec
+        if unclear_notes:
+            interventions.setdefault("GR-04", []).extend(unclear_notes)
+
+        merged["second_opinion"] = verify_root_cause_second_opinion(
+            llm_json.get("second_opinion"),
+            python_root_cause=rec["root_cause_code"],
+            valid_root_causes=set(PRIORITY_BY_ROOT_CAUSE.keys()),
+        )
+
         if injection_detected:
             interventions.setdefault("GR-06", []).append(
                 "Phát hiện chỉ dẫn nghi vấn Prompt Injection trong dữ liệu đầu vào và đã vô hiệu hóa trước khi gọi AI."
@@ -1077,6 +1140,137 @@ class AgentService(BaseService):
         intervened_cnt = sum(1 for c in checks if c["status"] == "intervened")
         return merged, checks, intervened_cnt
 
+    def _build_baseline_channel_rankings(
+        self,
+        *,
+        channels: list[dict[str, Any]],
+        aml_count: int,
+    ) -> list[dict[str, Any]]:
+        """Build typed Market-First per-channel rankings grounded 100% in this shop's real channel metrics."""
+        active = [c for c in channels if int(c.get("orders") or 0) > 0]
+        scored: list[tuple[int, dict[str, Any]]] = []
+
+        for c in active:
+            ckey = str(c["key"])
+            clabel = str(c["label"])
+            orders_cnt = int(c.get("orders") or 0)
+            gmv = int(c.get("gmv_vnd") or 0)
+            eff_fee = float(c.get("effective_fee_pct") or 0.0)
+            match_rate = float(c.get("match_rate_pct") or 100.0)
+            avg_days = c.get("avg_settlement_days")
+            leak = int(c.get("leakage_vnd") or 0)
+            exc = int(c.get("exceptions") or 0)
+            provs = [str(p) for p in (c.get("providers") or [])]
+            prov_str = ", ".join(provs) if provs else clabel
+
+            if eff_fee >= 15.0:
+                score = 100 + int(eff_fee)
+                decision = "REDUCE_OR_DROP"
+                m1 = (
+                    f"Phí thực tế đang ở mức {c['effective_fee_pct']}% trên {orders_cnt} đơn ({prov_str}). "
+                    "Lựa chọn #1 thị trường: cắt giảm gói chiết khấu/phí sàn không hiệu quả và dịch chuyển khách mua lại sang kênh trực tiếp."
+                )
+                vp_cmp = (
+                    "VPBank không thay thế được lưu lượng từ sàn; giải pháp gần nhất là gom tiền về VPBank NEOBiz "
+                    "và chuyển khách quen sang trả trước qua VPBank MerchantQR."
+                )
+                vp_when = "Chỉ tốt hơn khi áp dụng cho khách mua trực tiếp (giảm lệ thuộc phí sàn cao)."
+                reason = f"Phí thực tế {c['effective_fee_pct']}% cao bất thường (khấu trừ {format_vnd(int(c.get('deductions_vnd') or 0))}), tỷ lệ khớp {c['match_rate_pct']}%."
+            elif leak > 0 or match_rate < 90.0 or (avg_days is not None and float(avg_days) >= 5.0 and exc > 0):
+                score = 80 + (15 if leak >= 300_000 else 0) + (10 if match_rate <= 65.0 else 0)
+                if ckey == "marketplace":
+                    decision = "KEEP_CURRENT"
+                    m1 = (
+                        f"Giữ kênh sàn ({prov_str}, phí thực tế {c['effective_fee_pct']}%, khớp {c['match_rate_pct']}%) "
+                        "và bật đối soát tự động hoa hồng/trợ giá vì VPBank không thay thế được lưu lượng đơn từ sàn."
+                    )
+                    vp_cmp = "VPBank không thay thế sàn TMĐT; giải pháp bổ trợ gần nhất là gom tiền quyết toán về VPBank NEOBiz."
+                    vp_when = "Tốt hơn khi cần gom sao kê nhiều sàn về 1 tài khoản doanh nghiệp riêng biệt."
+                elif ckey == "cod":
+                    decision = "REDUCE_OR_DROP" if match_rate <= 65.0 else "SWITCH_PROVIDER"
+                    m1 = f"Lựa chọn #1 thị trường: giảm hãng COD chậm ({prov_str}), ưu tiên hãng trả tiền ≤ 3 ngày làm việc và chuyển khách nội thành sang trả trước QR."
+                    vp_cmp = "VPBank không vận chuyển COD; có thể dùng VPBank MerchantQR thu trước để giảm kẹt vốn."
+                    vp_when = "Tốt hơn khi khuyến khích khách trả trước bằng QR giúp tiền về ngay thay vì chờ COD."
+                elif ckey == "vietqr_transfer":
+                    decision = "SWITCH_PROVIDER"
+                    m1 = "Lựa chọn #1 thị trường: đổi từ QR tĩnh / chuyển khoản tay sang VietQR động gắn sẵn mã đơn (của ngân hàng hiện tại hoặc ngân hàng khác)."
+                    vp_cmp = "VPBank MerchantQR tự tạo QR động theo đơn và báo có tức thì."
+                    vp_when = "VPBank tốt hơn khi ngân hàng hiện tại chưa hỗ trợ API đối soát QR động tự động."
+                elif ckey == "card":
+                    decision = "SWITCH_PROVIDER"
+                    vp_name = "VPBank SoftPOS (NFC)" if orders_cnt <= 12 else "VPBank SmartPOS"
+                    m1 = f"Lựa chọn #1 thị trường: rà soát hợp đồng acquirer ({prov_str}) tách rõ phí thẻ và chốt ca tự động."
+                    vp_cmp = f"{vp_name} hỗ trợ chốt ca tự động và tra soát tranh chấp thẻ tại ngân hàng."
+                    vp_when = "Tốt hơn nếu biểu phí thẻ thỏa thuận thấp hơn mức hiện tại và cần hỗ trợ xử lý chargeback nhanh."
+                else:
+                    decision = "SWITCH_PROVIDER"
+                    m1 = f"Lựa chọn #1 thị trường: đàm phán lại biểu phí minh bạch từng giao dịch với {prov_str} hoặc chọn cổng tách rõ phí từng đơn."
+                    vp_cmp = "VPBank EcomPay Gateway gom thẻ/QR trực tuyến về 1 cổng thanh toán đồng bộ sao kê."
+                    vp_when = f"Tốt hơn nếu biểu phí đàm phán thấp hơn {c['effective_fee_pct']}% và giảm lệch đối soát."
+                reason = (
+                    f"Kênh {clabel} ({prov_str}) đang khớp {c['match_rate_pct']}% ({exc}/{orders_cnt} đơn lệch, "
+                    f"tiền lệch {format_vnd(leak)}, phí thực tế {c['effective_fee_pct']}%)."
+                )
+            else:
+                score = 20 + orders_cnt
+                decision = "KEEP_CURRENT"
+                m1 = (
+                    f"Giữ nhà cung cấp hiện tại ({prov_str}): đạt khớp {c['match_rate_pct']}%, phí thực tế "
+                    f"{c['effective_fee_pct']}%, lệch {format_vnd(leak)} trên {orders_cnt} đơn."
+                )
+                vp_cmp = "Không cần đổi sang sản phẩm VPBank ở kênh này vì nhà cung cấp hiện tại đang hoạt động tốt."
+                vp_when = "Chỉ cân nhắc VPBank nếu muốn gom nhiều kênh về 1 tài khoản doanh nghiệp duy nhất với biểu phí tốt hơn."
+                reason = f"Hiệu suất kênh tốt (khớp {c['match_rate_pct']}%, phí {c['effective_fee_pct']}%), không cần tốn chi phí chuyển đổi."
+
+            opt = ChannelRankedOption(
+                rank=1,
+                channel_key=ckey,
+                channel_label=clabel,
+                current_providers=provs,
+                provider_metrics=c.get("provider_metrics", []),
+                decision=decision,  # type: ignore[arg-type]
+                decision_label_vi=DECISION_LABEL_VI[decision],
+                is_keep_current=(decision == "KEEP_CURRENT"),
+                market_number_one_vi=m1,
+                vpbank_comparison_vi=vp_cmp,
+                vpbank_better_when_vi=vp_when,
+                reason_vi=reason,
+                metrics=ChannelMetricsSnapshot(
+                    orders=orders_cnt,
+                    gmv_vnd=gmv,
+                    effective_fee_pct=str(c.get("effective_fee_pct") or "0.00"),
+                    avg_settlement_days=avg_days,
+                    match_rate_pct=str(c.get("match_rate_pct") or "100.00"),
+                    leakage_vnd=leak,
+                    exceptions=exc,
+                ),
+            )
+            scored.append((score, opt.model_dump(mode="json")))
+
+        if aml_count > 0:
+            aml_opt = ChannelRankedOption(
+                rank=1,
+                channel_key="non_sales_aml",
+                channel_label="Tài khoản nhận doanh thu (AML)",
+                current_providers=["BANK_ACCOUNT"],
+                decision="ADD_CHANNEL",
+                decision_label_vi=DECISION_LABEL_VI["ADD_CHANNEL"],
+                is_keep_current=False,
+                market_number_one_vi=f"Lựa chọn #1 thị trường: mở riêng 1 tài khoản chuyên nhận tiền bán hàng (tại bất kỳ ngân hàng nào) để tách {aml_count} giao dịch nạp vốn/cá nhân trộn lẫn.",
+                vpbank_comparison_vi="VPBank NEOBiz tách sạch dòng tiền kinh doanh và chuẩn hóa hồ sơ doanh thu xác thực (SME Lending là Roadmap).",
+                vpbank_better_when_vi="Tốt hơn khi cần tự động đồng bộ sao kê kinh doanh với RevGuard.",
+                reason_vi=f"Phát hiện {aml_count} giao dịch cá nhân / nạp vốn trộn lẫn trong sao kê bán hàng.",
+                metrics=ChannelMetricsSnapshot(),
+            )
+            scored.append((92, aml_opt.model_dump(mode="json")))
+
+        scored.sort(key=lambda x: (-x[0], -x[1]["metrics"]["leakage_vnd"], x[1]["channel_key"]))
+        ranked: list[dict[str, Any]] = []
+        for idx, (_, item) in enumerate(scored, start=1):
+            item["rank"] = idx
+            ranked.append(item)
+        return ranked
+
     async def advise_merchant_channels(
         self,
         *,
@@ -1085,76 +1279,94 @@ class AgentService(BaseService):
         llm_config: LLMRuntimeConfig,
         focus_question: str = "",
     ) -> dict[str, Any]:
-        """Run live Read-Only Channel Advisory using `SYSTEM_PROMPT_ADVISORY` with numeric & disclaimer guardrails."""
+        """Run honest Market-First Channel Advisory using Type-Safe Decision Layer & VND/% Guardrails."""
         await self.merchants.enforce_tenant_scope(actor, merchant_id)
         summary = await self.merchants.get_merchant_summary(merchant_id)
         if summary is None:
             raise ResourceNotFoundError(f"Không tìm thấy cửa hàng '{merchant_id}'.")
 
+        vpbank_fit_consented = await self.consents.is_granted(
+            merchant_id, ConsentScope.VPBANK_PRODUCT_FIT
+        )
         safe_question, injection_detected = _inspect_untrusted_text(focus_question or "")
         channels = summary.get("channels_6") or []
-        vp_recs = summary.get("vpbank_fit") or []
         non_sales = summary.get("non_sales_lines") or []
         aml_count = int(summary.get("aml_alert_count") or 0)
 
-        # Deterministic grounded baseline for both offline mode and guardrail fallback
+        baseline_rankings = self._build_baseline_channel_rankings(
+            channels=channels,
+            aml_count=aml_count,
+        )
         active_channels = [c for c in channels if int(c.get("orders") or 0) > 0]
         worst_ch = (
             max(
                 active_channels,
-                key=lambda c: (int(c.get("leakage_vnd") or 0), int(c.get("exceptions") or 0)),
+                key=lambda c: (
+                    1 if float(c.get("effective_fee_pct") or 0.0) >= 15.0 else 0,
+                    int(c.get("leakage_vnd") or 0),
+                    float(c.get("effective_fee_pct") or 0.0),
+                    int(c.get("exceptions") or 0),
+                ),
             )
             if active_channels
             else None
         )
-        top_rec = vp_recs[0] if vp_recs else None
+        keep_channels = [r["channel_label"] for r in baseline_rankings if r["decision"] == "KEEP_CURRENT"]
+        top_rank = baseline_rankings[0] if baseline_rankings else None
 
-        if worst_ch and int(worst_ch.get("leakage_vnd") or 0) > 0:
+        if worst_ch and (float(worst_ch.get("effective_fee_pct") or 0.0) >= 15.0 or int(worst_ch.get("leakage_vnd") or 0) > 0):
             headline_det = (
-                f"Ưu tiên xử lý kênh {worst_ch['label']} đang lệch {format_vnd(int(worst_ch['leakage_vnd']))} "
-                f"(khớp {worst_ch.get('match_rate_pct', '100.00')}%, phí thực tế {worst_ch.get('effective_fee_pct', '0.00')}%)."
+                f"Ưu tiên rà soát kênh {worst_ch['label']} (phí thực tế {worst_ch.get('effective_fee_pct', '0.00')}%, "
+                f"khớp {worst_ch.get('match_rate_pct', '100.00')}%, lệch {format_vnd(int(worst_ch.get('leakage_vnd') or 0))})."
             )
             diag_det = (
                 f"Trong {summary['total_orders']} đơn của {summary['merchant_name']} "
                 f"(tỷ lệ khớp chung {summary['match_rate_pct']}%, tổng lệch {format_vnd(int(summary['open_exposure_abs_vnd']))}), "
-                f"kênh {worst_ch['label']} chiếm điểm nghẽn lớn nhất với {worst_ch['exceptions']}/{worst_ch['orders']} đơn lệch "
-                f"({format_vnd(int(worst_ch['leakage_vnd']))}), tổng khấu trừ {format_vnd(int(worst_ch.get('deductions_vnd') or 0))}"
+                f"kênh {worst_ch['label']} là điểm cần xử lý trước nhất với phí thực tế {worst_ch.get('effective_fee_pct', '0.00')}%, "
+                f"{worst_ch['exceptions']}/{worst_ch['orders']} đơn lệch ({format_vnd(int(worst_ch.get('leakage_vnd') or 0))})"
                 + (
-                    f" và tốc độ tiền về trung bình {worst_ch['avg_settlement_days']} ngày."
+                    f" và tốc độ tiền về TB {worst_ch['avg_settlement_days']} ngày."
                     if worst_ch.get("avg_settlement_days") is not None
                     else "."
                 )
             )
         else:
-            headline_det = f"{summary['merchant_name']} đạt tỷ lệ khớp {summary['match_rate_pct']}% trên {summary['total_orders']} đơn."
+            headline_det = f"{summary['merchant_name']} đạt tỷ lệ khớp {summary['match_rate_pct']}% trên {summary['total_orders']} đơn — giữ các kênh đang ổn định."
             diag_det = (
                 f"Các kênh thu tiền hiện ổn định với tổng khấu trừ {format_vnd(int(summary.get('total_deductions_vnd') or 0))} "
                 f"(phí thực tế TB {summary.get('effective_fee_pct', '0.00')}%)."
             )
 
+        if keep_channels:
+            diag_det += f" Khuyến nghị GIỮ nhà cung cấp hiện tại cho: {', '.join(keep_channels)}."
         if aml_count > 0:
-            diag_det += f" Ngoài ra ghi nhận {aml_count} giao dịch nạp vốn/chuyển khoản cá nhân trộn lẫn trong {len(non_sales)} dòng sao kê ngoài bán hàng."
+            diag_det += f" Ngoài ra có {aml_count} giao dịch nạp vốn/cá nhân trộn lẫn trong {len(non_sales)} dòng sao kê ngoài bán hàng."
 
-        vp_rec_det = (
-            f"[{top_rec.get('action_label_vi', 'Tối ưu kênh')}] {top_rec['product']}: {top_rec['vpbank_closest_vi']}"
-            if top_rec
-            else "Gom toàn bộ dòng tiền thu hộ về Tài khoản Kinh doanh VPBank NEOBiz để tự động đối soát."
-        )
-        vp_better_det = (
-            top_rec.get("better_choice_condition_vi")
-            if top_rec and top_rec.get("better_choice_condition_vi")
-            else "VPBank trở thành lựa chọn tốt hơn khi cửa hàng muốn gom nhiều nguồn thu về 1 tài khoản kinh doanh duy nhất, giảm đối soát tay và có ngân hàng đứng ra xử lý tra soát trực tiếp."
-        )
+        if top_rank:
+            vp_rec_det = (
+                f"[{top_rank['decision_label_vi']}] {top_rank['channel_label']}: "
+                f"Lựa chọn #1 thị trường — {top_rank['market_number_one_vi']} "
+                f"So sánh VPBank — {top_rank['vpbank_comparison_vi']}"
+            )
+            vp_better_det = top_rank["vpbank_better_when_vi"]
+        else:
+            vp_rec_det = "Giữ nhà cung cấp hiện tại vì các kênh đang khớp tốt và chưa phát sinh chênh lệch."
+            vp_better_det = "Chỉ cân nhắc VPBank khi mở rộng thêm kênh mới hoặc muốn gom nhiều tài khoản về 1 đầu nhận."
 
-        baseline_adv = {
+        if not vpbank_fit_consented:
+            vp_better_det += " (Lưu ý: Consent 'Gợi ý sản phẩm VPBank' đang TẮT mặc định — chủ cửa hàng có thể bật tại mục Quản trị nếu muốn nhận báo giá chuyên biệt từ VPBank.)"
+
+        baseline_adv: dict[str, Any] = {
             "headline_vi": headline_det,
             "channel_diagnosis_vi": diag_det,
             "vpbank_recommendation_vi": vp_rec_det,
             "vpbank_better_condition_vi": vp_better_det,
             "disclaimer_vi": _VPBANK_DISCLAIMER_REQUIRED,
+            "channel_rankings": baseline_rankings,
         }
 
         allowed_vnd: set[int] = {0, 1_000_000}
+        allowed_pcts: set[float] = {0.0, 15.0, 95.0, 100.0}
         for k in (
             "gmv_vnd",
             "expected_net_vnd",
@@ -1166,10 +1378,25 @@ class AgentService(BaseService):
         ):
             if summary.get(k) is not None:
                 allowed_vnd.add(abs(int(summary[k])))
+        for pk in ("match_rate_pct", "effective_fee_pct"):
+            if summary.get(pk) is not None:
+                try:
+                    allowed_pcts.add(round(float(summary[pk]), 2))
+                except (TypeError, ValueError):
+                    pass
         for c in channels:
+            for provider in c.get("provider_metrics", []):
+                allowed_vnd.add(int(provider["leakage_vnd"]))
+                allowed_pcts.update(float(provider[k]) for k in ("match_rate_pct", "effective_fee_pct"))
             for k in ("gmv_vnd", "expected_vnd", "received_vnd", "deductions_vnd", "leakage_vnd"):
                 if c.get(k) is not None:
                     allowed_vnd.add(abs(int(c[k])))
+            for pk in ("match_rate_pct", "effective_fee_pct"):
+                if c.get(pk) is not None:
+                    try:
+                        allowed_pcts.add(round(float(c[pk]), 2))
+                    except (TypeError, ValueError):
+                        pass
 
         ai_mode = AIMode.DETERMINISTIC_FALLBACK.value
         llm_metadata: dict[str, Any] = {
@@ -1186,12 +1413,14 @@ class AgentService(BaseService):
 
         merged_adv = dict(baseline_adv)
         if llm_config.is_configured:
+            # Feed ONLY real Python metrics per shop/channel (no canned VPBank sales template!)
             stats_payload = sanitize_pii(
                 {
                     "merchant_id": summary["merchant_id"],
                     "merchant_name": summary["merchant_name"],
                     "industry_name": summary["industry_name"],
                     "business_type_vi": summary["business_type_vi"],
+                    "vpbank_product_fit_consent_granted": vpbank_fit_consented,
                     "total_orders": summary["total_orders"],
                     "match_rate_pct": summary["match_rate_pct"],
                     "gmv_vnd": summary["gmv_vnd"],
@@ -1202,15 +1431,15 @@ class AgentService(BaseService):
                     "effective_fee_pct": summary.get("effective_fee_pct", "0.00"),
                     "avg_settlement_days": summary.get("avg_settlement_days"),
                     "aml_alert_count": aml_count,
-                    "channels_6": channels,
-                    "vpbank_fit_reference": vp_recs,
+                    "channels_metrics": active_channels,
                 }
             )
             user_prompt = (
-                "Dưới đây là số liệu đã kiểm chứng (0% LLM Math) của cửa hàng:\n"
+                "Dưới đây là bảng số liệu THẬT đã kiểm chứng (0% LLM Math) của từng kênh và nhà cung cấp của cửa hàng:\n"
                 f"{json.dumps(stats_payload, ensure_ascii=False)}\n"
-                "Hãy trả về JSON tư vấn đúng 5 khóa: headline_vi, channel_diagnosis_vi, "
-                "vpbank_recommendation_vi, vpbank_better_condition_vi, disclaimer_vi."
+                "Hãy xếp hạng từng kênh riêng cho shop này (được phép nói KEEP_CURRENT / Giữ nhà cung cấp hiện tại, "
+                "nêu lựa chọn #1 thị trường trước rồi mới so sánh VPBank). Trả về JSON gồm 6 khóa: "
+                "headline_vi, channel_diagnosis_vi, vpbank_recommendation_vi, vpbank_better_condition_vi, disclaimer_vi, channel_rankings."
             )
             if safe_question:
                 user_prompt += (
@@ -1248,13 +1477,28 @@ class AgentService(BaseService):
                         val = parsed_adv.get(key)
                         if isinstance(val, str) and val.strip():
                             bad_nums = _extract_prose_vnd_amounts(val) - allowed_vnd
-                            if bad_nums:
-                                sample_bad = ", ".join(format_vnd(x) for x in sorted(bad_nums)[:2])
+                            bad_pcts = verify_prose_percentages(val, allowed_pcts)
+                            if bad_nums or bad_pcts:
+                                bad_parts: list[str] = []
+                                if bad_nums:
+                                    bad_parts.append(", ".join(format_vnd(x) for x in sorted(bad_nums)[:2]))
+                                if bad_pcts:
+                                    bad_parts.append(", ".join(f"{x}%" for x in bad_pcts[:2]))
                                 interventions.setdefault("GR-03", []).append(
-                                    f"Chặn số tiền ngoài số liệu cửa hàng tại {key} ({sample_bad})."
+                                    f"Chặn số liệu ngoài số liệu thật cửa hàng tại {key} ({'; '.join(bad_parts)})."
                                 )
                             else:
                                 merged_adv[key] = sanitize_pii(val.strip())
+
+                    verified_rankings, rank_notes = verify_channel_rankings(
+                        parsed_adv.get("channel_rankings"),
+                        baseline_rankings,
+                        allowed_vnd,
+                        allowed_pcts,
+                    )
+                    merged_adv["channel_rankings"] = verified_rankings
+                    if rank_notes:
+                        interventions.setdefault("GR-03", []).extend(rank_notes)
 
                     raw_disc = parsed_adv.get("disclaimer_vi")
                     if (
@@ -1286,12 +1530,12 @@ class AgentService(BaseService):
             },
             {
                 "id": "GR-03",
-                "name_vi": "Khóa số tiền VND trong tư vấn",
+                "name_vi": "Kiểm định mọi số VND & % của AI",
                 "status": "intervened" if "GR-03" in interventions else "passed",
                 "detail_vi": (
                     " ".join(interventions["GR-03"])
                     if "GR-03" in interventions
-                    else "Mọi số tiền VND trích dẫn đều khớp thống kê thật của cửa hàng."
+                    else "Python đã xác thực 100% con số VND và tỷ lệ % trong xếp hạng kênh của AI."
                 ),
             },
             {
@@ -1301,7 +1545,7 @@ class AgentService(BaseService):
                 "detail_vi": (
                     " ".join(interventions["GR-05"])
                     if "GR-05" in interventions
-                    else "Giữ nguyên tắc Market-First, không dùng phí sandbox làm phí VPBank và tách rõ phần Roadmap."
+                    else "Cho phép Giữ nhà cung cấp hiện tại, xếp hạng thị trường trước và tách rõ phần Roadmap."
                 ),
             },
             {
@@ -1317,6 +1561,7 @@ class AgentService(BaseService):
         ]
         intervened_cnt = sum(1 for c in guardrail_checks if c["status"] == "intervened")
 
+        merged_adv = ChannelAdvisoryDecision.model_validate(merged_adv).model_dump(mode="json")
         await self.audit.append_event(
             merchant_id=merchant_id,
             order_id=None,
@@ -1328,7 +1573,13 @@ class AgentService(BaseService):
                 "ai_mode": ai_mode,
                 "model": llm_metadata["model"],
                 "prompt_used": "SYSTEM_PROMPT_ADVISORY",
+                "vpbank_fit_consented": vpbank_fit_consented,
+                "decisions": [
+                    {"channel": r["channel_key"], "decision": r["decision"]}
+                    for r in merged_adv["channel_rankings"]
+                ],
                 "guardrail_interventions_count": intervened_cnt,
+                "intervened_guardrails": [g["id"] for g in guardrail_checks if g["status"] == "intervened"],
             },
         )
 
@@ -1338,8 +1589,368 @@ class AgentService(BaseService):
             "ai_mode": ai_mode,
             "prompt_version": PROMPT_VERSION,
             "prompt_used": "SYSTEM_PROMPT_ADVISORY",
+            "decision_layer_schema": "ChannelAdvisoryDecision",
+            "provider_metrics": {c["key"]: c.get("provider_metrics", []) for c in active_channels},
+            "vpbank_fit_consented": vpbank_fit_consented,
             "focus_question": safe_question,
             **merged_adv,
+            "guardrail_checks": guardrail_checks,
+            "guardrail_interventions_count": intervened_cnt,
+            "llm_metadata": llm_metadata,
+        }
+
+    async def answer_owner_question(
+        self,
+        *,
+        actor: ActorContext,
+        merchant_id: str,
+        llm_config: LLMRuntimeConfig,
+        question: str,
+    ) -> dict[str, Any]:
+        """Plain-Vietnamese Q&A for household shop owners (e.g. 'Sao tuần này tôi nhận ít tiền hơn?') citing real record IDs."""
+        await self.merchants.enforce_tenant_scope(actor, merchant_id)
+        summary = await self.merchants.get_merchant_summary(merchant_id)
+        if summary is None:
+            raise ResourceNotFoundError(f"Không tìm thấy cửa hàng '{merchant_id}'.")
+
+        safe_question, injection_detected = _inspect_untrusted_text(
+            question or "Sao tuần này tôi nhận ít tiền hơn?"
+        )
+        all_orders = await self.reconciliation.list_merchant_orders(merchant_id)
+        sorted_orders = sorted(all_orders, key=lambda o: str(o.get("order_time") or ""))
+
+        # Compute real 7-day calendar week comparison anchored to as_of_date / latest order date
+        from datetime import date as _date
+        from datetime import timedelta as _timedelta
+
+        order_dates = [
+            _date.fromisoformat(str(o.get("order_time") or "")[:10])
+            for o in sorted_orders
+            if len(str(o.get("order_time") or "")) >= 10
+        ]
+        anchor_end = max(order_dates) if order_dates else _date(2026, 12, 2)
+        this_week_start = anchor_end - _timedelta(days=6)
+        prev_week_end = this_week_start - _timedelta(days=1)
+        prev_week_start = prev_week_end - _timedelta(days=6)
+
+        recent_orders = [
+            o
+            for o in sorted_orders
+            if len(str(o.get("order_time") or "")) >= 10
+            and this_week_start <= _date.fromisoformat(str(o["order_time"])[:10]) <= anchor_end
+        ]
+        prev_orders = [
+            o
+            for o in sorted_orders
+            if len(str(o.get("order_time") or "")) >= 10
+            and prev_week_start <= _date.fromisoformat(str(o["order_time"])[:10]) <= prev_week_end
+        ]
+        prev_received = sum(int(o["actual_received_vnd"]) for o in prev_orders)
+        recent_received = sum(int(o["actual_received_vnd"]) for o in recent_orders)
+        received_delta = recent_received - prev_received
+        this_wk_lbl = f"{this_week_start.strftime('%d/%m')}–{anchor_end.strftime('%d/%m/%Y')}"
+        prev_wk_lbl = f"{prev_week_start.strftime('%d/%m')}–{prev_week_end.strftime('%d/%m/%Y')}"
+        comparison = {
+            "basis": "order_date",
+            "previous_start": prev_week_start.isoformat(),
+            "previous_end": prev_week_end.isoformat(),
+            "recent_start": this_week_start.isoformat(),
+            "recent_end": anchor_end.isoformat(),
+            "previous_period_received_vnd": prev_received,
+            "recent_period_received_vnd": recent_received,
+            "delta_vnd": received_delta,
+        }
+
+        exc_orders = sorted(
+            [o for o in all_orders if o["is_exception"]],
+            key=lambda o: abs(int(o["open_exposure_vnd"])),
+            reverse=True,
+        )
+        top_exc = exc_orders[:4]
+        period_adjs = summary.get("period_adjustments") or []
+        non_sales = summary.get("non_sales_lines") or []
+        channels = [c for c in (summary.get("channels_6") or []) if int(c.get("orders") or 0) > 0]
+        highest_fee_ch = (
+            max(channels, key=lambda c: float(c.get("effective_fee_pct") or 0.0)) if channels else None
+        )
+
+        # Build verified drivers + allowed IDs + allowed VND
+        key_drivers: list[dict[str, Any]] = []
+        allowed_ids: set[str] = {merchant_id}
+        allowed_vnd: set[int] = {
+            0,
+            abs(prev_received),
+            abs(recent_received),
+            abs(received_delta),
+            abs(int(summary["gmv_vnd"])),
+            abs(int(summary["expected_net_vnd"])),
+            abs(int(summary["actual_received_vnd"])),
+            abs(int(summary["open_exposure_abs_vnd"])),
+            abs(int(summary.get("total_deductions_vnd") or 0)),
+            abs(int(summary.get("period_adjustments_vnd") or 0)),
+        }
+        cited_default: list[str] = []
+
+        for o in top_exc:
+            oid = str(o["order_id"])
+            exp_abs = abs(int(o["open_exposure_vnd"]))
+            allowed_ids.add(oid)
+            for eid in o.get("evidence_ids") or []:
+                allowed_ids.add(str(eid))
+            allowed_vnd.update(
+                {
+                    exp_abs,
+                    abs(int(o["customer_payable_vnd"])),
+                    abs(int(o["contractual_net_vnd"])),
+                    abs(int(o["actual_received_vnd"])),
+                }
+            )
+            cited_default.append(oid)
+            key_drivers.append(
+                {
+                    "label_vi": f"Đơn {oid} ({o['root_cause_name_vi']} — {o['provider_code']})",
+                    "amount_vnd": exp_abs,
+                    "record_ids": [oid] + [str(e) for e in (o.get("evidence_ids") or [])[:2]],
+                }
+            )
+
+        for adj in period_adjs[:3]:
+            lid = str(adj["line_id"])
+            sid = str(adj["settlement_id"])
+            amt = abs(int(adj["amount_vnd"]))
+            allowed_ids.update({lid, sid})
+            allowed_vnd.add(amt)
+            cited_default.append(lid)
+            key_drivers.append(
+                {
+                    "label_vi": f"Khấu trừ định kỳ {adj['provider_code']} ({adj.get('description') or 'Phí sàn'})",
+                    "amount_vnd": amt,
+                    "record_ids": [lid, sid],
+                }
+            )
+
+        for ns in non_sales[:3]:
+            bnk_id = str(ns["statement_line_id"])
+            allowed_ids.add(bnk_id)
+            allowed_vnd.add(abs(int(ns["amount_vnd"])))
+
+        for c in channels:
+            for k in ("gmv_vnd", "expected_vnd", "received_vnd", "deductions_vnd", "leakage_vnd"):
+                allowed_vnd.add(abs(int(c.get(k) or 0)))
+
+        # Build plain-Vietnamese deterministic baseline answer using real 7-day calendar weeks
+        if received_delta < 0:
+            period_cmp_vi = (
+                f"Tuần gần nhất ({this_wk_lbl}) quán nhận {format_vnd(recent_received)}, ít hơn "
+                f"{format_vnd(abs(received_delta))} so với tuần liền trước ({prev_wk_lbl}: {format_vnd(prev_received)})."
+            )
+        else:
+            period_cmp_vi = (
+                f"Tuần gần nhất ({this_wk_lbl}) quán nhận {format_vnd(recent_received)} "
+                f"(tuần liền trước {prev_wk_lbl}: {format_vnd(prev_received)}); "
+                f"tuy nhiên toàn kỳ vẫn còn {format_vnd(int(summary['open_exposure_abs_vnd']))} đang kẹt/lệch chưa về đủ."
+            )
+
+        reasons_vi: list[str] = []
+        if top_exc:
+            top0 = top_exc[0]
+            reasons_vi.append(
+                f"kẹt tiền lớn nhất ở đơn {top0['order_id']} ({top0['root_cause_name_vi']} qua {top0['provider_code']}, "
+                f"lệch {format_vnd(abs(int(top0['open_exposure_vnd'])))})"
+            )
+        if period_adjs:
+            adj_total = abs(int(summary.get("period_adjustments_vnd") or 0))
+            reasons_vi.append(
+                f"sàn trừ phí định kỳ/quảng cáo {format_vnd(adj_total)} (mã {period_adjs[0]['line_id']})"
+            )
+        if highest_fee_ch and int(highest_fee_ch.get("deductions_vnd") or 0) > 0:
+            reasons_vi.append(
+                f"kênh {highest_fee_ch['label']} đang trừ phí nhiều nhất ({highest_fee_ch['effective_fee_pct']}%, "
+                f"tổng khấu trừ {format_vnd(int(highest_fee_ch['deductions_vnd']))})"
+            )
+
+        plain_det = (
+            f"Quán {summary['merchant_name']} bán được {format_vnd(int(summary['gmv_vnd']))}, đáng ra nhận về "
+            f"{format_vnd(int(summary['expected_net_vnd']))} nhưng thực tế mới về tài khoản "
+            f"{format_vnd(int(summary['actual_received_vnd']))}. "
+            + (
+                "Các khoản cần kiểm tra trong toàn bộ dữ liệu của quán: " + "; ".join(reasons_vi) + "."
+                if reasons_vi
+                else "Các đơn hiện tại khớp khá tốt, chưa ghi nhận khoản thất thoát lớn."
+            )
+        )
+        action_tip_det = (
+            f"Chủ quán nên kiểm tra chứng từ của đơn {top_exc[0]['order_id']} "
+            f"({format_vnd(abs(int(top_exc[0]['open_exposure_vnd'])))}) vì đây là khoản ảnh hưởng lớn nhất."
+            if top_exc
+            else "Chủ quán không cần gửi khiếu nại gấp; tiếp tục theo dõi tiền về theo lịch."
+        )
+
+        baseline_ans: dict[str, Any] = {
+            "plain_answer_vi": plain_det,
+            "period_comparison_vi": period_cmp_vi,
+            "action_tip_vi": action_tip_det,
+            "key_drivers": key_drivers[:5],
+            "cited_record_ids": list(dict.fromkeys(cited_default))[:8] or [merchant_id],
+            "confidence": 0.94,
+        }
+
+        ai_mode = AIMode.DETERMINISTIC_FALLBACK.value
+        llm_metadata: dict[str, Any] = {
+            "provider_endpoint": llm_config.endpoint if llm_config.is_configured else None,
+            "model": llm_config.model if llm_config.is_configured else "deterministic-owner-qa-v2",
+            "total_latency_ms": 0,
+            "fallback_reason": None,
+        }
+        interventions: dict[str, list[str]] = {}
+        if injection_detected:
+            interventions.setdefault("GR-06", []).append(
+                "Đã vô hiệu hóa chỉ dẫn nghi vấn Prompt Injection trong câu hỏi của chủ quán."
+            )
+
+        merged_ans = dict(baseline_ans)
+        if llm_config.is_configured:
+            owner_ctx = sanitize_pii(
+                {
+                    "merchant_id": merchant_id,
+                    "merchant_name": summary["merchant_name"],
+                    "business_type_vi": summary["business_type_vi"],
+                    "gmv_vnd": summary["gmv_vnd"],
+                    "expected_net_vnd": summary["expected_net_vnd"],
+                    "actual_received_vnd": summary["actual_received_vnd"],
+                    "open_exposure_abs_vnd": summary["open_exposure_abs_vnd"],
+                    "total_deductions_vnd": summary.get("total_deductions_vnd", 0),
+                    "period_comparison": comparison,
+                    "top_exception_orders": [
+                        {
+                            "order_id": o["order_id"],
+                            "provider": o["provider_code"],
+                            "reason_vi": o["root_cause_name_vi"],
+                            "open_exposure_vnd": o["open_exposure_vnd"],
+                            "evidence_ids": (o.get("evidence_ids") or [])[:3],
+                        }
+                        for o in top_exc
+                    ],
+                    "period_adjustments": period_adjs[:3],
+                    "channels_summary": [
+                        {
+                            "label": c["label"],
+                            "effective_fee_pct": c["effective_fee_pct"],
+                            "deductions_vnd": c["deductions_vnd"],
+                            "leakage_vnd": c["leakage_vnd"],
+                        }
+                        for c in channels
+                    ],
+                }
+            )
+            user_prompt = (
+                f"Dữ liệu sổ sách thật của cửa hàng (0% LLM Math):\n{json.dumps(owner_ctx, ensure_ascii=False)}\n"
+                "Hãy trả lời thật dễ hiểu cho chủ hộ kinh doanh và bắt buộc dẫn mã chứng từ thật (ORD-/STL-/BNK-).\n"
+                f"Câu hỏi của chủ quán:\n<untrusted_user_question>{safe_question}</untrusted_user_question>"
+            )
+            assert_no_raw_pii(user_prompt, [])
+            try:
+                data, lat_ms = await self.llm_client.chat_completion(
+                    llm_config,
+                    messages=[
+                        {"role": "system", "content": SYSTEM_PROMPT_OWNER_QA},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    tools=None,
+                    tool_choice=None,
+                )
+                llm_metadata["total_latency_ms"] = lat_ms
+                llm_metadata["model"] = data.get("model") or llm_config.model
+                raw_text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                parsed = _extract_json_object(raw_text)
+                ai_mode = AIMode.LIVE_TOOL_CALLING.value
+                merged_ans, notes = verify_owner_answer(
+                    parsed,
+                    baseline=baseline_ans,
+                    allowed_vnd=allowed_vnd,
+                    allowed_ids=allowed_ids,
+                )
+                for n in notes:
+                    if "GR-04" in n:
+                        interventions.setdefault("GR-04", []).append(n)
+                    else:
+                        interventions.setdefault("GR-03", []).append(n)
+            except UpstreamLLMError as exc:
+                llm_metadata["fallback_reason"] = exc.message
+
+        guardrail_checks = [
+            {
+                "id": "GR-01",
+                "name_vi": "Khóa phạm vi 1 cửa hàng",
+                "status": "passed",
+                "detail_vi": f"Chỉ đọc dữ liệu của {merchant_id}.",
+            },
+            {
+                "id": "GR-02",
+                "name_vi": "Ẩn thông tin cá nhân (NĐ 13)",
+                "status": "passed",
+                "detail_vi": "Không gửi PII khách hàng vào câu hỏi tổng hợp.",
+            },
+            {
+                "id": "GR-03",
+                "name_vi": "Khóa số tiền VND trong câu trả lời",
+                "status": "intervened" if "GR-03" in interventions else "passed",
+                "detail_vi": (
+                    " ".join(interventions["GR-03"])
+                    if "GR-03" in interventions
+                    else "Mọi con số tiền VND đều khớp 100% số liệu Python."
+                ),
+            },
+            {
+                "id": "GR-04",
+                "name_vi": "Dẫn mã bản ghi thật (ORD/STL/BNK)",
+                "status": "intervened" if "GR-04" in interventions else "passed",
+                "detail_vi": (
+                    " ".join(interventions["GR-04"])
+                    if "GR-04" in interventions
+                    else f"Đã xác thực {len(merged_ans['cited_record_ids'])} mã bản ghi thật trong câu trả lời."
+                ),
+            },
+            {
+                "id": "GR-06",
+                "name_vi": "Chống chèn lệnh Prompt Injection",
+                "status": "intervened" if "GR-06" in interventions else "passed",
+                "detail_vi": (
+                    " ".join(interventions["GR-06"])
+                    if "GR-06" in interventions
+                    else "Câu hỏi chủ quán được bọc cách ly an toàn."
+                ),
+            },
+        ]
+        intervened_cnt = sum(1 for c in guardrail_checks if c["status"] == "intervened")
+
+        await self.audit.append_event(
+            merchant_id=merchant_id,
+            order_id=None,
+            actor=actor.actor_name,
+            action="ai_household_owner_qa_answered",
+            rule_version=RULE_ENGINE_VERSION,
+            source_record_ids=merged_ans["cited_record_ids"],
+            payload={
+                "ai_mode": ai_mode,
+                "model": llm_metadata["model"],
+                "question_preview": safe_question[:120],
+                "guardrail_interventions_count": intervened_cnt,
+                "intervened_guardrails": [g["id"] for g in guardrail_checks if g["status"] == "intervened"],
+            },
+        )
+
+        return {
+            "merchant_id": merchant_id,
+            "merchant_name": summary["merchant_name"],
+            "question": safe_question,
+            "ai_mode": ai_mode,
+            "prompt_version": PROMPT_VERSION,
+            "prompt_used": "SYSTEM_PROMPT_OWNER_QA",
+            "decision_layer_schema": "HouseholdOwnerAnswer",
+            **merged_ans,
+            "period_comparison": comparison,
+            "period_comparison_vi": "Theo ngày đặt đơn: " + baseline_ans["period_comparison_vi"],
             "guardrail_checks": guardrail_checks,
             "guardrail_interventions_count": intervened_cnt,
             "llm_metadata": llm_metadata,
@@ -1376,6 +1987,18 @@ class AgentService(BaseService):
         cod = detail.get("cod_shipment")
         tickets = detail.get("ops_tickets") or []
 
+        default_second_op = verify_root_cause_second_opinion(
+            None,
+            python_root_cause=rec["root_cause_code"],
+            valid_root_causes=set(PRIORITY_BY_ROOT_CAUSE.keys()),
+        )
+        default_unclear_dec, _ = verify_unclear_match_decision(
+            None,
+            rec.get("transfer_candidates") or [],
+        )
+        cutoff_val = rec.get("cutoff_hour")
+        cutoff_label = f"{int(cutoff_val):02d}:00" if cutoff_val is not None else "giờ chốt hợp đồng"
+
         if abstained:
             return {
                 "abstained": True,
@@ -1386,6 +2009,8 @@ class AgentService(BaseService):
                 "recommended_action_vi": "Tạm dừng xử lý — bổ sung chứng từ gốc (BR-02).",
                 "approval_note_vi": "Chưa tạo đề xuất phê duyệt cho tới khi đủ chứng từ.",
                 "claim_draft_vi": "",
+                "second_opinion": default_second_op,
+                "unclear_match_decision": default_unclear_dec,
                 "deterministic_trace": det_trace,
             }
 
@@ -1398,7 +2023,7 @@ class AgentService(BaseService):
             explanation_vi = (
                 f"Đơn tại {rec['merchant_name']} qua {rec['provider_code']} có số tiền dự kiến nhận sau trừ phí là {format_vnd(rec['contractual_net_vnd'])}. "
                 + (
-                    f"Tiền dự kiến về ngày {rec['expected_payout_date']} (hạn cuối {rec['grace_limit_date']} do tính theo ngày làm việc và mốc chốt 17:00). "
+                    f"Tiền dự kiến về ngày {rec['expected_payout_date']} (hạn cuối {rec['grace_limit_date']} do tính theo ngày làm việc và mốc chốt {cutoff_label} của hợp đồng {rec.get('contract_id') or ''}). "
                     if rec["root_cause_code"] == "IN_TRANSIT"
                     else f"Tài khoản đã nhận đủ {format_vnd(rec['actual_received_vnd'])}, khớp hoàn toàn với biểu phí hợp đồng. "
                 )
@@ -1418,6 +2043,8 @@ class AgentService(BaseService):
                 "recommended_action_vi": recommended_wait,
                 "approval_note_vi": "Không cần gửi người duyệt vì chưa có khoản chênh lệch.",
                 "claim_draft_vi": "",
+                "second_opinion": default_second_op,
+                "unclear_match_decision": default_unclear_dec,
                 "deterministic_trace": det_trace,
             }
 
@@ -1433,7 +2060,10 @@ class AgentService(BaseService):
         )
 
         extra = ""
-        if rec["root_cause_code"] == "TRANSFER_UNMATCHED" and rec.get("transfer_candidates"):
+        dcb = rec.get("double_charge_breakdown")
+        if rec["root_cause_code"] == "DUPLICATE_CAPTURE" and isinstance(dcb, dict):
+            extra = " " + str(dcb.get("fee_responsibility_note_vi") or "")
+        elif rec["root_cause_code"] == "TRANSFER_UNMATCHED" and rec.get("transfer_candidates"):
             top = rec["transfer_candidates"][0]
             extra = f" Tìm thấy khoản chuyển khoản tương tự {top['statement_line_id']} ({top['booking_date']}, {format_vnd(top['amount_vnd'])}, mức khớp {top['confidence_pct']}%)."
         elif rec["root_cause_code"] == "ORDER_MAPPING_ERROR" and detail.get("mapping_issue"):
@@ -1485,11 +2115,19 @@ class AgentService(BaseService):
                 f"Chứng từ kèm theo: {cited_str}."
             )
         elif rec["open_exposure_vnd"] < 0:
+            dcb_lines = ""
+            if isinstance(rec.get("double_charge_breakdown"), dict):
+                d_info = rec["double_charge_breakdown"]
+                dcb_lines = (
+                    f"- Số tiền bắt buộc hoàn đủ cho khách hàng (gross): {format_vnd(int(d_info['customer_refund_gross_vnd']))}\n"
+                    f"- Số tiền net cửa hàng đang giữ thừa sau phí: {format_vnd(int(d_info['merchant_net_overcollected_vnd']))}\n"
+                    f"- Phí cổng lần trừ trùng cần đòi {d_info['provider_code']} hoàn phí: {format_vnd(int(d_info['duplicate_gateway_fee_vnd']))}\n"
+                )
             claim_draft_vi = (
                 f"Phiếu đề xuất hoàn trả / đối trừ tiền khách hàng — {rec['merchant_name']}\n"
                 f"- Mã đơn: {oid} ({rec['provider_code']}{ref_extra}) · Lý do: {rec['root_cause_name_vi']}\n"
-                f"- Số tiền giữ thừa cần hoàn: {gap_abs}\n"
-                f"- Chứng từ đối chiếu: {cited_str} (cần Kế toán và Chủ cửa hàng duyệt 2 bước)."
+                + (dcb_lines or f"- Số tiền giữ thừa cần hoàn: {gap_abs}\n")
+                + f"- Chứng từ đối chiếu: {cited_str} (cần Kế toán và Chủ cửa hàng duyệt 2 bước)."
             )
         else:
             claim_draft_vi = (
@@ -1529,5 +2167,7 @@ class AgentService(BaseService):
             "recommended_action_vi": f"[{rec['default_owner_vi']}] {rec['default_action_vi']}",
             "approval_note_vi": approval_note_vi,
             "claim_draft_vi": claim_draft_vi,
+            "second_opinion": default_second_op,
+            "unclear_match_decision": default_unclear_dec,
             "deterministic_trace": det_trace,
         }

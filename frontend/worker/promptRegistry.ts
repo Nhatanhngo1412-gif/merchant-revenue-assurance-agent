@@ -33,9 +33,8 @@ export const DEFAULT_MODEL_PARAMETERS = {
   compatible_providers: [
     "OpenAI (https://api.openai.com/v1)",
     "Google Gemini OpenAI-Compatible (https://generativelanguage.googleapis.com/v1beta/openai)",
-    "OpenRouter (https://openrouter.ai/api/v1)",
-    "Groq (https://api.groq.com/openai/v1)",
-    "Together / DeepSeek / Custom OpenAI Proxy",
+    "DeepSeek Official (https://api.deepseek.com/v1)",
+    "Custom VPC endpoint",
   ],
   temperature: 0.0,
   top_p: 1.0,

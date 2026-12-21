@@ -114,7 +114,16 @@ def test_llm_endpoint_ssrf_guard_blocks_metadata_and_invalid_schemes(
         validate_llm_endpoint_url("http://169.254.169.254/latest/meta-data")
 
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ALLOW_PRIVATE_LLM_ENDPOINTS", raising=False)
     with pytest.raises(UpstreamLLMError):
         validate_llm_endpoint_url("http://127.0.0.1:8000/v1/chat/completions")
     with pytest.raises(UpstreamLLMError):
         validate_llm_endpoint_url("https://10.0.0.5/v1/chat/completions")
+
+    # 100% Local On-Premise Bank VPC mode: ALLOW_PRIVATE_LLM_ENDPOINTS=true permits local Ollama/vLLM
+    # while STILL blocking cloud metadata IPs!
+    monkeypatch.setenv("ALLOW_PRIVATE_LLM_ENDPOINTS", "true")
+    assert validate_llm_endpoint_url("http://localhost:11434/v1/chat/completions").startswith("http://localhost")
+    assert validate_llm_endpoint_url("http://ollama:11434/v1/chat/completions").startswith("http://ollama")
+    with pytest.raises(UpstreamLLMError):
+        validate_llm_endpoint_url("http://169.254.169.254/latest/meta-data")

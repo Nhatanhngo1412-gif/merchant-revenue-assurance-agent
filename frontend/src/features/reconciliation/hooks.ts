@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  askOwnerQuestion,
   fetchMerchantDirectory,
   fetchMerchantWorkspace,
   runChannelAdvisory,
@@ -26,6 +27,16 @@ export function useChannelAdvisoryMutation(merchantId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: runChannelAdvisory,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["audit-events", merchantId] });
+    },
+  });
+}
+
+export function useOwnerQuestionMutation(merchantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: askOwnerQuestion,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["audit-events", merchantId] });
     },

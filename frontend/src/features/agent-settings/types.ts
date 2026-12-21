@@ -17,6 +17,7 @@ export const AgentSpecResponseSchema = z.object({
   model_parameters: z.record(z.unknown()),
   system_prompt_investigation: z.string(),
   system_prompt_advisory: z.string(),
+  system_prompt_owner_qa: z.string().optional(),
   tools: z.array(AgentToolSchemaItem),
   guardrails: z.array(
     z.object({

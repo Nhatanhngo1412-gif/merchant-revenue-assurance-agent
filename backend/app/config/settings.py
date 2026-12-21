@@ -49,6 +49,7 @@ class AppSettings(BaseSettings):
     llm_max_tokens: int = 2600
     llm_max_tool_rounds: int = 5
     llm_timeout_seconds: float = 55.0
+    allow_private_llm_endpoints: bool = False
 
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
 

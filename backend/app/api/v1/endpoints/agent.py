@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from app.api.v1.schemas.req.requests import (
     ChannelAdvisoryRequest,
     InvestigateOrderRequest,
+    OwnerQuestionRequest,
     TestLLMConnectionRequest,
 )
 from app.api.v1.schemas.res.responses import AgentSpecResponse, TestLLMConnectionResponse
@@ -191,4 +192,22 @@ async def advise_merchant_channels(
         merchant_id=merchant_id,
         llm_config=llm_config,
         focus_question=req.focus_question,
+    )
+
+
+@router.post("/merchants/{merchant_id}/ask-owner")
+async def ask_household_owner_assistant(
+    merchant_id: str,
+    body: OwnerQuestionRequest | None = None,
+    actor: ActorContext = Depends(get_actor_context),
+    llm_config: LLMRuntimeConfig = Depends(get_llm_runtime_config),
+    agent: AgentService = Depends(get_agent_service),
+) -> dict[str, Any]:
+    """Plain-Vietnamese Q&A for household shop owners citing real record IDs (ORD/STL/BNK)."""
+    req = body or OwnerQuestionRequest()
+    return await agent.answer_owner_question(
+        actor=actor,
+        merchant_id=merchant_id,
+        llm_config=llm_config,
+        question=req.question,
     )

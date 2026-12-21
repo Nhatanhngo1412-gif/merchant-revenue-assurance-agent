@@ -321,6 +321,154 @@ export function InvestigationDrawer({
                         {investigation.approval_note_vi}
                       </div>
 
+                      {investigation.double_charge_breakdown ? (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            padding: "8px 10px",
+                            borderRadius: 6,
+                            border: "1px solid var(--prio-p0-fg)",
+                            background: "var(--bg-surface)",
+                            fontSize: 12,
+                          }}
+                        >
+                          <strong style={{ color: "var(--prio-p0-fg)" }}>
+                            Tách rõ hoàn tiền giao dịch trừ trùng (Double Charge):
+                          </strong>
+                          <div style={{ marginTop: 3 }}>
+                            Hoàn đủ cho khách:{" "}
+                            <strong className="mono">
+                              {formatVnd(
+                                investigation.double_charge_breakdown.customer_refund_gross_vnd,
+                              )}
+                            </strong>{" "}
+                            · Net shop giữ thừa:{" "}
+                            <strong className="mono">
+                              {formatVnd(
+                                investigation.double_charge_breakdown
+                                  .merchant_net_overcollected_vnd,
+                              )}
+                            </strong>{" "}
+                            · Phí cổng lần trừ trùng (đòi{" "}
+                            {investigation.double_charge_breakdown.provider_code}):{" "}
+                            <strong className="mono">
+                              {formatVnd(
+                                investigation.double_charge_breakdown.duplicate_gateway_fee_vnd,
+                              )}
+                            </strong>
+                          </div>
+                          <div style={{ color: "var(--fg-secondary)", marginTop: 2 }}>
+                            {investigation.double_charge_breakdown.fee_responsibility_note_vi}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {investigation.unclear_match_decision?.selected_statement_line_id ? (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            padding: "8px 10px",
+                            borderRadius: 6,
+                            border: "1px solid var(--brand-primary)",
+                            background: "var(--bg-surface)",
+                            fontSize: 12,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                            }}
+                          >
+                            <strong>
+                              Đề xuất khớp mờ (Unclear Match):{" "}
+                              <code translate="no">
+                                {investigation.unclear_match_decision.selected_statement_line_id}
+                              </code>
+                            </strong>
+                            <span className="meta-tag">
+                              Tin cậy{" "}
+                              {Math.round(investigation.unclear_match_decision.confidence * 100)}% ·
+                              Chờ con người xác nhận
+                            </span>
+                          </div>
+                          <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
+                            <li>{investigation.unclear_match_decision.evidence_amount_vi}</li>
+                            <li>{investigation.unclear_match_decision.evidence_time_vi}</li>
+                            <li>{investigation.unclear_match_decision.evidence_sender_vi}</li>
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {investigation.second_opinion ? (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            padding: "6px 10px",
+                            borderRadius: 6,
+                            border: investigation.second_opinion.escalate_to_human
+                              ? "1px solid var(--prio-p1-fg)"
+                              : "1px solid var(--border-subtle)",
+                            background: "var(--bg-surface)",
+                            fontSize: 12,
+                          }}
+                        >
+                          {investigation.second_opinion.escalate_to_human ? (
+                            <>
+                              <strong style={{ color: "var(--prio-p1-fg)" }}>
+                                Ý kiến thứ hai AI không đồng ý Python — Chuyển người xử lý
+                                (Escalated):
+                              </strong>{" "}
+                              Python: <code>{investigation.second_opinion.python_root_cause}</code>{" "}
+                              vs. AI:{" "}
+                              <code>{investigation.second_opinion.ai_proposed_root_cause}</code> —{" "}
+                              {investigation.second_opinion.disagreement_reason_vi}
+                            </>
+                          ) : investigation.second_opinion.opinion_status === "NOT_EVALUATED" ||
+                            investigation.second_opinion.agrees_with_python === null ? (
+                            <span style={{ color: "var(--fg-muted)" }}>
+                              <strong>Ý kiến thứ hai (Second Opinion):</strong>{" "}
+                              {investigation.second_opinion.disagreement_reason_vi ||
+                                "Chưa có ý kiến AI độc lập (đang chạy chế độ nội bộ Python)."}
+                            </span>
+                          ) : (
+                            <span style={{ color: "var(--fg-secondary)" }}>
+                              <strong>Ý kiến thứ hai (Second Opinion):</strong> AI đồng thuận với
+                              Python Engine (<code>{investigation.second_opinion.python_root_cause}</code>
+                              ).
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {investigation.guardrail_checks &&
+                      investigation.guardrail_checks.length > 0 ? (
+                        <div className="guardrail-pills" style={{ marginTop: 4 }}>
+                          {investigation.guardrail_checks.map((g) => (
+                            <span
+                              key={g.id}
+                              className="guardrail-pill"
+                              title={g.detail_vi}
+                              style={
+                                g.status === "intervened"
+                                  ? {
+                                      borderColor: "var(--prio-p0-fg)",
+                                      color: "var(--prio-p0-fg)",
+                                      fontWeight: 600,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <ShieldCheck size={12} aria-hidden="true" />
+                              {g.id}: {g.name_vi} ·{" "}
+                              {g.status === "intervened" ? "Đã bắt lỗi AI" : "Đạt"}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
                       <details style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
                         <summary style={{ cursor: "pointer", fontWeight: 600 }}>
                           Chi tiết đối chiếu chứng từ

@@ -86,9 +86,15 @@ def get_llm_runtime_config(
         )
 
     has_custom_key = bool(x_revguard_llm_key and x_revguard_llm_key.strip())
+    custom_base = (x_revguard_llm_base_url or "").strip()
+    effective_base = custom_base or settings.llm_base_url
     return LLMRuntimeConfig(
-        base_url=(x_revguard_llm_base_url or "").strip() or settings.llm_base_url,
-        api_key=x_revguard_llm_key.strip() if has_custom_key else settings.llm_api_key,
+        base_url=effective_base,
+        api_key=(
+            x_revguard_llm_key.strip()
+            if has_custom_key
+            else ("" if custom_base and custom_base != settings.llm_base_url else settings.llm_api_key)
+        ),
         model=(x_revguard_llm_model or "").strip() or settings.llm_model,
         temperature=(
             x_revguard_llm_temperature
@@ -103,7 +109,7 @@ def get_llm_runtime_config(
             else settings.llm_max_tool_rounds
         ),
         timeout_seconds=settings.llm_timeout_seconds,
-        source="custom_ui" if has_custom_key else "server_env",
+        source="custom_ui" if (has_custom_key or custom_base) else "server_env",
     )
 
 

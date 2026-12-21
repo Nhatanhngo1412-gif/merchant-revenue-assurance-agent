@@ -3,6 +3,8 @@ import {
   ChannelAdvisoryResponse,
   ChannelAdvisoryResponseSchema,
   MerchantDirectoryResponseSchema,
+  OwnerQaResponse,
+  OwnerQaResponseSchema,
   WorkspaceResponse,
   WorkspaceResponseSchema,
 } from "./types";
@@ -47,6 +49,24 @@ export function runChannelAdvisory(params: {
       overrideMerchantContext: params.merchantId,
       body: {
         focus_question: params.focusQuestion ?? "",
+      },
+    },
+  );
+}
+
+export function askOwnerQuestion(params: {
+  merchantId: string;
+  question: string;
+}): Promise<OwnerQaResponse> {
+  return apiRequest(
+    `/api/v1/merchants/${params.merchantId}/ask-owner`,
+    OwnerQaResponseSchema,
+    {
+      method: "POST",
+      includeLLMHeaders: true,
+      overrideMerchantContext: params.merchantId,
+      body: {
+        question: params.question,
       },
     },
   );

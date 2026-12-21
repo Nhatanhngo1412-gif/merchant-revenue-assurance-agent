@@ -14,6 +14,7 @@ from app.core.client import LLMHttpClient, LLMRuntimeConfig
 from app.core.exceptions import ToolNotAllowedError
 from app.dependencies import get_agent_service
 from app.services.agent_service import AgentService, ScopedReadOnlyToolset
+from app.services.prompt_registry import SYSTEM_PROMPT_ADVISORY, SYSTEM_PROMPT_OWNER_QA
 from tests.conftest import role_headers
 
 
@@ -665,7 +666,7 @@ async def test_transparent_guardrails_prose_vnd_intransit_claim_injection_and_li
             tool_choice: str | dict[str, Any] | None = "auto",
         ) -> tuple[dict[str, Any], int]:
             sys_msg = messages[0]["content"]
-            if "Chuyên gia Tư vấn Kênh Thu hộ" in sys_msg:
+            if sys_msg == SYSTEM_PROMPT_ADVISORY:
                 return (
                     {
                         "model": config.model,
@@ -797,3 +798,227 @@ async def test_sse_streaming_agent_investigation_and_tenant_precheck(
     assert body.count("event: tool_step") == 8
     assert "event: complete" in body
     assert "COD_NOT_REMITTED" in body
+
+
+@pytest.mark.asyncio
+async def test_round2_fixes_honest_channel_advice_unclear_match_second_opinion_owner_qa_and_consents(
+    api_client: AsyncClient,
+) -> None:
+    """Verify all Round 2 judge feedback fixes and Meaningful AI Type-Safe Decision Layer features."""
+    # 1. ORD-00373 double charge clarifies gross refund (931,000) vs net excess (922,807) vs duplicate fee (8,193)
+    r373 = await api_client.get(
+        "/api/v1/merchants/MCH-011/orders/ORD-00373",
+        headers=role_headers("merchant_accountant", "MCH-011"),
+    )
+    assert r373.status_code == 200
+    dcb = r373.json()["summary"]["double_charge_breakdown"]
+    assert dcb is not None
+    assert dcb["customer_refund_gross_vnd"] == 931_000
+    assert dcb["merchant_net_overcollected_vnd"] == 922_807
+    assert dcb["duplicate_gateway_fee_vnd"] == 8_193
+
+    # 2. VPBANK_PRODUCT_FIT consent defaults to OFF (not pre-enabled by system:seed)
+    c_resp = await api_client.get(
+        "/api/v1/merchants/MCH-018/consents",
+        headers=role_headers("merchant_owner", "MCH-018"),
+    )
+    assert c_resp.status_code == 200
+    consent_map = {c["scope"]: bool(c["granted"]) for c in c_resp.json()["consents"]}
+    assert consent_map["VPBANK_PRODUCT_FIT"] is False
+    assert consent_map["SME_LENDING_VERIFIED_REVENUE"] is False
+
+    # 3. Honest shop-specific channel advice differs across MCH-018, MCH-005 (high fee), and MCH-030
+    ws_18 = (
+        await api_client.get("/api/v1/merchants/MCH-018/workspace", headers=role_headers("merchant_accountant", "MCH-018"))
+    ).json()
+    ws_05 = (
+        await api_client.get("/api/v1/merchants/MCH-005/workspace", headers=role_headers("merchant_accountant", "MCH-005"))
+    ).json()
+    ws_30 = (
+        await api_client.get("/api/v1/merchants/MCH-030/workspace", headers=role_headers("merchant_accountant", "MCH-030"))
+    ).json()
+    prods_18 = [r["product"] for r in ws_18["vpbank_fit"]]
+    prods_05 = [r["product"] for r in ws_05["vpbank_fit"]]
+    prods_30 = [r["product"] for r in ws_30["vpbank_fit"]]
+    assert prods_18 != prods_05
+    assert prods_05 != prods_30
+    # MCH-005 has high marketplace effective fee -> must flag DROP / reduce dependence
+    assert any(r["action_type"] == "DROP" for r in ws_05["vpbank_fit"])
+    # Clean channels must receive KEEP (Giữ nhà cung cấp hiện tại)
+    assert any(r["action_type"] == "KEEP" for r in ws_18["vpbank_fit"] + ws_30["vpbank_fit"])
+
+    # 4. Live Type-Safe Decision Layer tests: Unclear Match (ORD-00186), Second Opinion Escalation,
+    #    Channel Ranking % Verification, and Household Owner Q&A
+    class MeaningfulFakeLLM(LLMHttpClient):
+        async def chat_completion(
+            self,
+            config: LLMRuntimeConfig,
+            *,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]] | None = None,
+            tool_choice: str | dict[str, Any] | None = "auto",
+        ) -> tuple[dict[str, Any], int]:
+            sys_msg = messages[0]["content"]
+            if sys_msg == SYSTEM_PROMPT_ADVISORY:
+                return (
+                    {
+                        "model": config.model,
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": json.dumps(
+                                        {
+                                            "headline_vi": "Ưu tiên tối ưu phí kênh Sàn TMĐT và giữ các kênh đang ổn định.",
+                                            "channel_diagnosis_vi": "Phí kênh Sàn đang cao bất thường 88.88% giả mạo.",
+                                            "vpbank_recommendation_vi": "Giữ nhà cung cấp hiện tại ở kênh sạch.",
+                                            "vpbank_better_condition_vi": "Chỉ cân nhắc VPBank cho khách mua lại trực tiếp.",
+                                            "disclaimer_vi": "Mọi so sánh với VPBank là giả định minh họa và cần xác nhận biểu phí chính thức.",
+                                            "channel_rankings": [
+                                                {
+                                                    "channel_key": "cash",
+                                                    "decision": "KEEP_CURRENT",
+                                                    "market_number_one_vi": "Giữ nguyên quy trình tiền mặt hiện tại vì khớp 100%.",
+                                                    "vpbank_comparison_vi": "Không cần chuyển sang VPBank.",
+                                                    "vpbank_better_when_vi": "Chỉ cân nhắc khi muốn giảm tiền mặt tại quầy.",
+                                                    "reason_vi": "Khớp 100%, không lệch.",
+                                                }
+                                            ],
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                }
+                            }
+                        ],
+                    },
+                    20,
+                )
+            if sys_msg == SYSTEM_PROMPT_OWNER_QA:
+                return (
+                    {
+                        "model": config.model,
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": json.dumps(
+                                        {
+                                            "plain_answer_vi": "Tuần này quán nhận ít hơn chủ yếu do đơn ORD-00047 chưa nhận đủ tiền thu hộ.",
+                                            "period_comparison_vi": "Tiền thực nhận đang bị hụt so với dự kiến vì còn đơn kẹt.",
+                                            "action_tip_vi": "Chủ quán bấm duyệt gửi biên bản đòi đơn ORD-00047 trước.",
+                                            "cited_record_ids": ["ORD-00047", "FAKE-12345"],
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                }
+                            }
+                        ],
+                    },
+                    18,
+                )
+            # Investigation with Unclear Match selection + Second Opinion disagreement -> escalate_to_human!
+            return (
+                {
+                    "model": config.model,
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "summary_vi": "Đơn ORD-00186 có ứng viên chuyển khoản khớp mờ trên sao kê.",
+                                        "explanation_vi": "Đề xuất con người xác nhận khớp đơn ORD-00186.",
+                                        "recommended_action_vi": "Chuyển kế toán xác nhận khớp lệnh chuyển khoản.",
+                                        "approval_note_vi": "Cần người phụ trách đối soát xác nhận.",
+                                        "claim_draft_vi": "Phiếu xác nhận chuyển khoản ORD-00186.",
+                                        "confidence": 0.88,
+                                        "cited_evidence_ids": ["ORD-00186"],
+                                        "second_opinion": {
+                                            "agrees_with_python": False,
+                                            "ai_proposed_root_cause": "PARTIAL_PAYMENT",
+                                            "disagreement_reason_vi": "Ghi chú vận hành có dấu hiệu khách chuyển thiếu nội dung, cần nhân sự xác minh thêm.",
+                                            "confidence": 0.74,
+                                        },
+                                        "unclear_match_decision": {
+                                            "selected_statement_line_id": "INVALID-BNK-999",
+                                            "evidence_amount_vi": "Khớp số tiền.",
+                                            "evidence_time_vi": "Cùng ngày.",
+                                            "evidence_sender_vi": "Trùng tên.",
+                                            "rationale_vi": "Đề xuất khớp mờ.",
+                                            "confidence": 0.85,
+                                        },
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            }
+                        }
+                    ],
+                },
+                22,
+            )
+
+    app = api_client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[get_agent_service] = lambda: AgentService(
+        app.state.db_client, llm_client=MeaningfulFakeLLM()
+    )
+    try:
+        headers_36 = {
+            **role_headers("merchant_accountant", "MCH-036"),
+            "X-RevGuard-LLM-Base-Url": "https://api.openai.com/v1",
+            "X-RevGuard-LLM-Key": "sk-test-meaningful",
+            "X-RevGuard-LLM-Model": "gpt-4o-mini",
+        }
+        # 4a. ORD-00186 Unclear Match + Second Opinion disagreement -> escalate_to_human + audit log!
+        inv_186 = await api_client.post(
+            "/api/v1/merchants/MCH-036/orders/ORD-00186/investigate",
+            json={"question": "Kiểm tra ứng viên chuyển khoản ORD-00186"},
+            headers=headers_36,
+        )
+        assert inv_186.status_code == 200
+        body_186 = inv_186.json()["investigation"]
+        assert body_186["second_opinion"]["agrees_with_python"] is False
+        assert body_186["second_opinion"]["escalate_to_human"] is True
+        if body_186["transfer_candidates"]:
+            # Guardrail caught INVALID-BNK-999 and restored Python's valid candidate!
+            assert body_186["unclear_match_decision"]["selected_statement_line_id"] == body_186["transfer_candidates"][0]["statement_line_id"]
+            assert body_186["unclear_match_decision"]["requires_human_confirmation"] is True
+
+        audits_36 = await api_client.get(
+            "/api/v1/merchants/MCH-036/audit-events",
+            headers=role_headers("merchant_accountant", "MCH-036"),
+        )
+        assert "ai_root_cause_disagreement_escalated" in [e["action"] for e in audits_36.json()["events"]]
+
+        # 4b. Advisory checks % hallucination (88.88% caught by GR-03!) and returns typed channel_rankings
+        headers_18 = {
+            **role_headers("merchant_accountant", "MCH-018"),
+            "X-RevGuard-LLM-Base-Url": "https://api.openai.com/v1",
+            "X-RevGuard-LLM-Key": "sk-test-meaningful",
+            "X-RevGuard-LLM-Model": "gpt-4o-mini",
+        }
+        adv_18 = await api_client.post(
+            "/api/v1/merchants/MCH-018/advisory",
+            json={"focus_question": "Kênh nào nên giữ?"},
+            headers=headers_18,
+        )
+        assert adv_18.status_code == 200
+        adv_body = adv_18.json()
+        assert "88.88%" not in adv_body["channel_diagnosis_vi"]
+        assert len(adv_body["channel_rankings"]) >= 1
+        assert adv_body["vpbank_fit_consented"] is False
+        assert any(g["id"] == "GR-03" and g["status"] == "intervened" for g in adv_body["guardrail_checks"])
+
+        # 4c. Household Owner Q&A ("Sao tuần này tôi nhận ít tiền hơn?") cites real IDs & strips FAKE-12345
+        qa_resp = await api_client.post(
+            "/api/v1/merchants/MCH-018/ask-owner",
+            json={"question": "Sao tuần này tôi nhận ít tiền hơn?"},
+            headers=headers_18,
+        )
+        assert qa_resp.status_code == 200
+        qa_body = qa_resp.json()
+        assert qa_body["decision_layer_schema"] == "HouseholdOwnerAnswer"
+        assert "ORD-00047" in qa_body["cited_record_ids"]
+        assert "FAKE-12345" not in qa_body["cited_record_ids"]
+        assert any(g["id"] == "GR-04" and g["status"] == "intervened" for g in qa_body["guardrail_checks"])
+    finally:
+        app.dependency_overrides.clear()

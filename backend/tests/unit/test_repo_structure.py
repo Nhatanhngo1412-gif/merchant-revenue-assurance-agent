@@ -6,6 +6,7 @@ from pathlib import Path
 
 SKIP_DIRS = {
     ".git",
+    ".github",
     ".venv",
     "venv",
     "node_modules",

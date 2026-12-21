@@ -29,12 +29,16 @@ export function AgentSettingsPage() {
 
   const presetOptions: SelectOption[] = useMemo(
     () => [
-      { value: "openai", code: "OpenAI", label: "GPT-4o mini / GPT-4.1 mini" },
-      { value: "gemini", code: "Gemini", label: "Google Gemini" },
-      { value: "openrouter", code: "OpenRouter", label: "Nhiều mô hình qua 1 cổng" },
-      { value: "groq", code: "Groq", label: "Llama 3.3 tốc độ cao" },
-      { value: "custom", code: "Tùy chỉnh", label: "Máy chủ tương thích OpenAI" },
-      { value: "offline", code: "Nội bộ", label: "Chạy nội bộ (chưa cần khóa API)" },
+      {
+        value: "local_onprem",
+        code: "Local 100%",
+        label: "Ollama / vLLM nội bộ Ngân hàng (0 dữ liệu ra ngoài)",
+      },
+      { value: "openai", code: "OpenAI", label: "OpenAI Official (GPT-4o mini / GPT-4.1 mini)" },
+      { value: "gemini", code: "Gemini", label: "Google Gemini Official" },
+      { value: "deepseek", code: "DeepSeek", label: "DeepSeek Official" },
+      { value: "custom", code: "VPC / Tùy chỉnh", label: "Máy chủ tương thích OpenAI nội bộ" },
+      { value: "offline", code: "Nội bộ Python", label: "Chạy nội bộ (không cần LLM)" },
     ],
     [],
   );
@@ -69,6 +73,7 @@ export function AgentSettingsPage() {
     setDraft((prev) => ({
       ...prev,
       preset,
+      apiKey: prev.preset === preset ? prev.apiKey : "",
       baseUrl: preset === "custom" ? prev.baseUrl : meta.baseUrl,
       model: preset === "custom" ? prev.model : meta.defaultModel,
     }));
@@ -141,6 +146,18 @@ export function AgentSettingsPage() {
             </span>{" "}
             — dùng được ngay mà không cần nhập lại khóa. Muốn thử khóa riêng khác, bạn chỉ cần điền
             vào ô bên dưới.
+          </span>
+        </div>
+      ) : draft.preset === "local_onprem" ? (
+        <div className="banner success" role="status">
+          <span>
+            <strong>Chế độ 100% Local On-Premise cho Ngân hàng:</strong> Toàn bộ dữ liệu đối soát
+            và LLM chạy trong hạ tầng nội bộ (Ollama / vLLM ·{" "}
+            <span className="mono" translate="no">
+              {draft.baseUrl}
+            </span>
+            ), <strong>0 byte dữ liệu rời khỏi mạng ngân hàng</strong> và không phụ thuộc API bên
+            thứ 3.
           </span>
         </div>
       ) : draft.preset === "offline" ? (
@@ -318,6 +335,12 @@ export function AgentSettingsPage() {
         </form>
 
         {specQuery.data ? <PromptAndToolsInspector spec={specQuery.data} /> : null}
+        {specQuery.data?.system_prompt_owner_qa && (
+          <details>
+            <summary>System Prompt · Owner Q&amp;A</summary>
+            <pre style={{ whiteSpace: "pre-wrap" }}>{specQuery.data.system_prompt_owner_qa}</pre>
+          </details>
+        )}
       </div>
     </>
   );

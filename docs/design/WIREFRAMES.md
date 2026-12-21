@@ -37,7 +37,7 @@ Tài liệu khung dây (Wireframe) cho toàn bộ **6 phân hệ trên thanh đi
 │ (1) Tải bảng kê   │ (2) Tính tiền &     │ (3) Trợ lý AI        │ (4) Người duyệt &     │
 │     15 tệp / 0 đơn│     soát lệch       │     kiểm tra 8 nguồn │     lưu sổ (1–2 cấp)  │
 └───────────────────┴─────────────────────┴──────────────────────┴───────────────────────┘
-  [Trợ lý AI đang kết nối trực tiếp (deepseek-v4.1-flash) — chỉ mở hồ sơ, không tự sửa]  [Trợ lý AI]
+  [Trợ lý AI đang kết nối trực tiếp (gpt-4o-mini) — chỉ mở hồ sơ, không tự sửa]  [Trợ lý AI]
 ┌───────────────────┬─────────────────────┬──────────────────────┬───────────────────────┐
 │ SỐ ĐƠN TRONG PHIÊN│ ĐÁNG RA NHẬN        │ THỰC NHẬN SAO KÊ     │ TIỀN ĐANG CHÊNH LỆCH  │
 │ 0                 │ 0 ₫                 │ 0 ₫                  │ 0 ₫                   │
@@ -101,4 +101,4 @@ Tài liệu khung dây (Wireframe) cho toàn bộ **6 phân hệ trên thanh đi
 - **Duyệt xử lý (`/approvals`):** Khởi đầu sạch (`0` phiếu chờ sẵn); duyệt 1 hoặc 2 cấp độc lập (Kế toán Bước 1 → Chủ quán Bước 2, chặn tự duyệt `HTTP 409`, bắt buộc `proof_ref` mới đóng hồ sơ).
 - **Quản lý cửa hàng (`/portfolio`):** Danh mục 40 cửa hàng dành cho VPBank RM & Kiểm toán; cột **Doanh thu vay vốn (Roadmap)** mặc định khóa; tab 29 giao dịch ngoài bán hàng cần lưu ý.
 - **Chia sẻ & Lịch sử (`/governance`):** Công tắc Consent độc quyền của Chủ cửa hàng (gắn nhãn **`Lộ trình mở rộng (Roadmap)`** cho vay vốn SME), nút thử chặn truy cập chéo (`HTTP 403`), và nhật ký kiểm toán bất biến tiếng Việt tự nhiên.
-- **Trợ lý AI (`/settings`):** Chọn nhà cung cấp API (`OpenAI`, `Gemini`, `OpenRouter`, `Groq`, `Custom Proxy`, `Nội bộ`), kiểm tra kết nối & tool-calling trực tiếp, thanh tra `8` công cụ đọc + `2` System Prompts + `6` chốt an toàn `GR-01..GR-06`.
+- **Trợ lý AI (`/settings`):** Chọn nhà cung cấp API (`OpenAI`, `Gemini`, `DeepSeek`, `Local`, `VPC`, `Nội bộ`), kiểm tra kết nối & tool-calling trực tiếp, thanh tra `8` công cụ đọc + `3` System Prompts + `6` chốt an toàn `GR-01..GR-06`.

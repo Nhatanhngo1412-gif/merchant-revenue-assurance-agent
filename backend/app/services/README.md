@@ -9,6 +9,7 @@ Chứa `contract_math.py` (0% float, lịch VN 2026, che PII Nghị định 13),
 - `base_service.py`
 - `contract_math.py`
 - `dataset_compiler.py`
+- `decision_layer.py`
 - `governance_service.py`
 - `ingest_service.py`
 - `prompt_registry.py`
