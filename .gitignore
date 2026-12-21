@@ -32,3 +32,6 @@ frontend/.dev.vars
 # OS & Editor
 .DS_Store
 Thumbs.db
+
+# Local, pre-release audit notes with machine-specific paths
+/TOM_TAT_AUDIT_REVGUARD.md

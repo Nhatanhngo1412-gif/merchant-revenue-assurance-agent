@@ -6,7 +6,7 @@ RevGuard reconciles sales, receipts and ledger entries across six collection cha
 - **Local FastAPI Swagger & OpenAPI:** `http://127.0.0.1:8000/api/v1/docs` · `/api/v1/openapi.json`
 - **Live Agent Prompt & Tool Parity Spec:** `http://127.0.0.1:8000/api/v1/agent/spec`
 - **Docker Unified Web + API Proxy:** `http://127.0.0.1:3000`
-- **Submission commit hash:** `git rev-parse HEAD` on the submitted checkout. Compare it with `git ls-remote upstream refs/heads/production` (use `origin` for a fresh clone). The final release manifest and recording must identify the same full hash.
+- **Evaluated source commit hash:** `ef0aa9a10cee89be3831f00b1f2cd4036b682b63`. Use `git rev-parse HEAD` for the exact submission revision, including this README. Compare it with `git ls-remote origin refs/heads/production` on a fresh clone. The submission manifest records the full release hash.
 ---
 
 ## 1. Setup & Run Steps
