@@ -21,16 +21,16 @@ class ChannelAdvisoryRequest(BaseModel):
 
 class OwnerChatTurn(BaseModel):
     role: Literal["user", "assistant"]
-    text: str = Field(min_length=1, max_length=600)
+    text: str = Field(min_length=1, max_length=1500)
 
 
 class OwnerQuestionRequest(BaseModel):
     question: str = Field(
         default="Sao tuần này tôi nhận ít tiền hơn?",
         min_length=1,
-        max_length=500,
+        max_length=1500,
     )
-    history: list[OwnerChatTurn] = Field(default_factory=list, max_length=8)
+    history: list[OwnerChatTurn] = Field(default_factory=list, max_length=20)
 
 
 class TestLLMConnectionRequest(BaseModel):

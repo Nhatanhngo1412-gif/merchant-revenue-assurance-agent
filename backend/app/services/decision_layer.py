@@ -50,6 +50,7 @@ _FOREIGN_LEAK_RE = re.compile(
     r"penjualan|kehalangan|disebabkan|mungkin|beberapa|seperti|belum|dibayar|atau|"
     r"investigasi|transaksi|pembayaran|pelanggan|keuangan|perusahaan|masalah|karena|"
     r"dengan|untuk|yang|tidak|adalah|dapat|hanya|harus|dalam|tersebut|setelah|sebelum|"
+    r"akan|juga|bisa|sudah|tetapi|kalau|lebih|kurang|terjadi|halo|"
     r"worries|sorry|however|therefore|regarding|summary"
     r")\b",
     re.IGNORECASE,
@@ -471,7 +472,8 @@ def verify_root_cause_second_opinion(
 
 
 _P0_WRONG_REFUND_ADVICE_RE = re.compile(
-    r"kh[oô]ng\s+c[ầa]n\s+(?:tr[ảa]|ho[àa]n)\s+(?:ti[ềe]n\s+)?(?:l[ạa]i\s+)?(?:cho\s+)?kh[áa]ch",
+    r"(?:kh[oô]ng\s+c[ầa]n\s+(?:tr[ảa]|ho[àa]n)\s+(?:ti[ềe]n\s+)?(?:l[ạa]i\s+)?(?:cho\s+)?kh[áa]ch"
+    r"|s[ẽe]\s+gi[ữư]\s+ti[ềe]n\s+kh[áa]ch)",
     re.IGNORECASE,
 )
 
@@ -483,6 +485,7 @@ def verify_owner_answer(
     allowed_vnd: set[int],
     allowed_ids: set[str],
     has_p0_customer_money: bool = False,
+    has_duplicate_capture: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Verify Household Owner Q&A prose strictly for VND accuracy and genuine record ID citations."""
     interventions: list[str] = []
@@ -527,9 +530,14 @@ def verify_owner_answer(
                 f"GR-03 chặn từ ngữ ngoại lai ({', '.join(foreign_leaks[:3])}) trong {key} — khôi phục bản tiếng Việt chuẩn."
             )
             continue
-        if has_p0_customer_money and _P0_WRONG_REFUND_ADVICE_RE.search(cleaned):
+        if _P0_WRONG_REFUND_ADVICE_RE.search(cleaned):
             interventions.append(
-                f"GR-03 chặn tư vấn ngược nguyên tắc Tiền khách hàng ưu tiên P0 trong {key} — cửa hàng giữ thừa tiền phải hoàn đủ cho khách."
+                f"GR-03 chặn tư vấn ngược nguyên tắc Tiền khách hàng ưu tiên P0 trong {key} — cửa hàng không được giữ thừa tiền khách."
+            )
+            continue
+        if not has_duplicate_capture and "hoàn phí trùng" in cleaned.lower():
+            interventions.append(
+                f"GR-03 chặn nội dung lạc ngữ cảnh ('hoàn phí trùng') trong {key} — cửa hàng này không có đơn thu trùng."
             )
             continue
         merged[key] = cleaned
