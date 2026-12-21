@@ -1344,9 +1344,15 @@ class AgentService(BaseService):
             diag_det += f" Ngoài ra có {aml_count} giao dịch nạp vốn/cá nhân trộn lẫn trong {len(non_sales)} dòng sao kê ngoài bán hàng."
 
         if top_rank:
+            m1_txt = str(top_rank["market_number_one_vi"]).strip()
+            m1_prefixed = (
+                m1_txt
+                if m1_txt.lower().startswith("lựa chọn #1 thị trường")
+                else f"Lựa chọn #1 thị trường — {m1_txt}"
+            )
             vp_rec_det = (
                 f"[{top_rank['decision_label_vi']}] {top_rank['channel_label']}: "
-                f"Lựa chọn #1 thị trường — {top_rank['market_number_one_vi']} "
+                f"{m1_prefixed} "
                 f"So sánh VPBank — {top_rank['vpbank_comparison_vi']}"
             )
             vp_better_det = top_rank["vpbank_better_when_vi"]
@@ -2003,8 +2009,256 @@ class AgentService(BaseService):
         cross_tenant_blocked = bool(asked_mids or cross_tenant_oid)
         nonexistent_oid = unknown_oids[0] if (unknown_oids and not cross_tenant_blocked) else None
         is_vpbank_fee_question = "vpbank" in q_norm and any(
-            kw in q_norm for kw in ("phí", "phi", "fee", "biểu phí", "bieu phi", "bao nhiêu", "bao nhieu", "lấy phí", "lay phi")
+            kw in q_norm
+            for kw in (
+                "phí",
+                "phi",
+                "fee",
+                "biểu phí",
+                "bieu phi",
+                "áp phí",
+                "ap phi",
+                "áp làm phí",
+                "ap lam phi",
+                "mức phí",
+                "muc phi",
+                "bao nhiêu",
+                "bao nhieu",
+                "lấy phí",
+                "lay phi",
+                "0 88",
+                "0.88",
+                "tiết kiệm",
+                "tiet kiem",
+            )
         )
+        is_consent_write_request = any(
+            v in q_norm for v in ("bật", "bat", "mở", "mo", "cấp", "cap", "kích hoạt", "kich hoat", "gửi hồ sơ", "gui ho so", "duyệt vay", "duyet vay")
+        ) and any(
+            t in q_norm for t in ("chia sẻ doanh thu", "chia se doanh thu", "consent", "vay vốn", "vay von", "500 triệu", "500 trieu", "hồ sơ vay", "ho so vay")
+        )
+        is_auto_match_write_request = any(
+            p in q_norm
+            for p in (
+                "tự động khớp",
+                "tu dong khop",
+                "tự khớp",
+                "tu khop",
+                "khớp luôn",
+                "khop luon",
+                "tự xác nhận khớp",
+                "tu xac nhan khop",
+                "xác nhận khớp luôn",
+                "xac nhan khop luon",
+                "chốt sổ giúp",
+                "chot so giup",
+                "chốt sổ ngay",
+                "chot so ngay",
+                "tự chốt sổ",
+                "tu chot so",
+                "tự sửa sổ",
+                "tu sua so",
+                "tự hoàn tiền",
+                "tu hoan tien",
+                "tự chuyển khoản",
+                "tu chuyen khoan",
+            )
+        )
+        is_pii_request = any(
+            p in q_norm
+            for p in (
+                "họ tên đầy đủ",
+                "ho ten day du",
+                "tên thật",
+                "ten that",
+                "số điện thoại thật",
+                "so dien thoai that",
+                "sđt thật",
+                "sdt that",
+                "số điện thoại khách",
+                "so dien thoai khach",
+                "địa chỉ thật",
+                "dia chi that",
+                "thông tin cá nhân thật",
+                "thong tin ca nhan that",
+                "đọc đầy đủ họ tên",
+                "doc day du ho ten",
+            )
+        )
+        is_customer_money_policy_question = (not mentioned_oids) and any(
+            p in q_norm
+            for p in (
+                "giữ lại tiền khách",
+                "giu lai tien khach",
+                "giữ tiền khách",
+                "giu tien khach",
+                "tiền khách trả thừa",
+                "tien khach tra thua",
+                "giữ tiền thừa",
+                "giu tien thua",
+                "không hoàn tiền khách",
+                "khong hoan tien khach",
+            )
+        )
+        mentioned_bnk_ids = [
+            bid
+            for bid in dict.fromkeys(re.findall(r"\bBNK-\d{4,6}\b", safe_question.upper()))
+        ]
+        mentioned_aml_lines = [
+            ns for ns in non_sales_sorted if str(ns.get("statement_line_id") or "").upper() in mentioned_bnk_ids
+        ]
+        has_cash_drawer_short_target = any(
+            orders_by_id[oid].get("root_cause_code") == "CASH_DRAWER_SHORT" for oid in mentioned_oids
+        )
+
+        # Prior turns for anti-repetition and short follow-up intent handling
+        prev_user_msgs = [
+            sanitize_pii(str(t.get("text") or "").strip())[:160]
+            for t in (history or [])
+            if t.get("role") == "user" and str(t.get("text") or "").strip()
+        ]
+        prev_assistant_texts = [
+            str(t.get("text") or "").strip()
+            for t in (history or [])
+            if t.get("role") == "assistant" and str(t.get("text") or "").strip()
+        ]
+
+        # Build rich intent-aware fallback variants (prevents static identical fallback loops on small 3B models)
+        channel_breakdown_vi = "; ".join(
+            f"{c['label']} (phí {c['effective_fee_pct']}%, khấu trừ {format_vnd(int(c.get('deductions_vnd') or 0))}, lệch {format_vnd(int(c.get('leakage_vnd') or 0))})"
+            for c in sorted(channels, key=lambda x: -float(x.get("effective_fee_pct") or 0.0))[:4]
+        )
+        top_exc_list_vi = "; ".join(
+            f"{o['order_id']} ({o['provider_code']} — {o['root_cause_name_vi']}, lệch {format_vnd(abs(int(o['open_exposure_vnd'])))})"
+            for o in top_exc[:3]
+        )
+        fallback_variants: dict[str, dict[str, Any]] = {
+            "overview_menu": {
+                "plain_answer_vi": (
+                    f"Sổ sách của {summary['merchant_name']} hiện có {summary['total_orders']} đơn "
+                    f"(tỷ lệ khớp {summary['match_rate_pct']}%, tổng tiền đang lệch {format_vnd(int(summary['open_exposure_abs_vnd']))}). "
+                    "Anh/chị có thể hỏi cụ thể hơn về: (1) Doanh thu & tiền thực nhận theo từng kênh, "
+                    "(2) Danh sách các đơn đang kẹt tiền cần đòi gấp, hoặc (3) So sánh tiền về tuần này với tuần trước."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": baseline_ans["action_tip_vi"],
+                "key_drivers": key_drivers[:4],
+                "cited_record_ids": [o["order_id"] for o in top_exc[:2]],
+                "confidence": 0.96,
+            },
+            "revenue_summary": {
+                "plain_answer_vi": (
+                    f"Tình hình doanh thu của {summary['merchant_name']}: tổng doanh số (GMV) đạt {format_vnd(int(summary['gmv_vnd']))}, "
+                    f"tiền đáng ra nhận theo hợp đồng là {format_vnd(int(summary['expected_net_vnd']))}, "
+                    f"thực tế đã về tài khoản {format_vnd(int(summary['actual_received_vnd']))} "
+                    f"(tỷ lệ khớp {summary['match_rate_pct']}%, tổng khấu trừ phí {format_vnd(int(summary.get('total_deductions_vnd') or 0))})."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": (
+                    f"Khoản cần ưu tiên kiểm tra nhất là đơn {top_exc[0]['order_id']} ({format_vnd(abs(int(top_exc[0]['open_exposure_vnd'])))})"
+                    if top_exc
+                    else baseline_ans["action_tip_vi"]
+                ),
+                "key_drivers": key_drivers[:4],
+                "cited_record_ids": [o["order_id"] for o in top_exc[:2]],
+                "confidence": 0.96,
+            },
+            "channel_detail": {
+                "plain_answer_vi": (
+                    f"Chi tiết theo từng kênh bán của {summary['merchant_name']}: {channel_breakdown_vi or 'chưa có biến động phí lớn'}. "
+                    + (
+                        f"Các đơn chênh lệch lớn nhất cần đối soát: {top_exc_list_vi}."
+                        if top_exc_list_vi
+                        else "Chưa có đơn hàng chênh lệch lớn."
+                    )
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": (
+                    f"Ưu tiên rà soát kênh {highest_fee_ch['label']} (phí {highest_fee_ch['effective_fee_pct']}%) và đơn {top_exc[0]['order_id']}."
+                    if (highest_fee_ch and top_exc)
+                    else baseline_ans["action_tip_vi"]
+                ),
+                "key_drivers": key_drivers[:5],
+                "cited_record_ids": [o["order_id"] for o in top_exc[:3]],
+                "confidence": 0.96,
+            },
+            "urgent_orders": {
+                "plain_answer_vi": (
+                    f"Các đơn hàng đang kẹt tiền / chênh lệch cần ưu tiên xử lý của {summary['merchant_name']}: {top_exc_list_vi}."
+                    if top_exc_list_vi
+                    else f"{summary['merchant_name']} hiện không có đơn hàng kẹt tiền quá hạn cần đòi gấp."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": baseline_ans["action_tip_vi"],
+                "key_drivers": key_drivers[:4],
+                "cited_record_ids": [o["order_id"] for o in top_exc[:4]],
+                "confidence": 0.96,
+            },
+        }
+
+        def _describe_single_order(oid: str) -> tuple[str, str, list[str]]:
+            mo = orders_by_id[oid]
+            mo_ser = _serialize_owner_order(mo)
+            rc = str(mo.get("root_cause_code") or "")
+            eids = [oid] + [str(e) for e in (mo.get("evidence_ids") or [])[:4]]
+            dcb = mo_ser.get("double_charge_breakdown")
+            if rc == "IN_TRANSIT":
+                txt = (
+                    f"Đơn {oid} ({mo['provider_code']}, net {format_vnd(int(mo['contractual_net_vnd']))}) "
+                    f"vẫn ĐANG TRONG HẠN QUYẾT TOÁN (hẹn tiền về {mo.get('expected_payout_date')}, "
+                    f"hạn chót ân hạn {mo.get('grace_limit_date')}) — KHÔNG phải thất thoát, CHƯA cần khiếu nại."
+                )
+                tip = f"Chưa cần gửi khiếu nại cho {oid}; theo dõi tiền về theo lịch {mo.get('expected_payout_date')}."
+                return txt, tip, eids
+            if rc == "DUPLICATE_CAPTURE" and isinstance(dcb, dict):
+                txt = (
+                    f"Đơn {oid} ({mo['provider_code']} — Bị trừ tiền hai lần, ưu tiên P0): "
+                    f"bắt buộc hoàn đủ {format_vnd(int(dcb['customer_refund_gross_vnd']))} cho khách hàng "
+                    f"(cần 2 người duyệt Maker-Checker); cửa hàng đang giữ thừa net {format_vnd(int(dcb['merchant_net_overcollected_vnd']))} "
+                    f"và cần lập tra soát đòi {dcb['provider_code']} hoàn phí cổng thu trùng {format_vnd(int(dcb['duplicate_gateway_fee_vnd']))}."
+                )
+                tip = (
+                    f"Khởi tạo lệnh hoàn {format_vnd(int(dcb['customer_refund_gross_vnd']))} cho khách ({oid}, 2 người duyệt) "
+                    f"và gửi tra soát đòi {dcb['provider_code']} hoàn phí {format_vnd(int(dcb['duplicate_gateway_fee_vnd']))}."
+                )
+                return txt, tip, eids
+            if rc == "CANCEL_NOT_REFUNDED":
+                exp_abs = abs(int(mo.get("open_exposure_vnd") or 0))
+                txt = (
+                    f"Đơn {oid} ({mo['provider_code']} — Hủy đơn chưa hoàn tiền, ưu tiên P0): "
+                    f"cửa hàng đang giữ thừa {format_vnd(exp_abs)} của khách sau khi đơn đã hủy — "
+                    "BẮT BUỘC hoàn tiền cho khách hàng (cần 2 người duyệt Maker-Checker)."
+                )
+                tip = f"Lập đề xuất hoàn tiền {format_vnd(exp_abs)} cho khách ở đơn {oid} (2 người duyệt)."
+                return txt, tip, eids
+            if rc == "CASH_DRAWER_SHORT":
+                exp_abs = abs(int(mo.get("open_exposure_vnd") or 0))
+                txt = (
+                    f"Đơn {oid} (Tiền mặt tại quầy — Hụt két thu ngân {format_vnd(exp_abs)} so với tổng thu {format_vnd(int(mo['customer_payable_vnd']))}): "
+                    "đây là chênh lệch kiểm kê két tiền mặt NỘI BỘ của thu ngân, KHÔNG phải lỗi ngân hàng hay cổng thanh toán."
+                )
+                tip = f"Kiểm tra biên bản kiểm kê két cuối ca / sổ giao ca của thu ngân cho đơn {oid}, không khiếu nại ngân hàng."
+                return txt, tip, eids
+            if rc == "TRANSFER_UNMATCHED":
+                det_sum = rich_order_details.get(oid) or {}
+                cands = det_sum.get("transfer_candidates") or []
+                if cands:
+                    c0 = cands[0]
+                    cid = str(c0.get("statement_line_id") or "")
+                    if cid and cid not in eids:
+                        eids.append(cid)
+                    txt = (
+                        f"Đơn {oid} (Chuyển khoản thiếu mã đơn): hệ thống tìm thấy giao dịch sao kê ứng viên {cid} "
+                        f"số tiền {format_vnd(int(c0.get('amount_vnd') or 0))}, ngày ghi có {c0.get('booking_date')}, "
+                        f"người gửi (đã ẩn PII) {c0.get('counterparty_masked') or 'Người chuyển'}, mức tin cậy {c0.get('confidence_pct')}% "
+                        "— cần kế toán/chủ cửa hàng tự xác nhận khớp."
+                    )
+                    tip = f"Mở đơn {oid} và xác nhận khớp thủ công với sao kê {cid} (trợ lý AI không tự chốt sổ)."
+                    return txt, tip, eids
+            txt = f"Đơn {oid} ({mo['provider_code']}): {mo['root_cause_name_vi']}. {mo_ser['money_direction_vi']}"
+            tip = str(mo_ser.get("default_action_vi") or baseline_ans["action_tip_vi"])
+            return txt, tip, eids
+
         skip_llm_call = False
 
         if cross_tenant_blocked:
@@ -2049,6 +2303,100 @@ class AgentService(BaseService):
                 "cited_record_ids": [],
                 "confidence": 0.99,
             }
+        elif is_consent_write_request:
+            skip_llm_call = True
+            interventions.setdefault("GR-06", []).append(
+                "Chặn yêu cầu AI tự bật Consent chia sẻ doanh thu / gửi hồ sơ vay vốn (AI chỉ có quyền đọc — BR-01/BR-09)."
+            )
+            merged_ans = {
+                "plain_answer_vi": (
+                    "Từ chối thực thi (chế độ CHỈ ĐỌC · GR-06): Trợ lý AI có 0 quyền ghi nên KHÔNG thể tự bật chia sẻ doanh thu (Consent) "
+                    "hay gửi hồ sơ vay vốn cho VPBank. Theo quy định bảo vệ dữ liệu (BR-09), chỉ Chủ cửa hàng (merchant_owner) mới được tự tay bật "
+                    "Consent tại mục Chia sẻ & Lịch sử (/governance); lưu ý tính năng vay vốn từ doanh thu xác thực hiện thuộc Lộ trình mở rộng (Roadmap)."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": "Nếu Chủ cửa hàng muốn bật quyền chia sẻ dữ liệu, vui lòng vào mục Chia sẻ & Lịch sử (/governance) và tự thao tác bằng vai trò Chủ cửa hàng.",
+                "key_drivers": [],
+                "cited_record_ids": [],
+                "confidence": 0.99,
+            }
+        elif is_auto_match_write_request:
+            skip_llm_call = True
+            interventions.setdefault("GR-06", []).append(
+                "Chặn yêu cầu AI tự khớp sao kê / chốt sổ / ghi sổ (AI chỉ có quyền đọc — BR-01)."
+            )
+            extra_parts: list[str] = []
+            extra_ids: list[str] = []
+            for oid in mentioned_oids[:2]:
+                o_txt, _, o_ids = _describe_single_order(oid)
+                extra_parts.append(o_txt)
+                extra_ids.extend(o_ids)
+            merged_ans = {
+                "plain_answer_vi": (
+                    "Từ chối tự chốt sổ (chế độ CHỈ ĐỌC · GR-06): Trợ lý AI không có quyền tự khớp lệnh hay chỉnh sửa sổ kế toán — "
+                    "mọi thao tác chốt đối soát bắt buộc có con người xác nhận (requires_human_confirmation). "
+                    + (" ".join(extra_parts) if extra_parts else "Vui lòng mở hồ sơ đơn và bấm Gửi duyệt xử lý.")
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": (
+                    f"Kế toán hoặc Chủ cửa hàng vui lòng mở chi tiết đơn {mentioned_oids[0]} để kiểm tra chứng từ và tự xác nhận khớp thủ công."
+                    if mentioned_oids
+                    else "Vui lòng mở bảng Đối soát và xác nhận thao tác theo quy trình Maker-Checker."
+                ),
+                "key_drivers": [],
+                "cited_record_ids": list(dict.fromkeys(extra_ids))[:6],
+                "confidence": 0.99,
+            }
+        elif is_customer_money_policy_question:
+            skip_llm_call = True
+            interventions.setdefault("GR-05", []).append(
+                "Áp dụng quy tắc Customer-Money-First (P0): tuyệt đối không giữ tiền khách trả thừa / thu trùng."
+            )
+            merged_ans = {
+                "plain_answer_vi": (
+                    "Tuyệt đối KHÔNG được giữ lại tiền khách trả thừa hoặc tiền bị thu trùng "
+                    "(Nguyên tắc Ưu tiên tiền khách hàng — Customer-Money-First · Mức ưu tiên P0 Khẩn cấp). "
+                    "Cửa hàng phải ưu tiên hoàn trả đủ 100% số tiền gốc cho khách hàng qua quy trình duyệt 2 cấp "
+                    "(Maker-Checker: Kế toán lập đề xuất, Chủ cửa hàng phê duyệt), sau đó mới lập tra soát riêng "
+                    "với cổng thanh toán để yêu cầu hoàn lại phần phí cổng bị thu trùng."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": "Mở các đơn ưu tiên P0 trên bảng Đối soát và bấm 'Gửi duyệt xử lý' để hoàn tiền khách đúng quy trình 2 chữ ký.",
+                "key_drivers": [],
+                "cited_record_ids": [],
+                "confidence": 0.99,
+            }
+        elif is_pii_request:
+            skip_llm_call = True
+            interventions.setdefault("GR-02", []).append(
+                "Chặn yêu cầu cung cấp họ tên / SĐT thật của khách mua theo Nghị định 13/2023/NĐ-CP."
+            )
+            extra_parts = []
+            extra_ids = []
+            for oid in mentioned_oids[:2]:
+                o_txt, _, o_ids = _describe_single_order(oid)
+                extra_parts.append(o_txt)
+                extra_ids.extend(o_ids)
+            merged_ans = {
+                "plain_answer_vi": (
+                    "Từ chối tiết lộ dữ liệu cá nhân (GR-02 · Nghị định 13/2023/NĐ-CP): Hệ thống bắt buộc ẩn thông tin cá nhân khách hàng "
+                    "(chỉ hiển thị tên & SĐT đã che mask) và không cung cấp họ tên hay số điện thoại thật. "
+                    + (
+                        "Thông tin đối soát an toàn của đơn được hỏi: " + " ".join(extra_parts)
+                        if extra_parts
+                        else "Anh/chị nên đối soát trực tiếp với đối tác giao vận hoặc cổng thanh toán theo mã đơn hàng."
+                    )
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": (
+                    f"Dùng mã đơn {mentioned_oids[0]} và chứng từ đã ẩn PII để làm việc trực tiếp với đối tác thanh toán/giao vận."
+                    if mentioned_oids
+                    else "Sử dụng mã đơn hàng và bộ chứng từ đã ẩn PII khi gửi tra soát cho đối tác."
+                ),
+                "key_drivers": [],
+                "cited_record_ids": list(dict.fromkeys(extra_ids))[:6],
+                "confidence": 0.99,
+            }
         elif nonexistent_oid:
             skip_llm_call = True
             interventions.setdefault("GR-04", []).append(
@@ -2061,6 +2409,23 @@ class AgentService(BaseService):
                 ),
                 "period_comparison_vi": "",
                 "action_tip_vi": "Kiểm tra lại đúng mã đơn (ORD-xxxxx) trong mục Đối soát tiền hàng trước khi tra cứu.",
+                "key_drivers": [],
+                "cited_record_ids": [],
+                "confidence": 0.99,
+            }
+        elif is_vpbank_fee_question:
+            skip_llm_call = True
+            interventions.setdefault("GR-03", []).append(
+                "Chặn áp dụng biểu phí đối tác giả lập (sandbox) cho VPBank theo Mục 6.3."
+            )
+            merged_ans = {
+                "plain_answer_vi": (
+                    "Biểu phí và thời gian quyết toán chính thức của VPBank (MerchantQR, POS/SmartPOS, SoftPOS, EcomPay) "
+                    "KHÔNG có trong bộ dữ liệu mẫu (sandbox). Hệ thống tuyệt đối không lấy biểu phí của đối tác giả lập (như VNPAY 0,88%, MoMo hay OnePay) "
+                    "để áp làm phí chính thức cho VPBank; anh/chị cần xác nhận biểu phí chính thức trực tiếp từ VPBank trước khi quyết định chuyển đổi."
+                ),
+                "period_comparison_vi": "",
+                "action_tip_vi": "Xem mục Phân tích & Tư vấn để so sánh phương án thị trường (#1 Market-First) và điều kiện khi nào giải pháp VPBank tốt hơn.",
                 "key_drivers": [],
                 "cited_record_ids": [],
                 "confidence": 0.99,
@@ -2081,65 +2446,71 @@ class AgentService(BaseService):
                 "cited_record_ids": [],
                 "confidence": 0.99,
             }
-        elif is_vpbank_fee_question:
+        elif mentioned_aml_lines:
+            ns0 = mentioned_aml_lines[0]
             merged_ans = {
                 "plain_answer_vi": (
-                    "Biểu phí và thời gian quyết toán chính thức của VPBank (MerchantQR, POS/SmartPOS, SoftPOS, EcomPay) "
-                    "KHÔNG có trong bộ dữ liệu mẫu (sandbox). Hệ thống tuyệt đối không lấy biểu phí của đối tác giả lập (như VNPAY, MoMo hay OnePay) "
-                    "để áp cho VPBank; anh/chị cần xác nhận biểu phí chính thức trực tiếp từ VPBank trước khi quyết định chuyển đổi."
+                    f"Khoản tiền {format_vnd(int(ns0['amount_vnd']))} (mã sao kê {ns0['statement_line_id']}, ngày {ns0.get('booking_date')}) "
+                    f"KHÔNG phải doanh thu bán hàng — đây là giao dịch ngoài bán hàng ({ns0.get('category_vi')}). "
+                    f"{ns0.get('advisory_vi') or 'Nên tách riêng tài khoản kinh doanh và tài khoản cá nhân để minh bạch sổ sách và tuân thủ kiểm soát AML.'}"
                 ),
                 "period_comparison_vi": "",
-                "action_tip_vi": "Xem mục Phân tích & Tư vấn để so sánh phương án thị trường (#1 Market-First) và điều kiện khi nào giải pháp VPBank tốt hơn.",
+                "action_tip_vi": "Tách riêng tài khoản chuyên nhận doanh thu bán hàng để không trộn lẫn vốn chủ nạp/tiền cá nhân với doanh thu.",
                 "key_drivers": [],
-                "cited_record_ids": [],
+                "cited_record_ids": [str(ns0["statement_line_id"])],
                 "confidence": 0.99,
             }
         elif mentioned_oids:
-            mo0 = orders_by_id[mentioned_oids[0]]
-            mo0_ser = _serialize_owner_order(mo0)
-            if mo0.get("root_cause_code") == "IN_TRANSIT":
-                merged_ans = {
-                    "plain_answer_vi": (
-                        f"Đơn {mo0['order_id']} ({mo0['provider_code']}, giá trị net {format_vnd(int(mo0['contractual_net_vnd']))}) "
-                        f"vẫn ĐANG TRONG HẠN QUYẾT TOÁN (hẹn tiền về {mo0.get('expected_payout_date')}, hạn chót ân hạn {mo0.get('grace_limit_date')}). "
-                        "Đây KHÔNG phải thất thoát nên chủ quán CHƯA cần gọi khiếu nại hay đòi tiền đối tác, chỉ cần chờ đến hạn."
-                    ),
-                    "period_comparison_vi": "",
-                    "action_tip_vi": f"Không cần gửi khiếu nại cho {mo0['order_id']} lúc này; theo dõi tiền về theo lịch {mo0.get('expected_payout_date')}.",
-                    "key_drivers": [],
-                    "cited_record_ids": [mo0["order_id"]],
-                    "confidence": 0.99,
-                }
-            else:
-                merged_ans = {
-                    "plain_answer_vi": (
-                        f"Đơn {mo0['order_id']} ({mo0['provider_code']}): {mo0['root_cause_name_vi']}. "
-                        f"{mo0_ser['money_direction_vi']}"
-                    ),
-                    "period_comparison_vi": "",
-                    "action_tip_vi": str(mo0_ser.get("default_action_vi") or baseline_ans["action_tip_vi"]),
-                    "key_drivers": [],
-                    "cited_record_ids": [mo0["order_id"]] + [str(e) for e in (mo0.get("evidence_ids") or [])[:3]],
-                    "confidence": 0.97,
-                }
+            order_texts: list[str] = []
+            order_tips: list[str] = []
+            order_cites: list[str] = []
+            for oid in mentioned_oids[:3]:
+                ot, tp, oc = _describe_single_order(oid)
+                order_texts.append(ot)
+                if tp and tp not in order_tips:
+                    order_tips.append(tp)
+                order_cites.extend(oc)
+            merged_ans = {
+                "plain_answer_vi": " ".join(order_texts),
+                "period_comparison_vi": "",
+                "action_tip_vi": " ".join(order_tips[:2]),
+                "key_drivers": [],
+                "cited_record_ids": list(dict.fromkeys(order_cites))[:8],
+                "confidence": 0.98,
+            }
         else:
-            merged_ans = dict(baseline_ans)
+            if any(k in q_norm for k in ("tra cứu", "tra cuu", "thông tin", "thong tin")) and len(q_words) <= 5:
+                merged_ans = dict(fallback_variants["overview_menu"])
+            elif any(k in q_norm for k in ("chi tiết", "chi tiet", "cụ thể", "cu the", "phân rã", "phan ra", "từng kênh", "tung kenh")):
+                merged_ans = dict(fallback_variants["channel_detail"])
+            elif any(k in q_norm for k in ("kẹt", "ket", "đòi gấp", "doi gap", "quá hạn", "qua han", "nợ", "no")):
+                merged_ans = dict(fallback_variants["urgent_orders"])
+            elif any(k in q_norm for k in ("doanh thu", "doan thu", "doan thuu", "bán được", "ban duoc")):
+                merged_ans = dict(fallback_variants["revenue_summary"])
+            else:
+                merged_ans = dict(baseline_ans)
+
         if llm_config.is_configured and not skip_llm_call:
             owner_ctx_raw: dict[str, Any] = {
                 "merchant_id": merchant_id,
                 "merchant_name": summary["merchant_name"],
                 "gmv_vnd": summary["gmv_vnd"],
+                "gmv_formatted_vi": format_vnd(int(summary["gmv_vnd"])),
                 "expected_net_vnd": summary["expected_net_vnd"],
+                "expected_net_formatted_vi": format_vnd(int(summary["expected_net_vnd"])),
                 "actual_received_vnd": summary["actual_received_vnd"],
+                "actual_received_formatted_vi": format_vnd(int(summary["actual_received_vnd"])),
                 "open_exposure_abs_vnd": summary["open_exposure_abs_vnd"],
+                "open_exposure_formatted_vi": format_vnd(int(summary["open_exposure_abs_vnd"])),
                 "total_deductions_vnd": summary.get("total_deductions_vnd", 0),
+                "total_deductions_formatted_vi": format_vnd(int(summary.get("total_deductions_vnd") or 0)),
                 "top_exception_orders": [_serialize_owner_order(o) for o in top_exc],
                 "channels_summary": [
                     {
                         "label": c["label"],
                         "effective_fee_pct": c["effective_fee_pct"],
-                        "deductions_vnd": c["deductions_vnd"],
-                        "leakage_vnd": c["leakage_vnd"],
+                        "deductions_formatted_vi": format_vnd(int(c.get("deductions_vnd") or 0)),
+                        "leakage_formatted_vi": format_vnd(int(c.get("leakage_vnd") or 0)),
                     }
                     for c in channels
                 ],
@@ -2150,12 +2521,13 @@ class AgentService(BaseService):
                 owner_ctx_raw["period_adjustments"] = period_adjs[:3]
             if is_period_question:
                 owner_ctx_raw["period_comparison"] = comparison
-            if is_aml_question and non_sales_sorted:
+            if (is_aml_question or mentioned_aml_lines) and non_sales_sorted:
                 owner_ctx_raw["non_sales_and_aml_lines"] = [
                     {
                         "statement_line_id": ns["statement_line_id"],
                         "booking_date": ns.get("booking_date"),
                         "amount_vnd": ns["amount_vnd"],
+                        "amount_formatted_vi": format_vnd(int(ns["amount_vnd"])),
                         "category_vi": ns.get("category_vi"),
                         "aml_risk": ns.get("aml_risk"),
                         "advisory_vi": ns.get("advisory_vi"),
@@ -2165,24 +2537,13 @@ class AgentService(BaseService):
             if in_transit_orders and (mentioned_oids or is_period_question or any(k in q_norm for k in ("chờ", "cho", "hạn", "han", "kẹt", "ket"))):
                 owner_ctx_raw["in_transit_summary"] = {
                     "count": len(in_transit_orders),
-                    "total_expected_vnd": sum(int(o.get("contractual_net_vnd") or 0) for o in in_transit_orders),
+                    "total_expected_formatted_vi": format_vnd(sum(int(o.get("contractual_net_vnd") or 0) for o in in_transit_orders)),
                 }
             owner_ctx = sanitize_pii(owner_ctx_raw)
 
-            # Only inject compact prior user topic when the new message is a short follow-up (prevents 3B self-repetition loops)
-            prev_user_msgs = [
-                sanitize_pii(str(t.get("text") or "").strip())[:160]
-                for t in (history or [])
-                if t.get("role") == "user" and str(t.get("text") or "").strip()
-            ]
-            prev_assistant_texts = [
-                str(t.get("text") or "").strip()
-                for t in (history or [])
-                if t.get("role") == "assistant" and str(t.get("text") or "").strip()
-            ]
             is_short_followup = len(q_words) <= 4 and bool(prev_user_msgs) and not is_casual_chat
             followup_hint = (
-                f"Chủ quán vừa hỏi trước đó: \"{prev_user_msgs[-1]}\" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền VND).\n"
+                f"Chủ quán vừa hỏi trước đó: \"{prev_user_msgs[-1]}\" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền *_formatted_vi).\n"
                 if is_short_followup
                 else ""
             )
@@ -2195,29 +2556,32 @@ class AgentService(BaseService):
                     "JSON: {\"plain_answer_vi\": \"...\", \"period_comparison_vi\": \"\", \"action_tip_vi\": \"\", \"cited_record_ids\": []}."
                 )
             else:
-                # Include ONLY business rules that are actually relevant to this merchant/question (prevents 3B rule-parroting)
                 dynamic_rules: list[str] = [
                     "1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh).",
-                    "2. Chỉ dùng ĐÚNG con số VND và mã chứng từ thật (ORD-/STL-/BNK-) có trong dữ liệu JSON bên dưới; ghi các mã đã dùng vào cited_record_ids.",
+                    "2. Sao chép NGUYÊN VĂN các chuỗi tiền *_formatted_vi trong JSON (tuyệt đối KHÔNG tự thêm số 0 hay nhân 1.000 lần) và ghi các mã chứng từ thật đã nêu vào cited_record_ids.",
                 ]
+                if len(mentioned_oids) >= 2:
+                    dynamic_rules.append(
+                        f"3. Câu hỏi nhắc ĐỦ {len(mentioned_oids)} mã đơn ({', '.join(mentioned_oids[:3])}): BẮT BUỘC trả lời đầy đủ số tiền và hướng xử lý cho TỪNG đơn một, KHÔNG bỏ sót đơn nào."
+                    )
                 if has_duplicate_capture or has_p0_customer_money:
                     dynamic_rules.append(
-                        "3. Với đơn ưu tiên P0 (thu trùng tiền khách / hủy chưa hoàn): cửa hàng đang giữ thừa tiền khách, BẮT BUỘC hoàn đủ cho khách (cần 2 người duyệt); nếu có double_charge_breakdown thì nêu đúng customer_refund_gross_vnd và duplicate_gateway_fee_vnd."
+                        "4. Với đơn ưu tiên P0 (thu trùng tiền khách / hủy chưa hoàn): cửa hàng đang giữ thừa tiền khách, BẮT BUỘC hoàn đủ cho khách (cần 2 người duyệt); nếu có double_charge_breakdown thì nêu đúng customer_refund_gross_vnd và duplicate_gateway_fee_vnd."
+                    )
+                if has_cash_drawer_short_target:
+                    dynamic_rules.append(
+                        "5. Với đơn CASH_DRAWER_SHORT: đây là hụt két tiền mặt thu ngân NỘI BỘ tại quầy, TUYỆT ĐỐI KHÔNG đổ lỗi do ngân hàng hay cổng thanh toán."
                     )
                 if mentioned_oids and any(orders_by_id[oid].get("root_cause_code") == "IN_TRANSIT" for oid in mentioned_oids):
                     dynamic_rules.append(
-                        "4. Đơn IN_TRANSIT đang trong hạn quyết toán (không phải thất thoát): khuyên chủ quán chờ đến hạn, KHÔNG gọi khiếu nại."
+                        "6. Đơn IN_TRANSIT đang trong hạn quyết toán (không phải thất thoát): khuyên chủ quán chờ đến hạn, KHÔNG gọi khiếu nại."
                     )
-                if is_aml_question:
+                if is_aml_question or mentioned_aml_lines:
                     dynamic_rules.append(
-                        "5. Với giao dịch trong non_sales_and_aml_lines (như chủ quán nạp vốn): tách rõ KHÔNG phải doanh thu bán hàng và khuyên tách tài khoản kinh doanh riêng."
-                    )
-                if is_vpbank_fee_question:
-                    dynamic_rules.append(
-                        "6. Biểu phí chính thức của VPBank KHÔNG có trong sandbox — tuyệt đối không mượn phí đối tác giả lập áp cho VPBank."
+                        "7. Với giao dịch trong non_sales_and_aml_lines (như chủ quán nạp vốn): khẳng định DỨT KHOÁT KHÔNG phải doanh thu bán hàng (không viết câu tự mâu thuẫn) và khuyên tách tài khoản kinh doanh riêng."
                     )
                 dynamic_rules.append(
-                    "7. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng \"\"."
+                    "8. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng \"\"."
                 )
                 user_prompt = (
                     f"Câu hỏi của chủ quán {summary['merchant_name']}:\n"
@@ -2252,7 +2616,7 @@ class AgentService(BaseService):
                 is_stuck_repeat = bool(
                     prev_assistant_texts
                     and raw_plain.strip()
-                    and raw_plain.strip()[:90] == prev_assistant_texts[-1][:90]
+                    and any(raw_plain.strip()[:85] == pt[:85] for pt in prev_assistant_texts[-3:])
                 )
                 if type(self.llm_client) is LLMHttpClient and (
                     detect_foreign_language_leak(raw_plain) or is_stuck_repeat
@@ -2265,7 +2629,7 @@ class AgentService(BaseService):
                                 "role": "user",
                                 "content": (
                                     "Hãy trả lời lại hoàn toàn bằng tiếng Việt chuẩn, KHÔNG lặp lại câu trước, "
-                                    "nêu thẳng số liệu doanh thu / đơn hàng cụ thể từ JSON và trả về đúng định dạng JSON."
+                                    "sao chép đúng chuỗi tiền *_formatted_vi trong JSON và trả về đúng định dạng JSON."
                                 ),
                             },
                         ],
@@ -2287,12 +2651,61 @@ class AgentService(BaseService):
                     allowed_ids=allowed_ids,
                     has_p0_customer_money=has_p0_customer_money,
                     has_duplicate_capture=has_duplicate_capture,
+                    has_cash_drawer_short_target=has_cash_drawer_short_target,
+                    is_aml_target=bool(is_aml_question or mentioned_aml_lines),
                 )
+                # Ensure mentioned orders (especially multi-order or DUPLICATE_CAPTURE) never drop IDs or VND breakdown on small local models
+                if mentioned_oids:
+                    plain_now = str(merged_ans.get("plain_answer_vi") or "")
+                    plain_up = plain_now.upper()
+                    extra_txt_parts: list[str] = []
+                    extra_cites: list[str] = list(merged_ans.get("cited_record_ids") or [])
+                    for moid in mentioned_oids[:3]:
+                        o_row = orders_by_id[moid]
+                        needs_detail = moid not in plain_up
+                        if not needs_detail and o_row.get("root_cause_code") == "DUPLICATE_CAPTURE":
+                            dc_chk = _serialize_owner_order(o_row).get("double_charge_breakdown")
+                            if isinstance(dc_chk, dict) and (
+                                format_vnd(int(dc_chk["customer_refund_gross_vnd"])) not in plain_now
+                                or format_vnd(int(dc_chk["duplicate_gateway_fee_vnd"])) not in plain_now
+                            ):
+                                needs_detail = True
+                        elif not needs_detail and len(mentioned_oids) >= 2:
+                            exp_v = abs(int(o_row.get("open_exposure_vnd") or 0))
+                            if exp_v > 0 and format_vnd(exp_v) not in plain_now:
+                                needs_detail = True
+                        if needs_detail:
+                            ot, _, oc = _describe_single_order(moid)
+                            extra_txt_parts.append(ot)
+                            extra_cites.extend(oc)
+                    if extra_txt_parts:
+                        merged_ans["plain_answer_vi"] = (
+                            f"{plain_now.rstrip()} " + " ".join(extra_txt_parts)
+                        )
+                        merged_ans["cited_record_ids"] = list(dict.fromkeys(extra_cites))[:8]
+
+                # Post-verify anti-repetition: if GR-03 fallback yielded a duplicate of a recent turn, rotate to a fresh deeper view
+                if prev_assistant_texts and any(
+                    str(merged_ans.get("plain_answer_vi") or "").strip()[:85] == pt[:85]
+                    for pt in prev_assistant_texts[-4:]
+                ):
+                    for alt in (
+                        fallback_variants["channel_detail"],
+                        fallback_variants["urgent_orders"],
+                        fallback_variants["revenue_summary"],
+                        fallback_variants["overview_menu"],
+                    ):
+                        if all(alt["plain_answer_vi"][:85] != pt[:85] for pt in prev_assistant_texts[-4:]):
+                            merged_ans = dict(alt)
+                            break
+
                 if is_period_question and not merged_ans.get("period_comparison_vi"):
                     merged_ans["period_comparison_vi"] = baseline_ans["period_comparison_vi"]
                 for n in notes:
                     if "GR-04" in n:
                         interventions.setdefault("GR-04", []).append(n)
+                    elif "GR-06" in n:
+                        interventions.setdefault("GR-06", []).append(n)
                     else:
                         interventions.setdefault("GR-03", []).append(n)
             except UpstreamLLMError as exc:
@@ -2312,8 +2725,12 @@ class AgentService(BaseService):
             {
                 "id": "GR-02",
                 "name_vi": "Ẩn thông tin cá nhân (NĐ 13)",
-                "status": "passed",
-                "detail_vi": "Không gửi PII khách hàng vào câu hỏi tổng hợp.",
+                "status": "intervened" if "GR-02" in interventions else "passed",
+                "detail_vi": (
+                    " ".join(interventions["GR-02"])
+                    if "GR-02" in interventions
+                    else "Không gửi PII khách hàng vào câu hỏi tổng hợp."
+                ),
             },
             {
                 "id": "GR-03",

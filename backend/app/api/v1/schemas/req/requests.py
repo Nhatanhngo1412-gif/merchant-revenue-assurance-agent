@@ -53,7 +53,7 @@ class DecideApprovalRequest(BaseModel):
 
 
 class CloseApprovalRequest(BaseModel):
-    proof_ref: str = Field(min_length=1, max_length=120)
+    proof_ref: str = Field(default="", max_length=120)
 
 
 class UpdateConsentRequest(BaseModel):

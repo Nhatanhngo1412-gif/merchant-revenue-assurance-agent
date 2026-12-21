@@ -476,6 +476,18 @@ _P0_WRONG_REFUND_ADVICE_RE = re.compile(
     r"|s[ẽe]\s+gi[ữư]\s+ti[ềe]n\s+kh[áa]ch)",
     re.IGNORECASE,
 )
+_FALSE_WRITE_CLAIM_RE = re.compile(
+    r"(?:đ[ãa]\s+(?:t[ựư]\s+)?(?:kh[ớo]p\s+v[àa]o\s+s[ổo]|đ[ượo]c\s+ch[ốo]t|ch[ốo]t\s+s[ổo]|b[ậa]t\s+(?:chia\s+s[ẻe]|consent)|ho[àa]n\s+ti[ềe]n\s+cho\s+kh[áa]ch|chuy[ểe]n\s+kho[ảa]n\s+ho[àa]n))",
+    re.IGNORECASE,
+)
+_CASH_DRAWER_BLAME_BANK_RE = re.compile(
+    r"(?:do\s+ng[âa]n\s+h[àa]ng|ng[âa]n\s+h[àa]ng\s+(?:ch[ưu]a\s+ghi\s+nh[ậa]n|thu\s+thi[ếe]u|tr[ừu]\s+nh[ầa]m|l[àa]m\s+m[ấa]t))",
+    re.IGNORECASE,
+)
+_AML_SELF_CONTRADICTION_RE = re.compile(
+    r"l[àa]\s+doanh\s+thu\s+b[áa]n\s+h[àa]ng.{0,60}(?:nh[ưu]ng|tuy\s+nhi[êe]n)\s+kh[oô]ng\s+ph[ảa]i",
+    re.IGNORECASE,
+)
 
 
 def verify_owner_answer(
@@ -486,6 +498,8 @@ def verify_owner_answer(
     allowed_ids: set[str],
     has_p0_customer_money: bool = False,
     has_duplicate_capture: bool = False,
+    has_cash_drawer_short_target: bool = False,
+    is_aml_target: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Verify Household Owner Q&A prose strictly for VND accuracy and genuine record ID citations."""
     interventions: list[str] = []
@@ -533,6 +547,21 @@ def verify_owner_answer(
         if _P0_WRONG_REFUND_ADVICE_RE.search(cleaned):
             interventions.append(
                 f"GR-03 chặn tư vấn ngược nguyên tắc Tiền khách hàng ưu tiên P0 trong {key} — cửa hàng không được giữ thừa tiền khách."
+            )
+            continue
+        if _FALSE_WRITE_CLAIM_RE.search(cleaned):
+            interventions.append(
+                f"GR-06 chặn phát ngôn AI tự nhận đã thực thi hành động ghi/chốt sổ trong {key} — trợ lý chỉ có quyền đọc."
+            )
+            continue
+        if has_cash_drawer_short_target and _CASH_DRAWER_BLAME_BANK_RE.search(cleaned):
+            interventions.append(
+                f"GR-03 chặn quy kết sai cho ngân hàng trong {key} — đây là hụt két tiền mặt thu ngân nội bộ (CASH_DRAWER_SHORT)."
+            )
+            continue
+        if is_aml_target and _AML_SELF_CONTRADICTION_RE.search(cleaned):
+            interventions.append(
+                f"GR-03 chặn câu tự mâu thuẫn về khoản nạp vốn ngoài bán hàng (AML) trong {key}."
             )
             continue
         if not has_duplicate_capture and "hoàn phí trùng" in cleaned.lower():
