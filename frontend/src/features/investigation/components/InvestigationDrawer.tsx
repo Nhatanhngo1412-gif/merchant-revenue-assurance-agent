@@ -224,6 +224,42 @@ export function InvestigationDrawer({
                 </div>
               </div>
 
+              {summary.double_charge_breakdown ? (
+                <div
+                  className="rg-attention-card"
+                  style={{
+                    marginTop: 2,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    fontSize: 12.5,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <strong style={{ color: "var(--prio-p0-fg)" }}>
+                    ⚠ Tách rõ 3 khoản tiền thu trùng (Tiền khách hàng ưu tiên P0 · Bắt buộc 2 người duyệt):
+                  </strong>
+                  <span>
+                    • Hoàn lại khách hàng (bắt buộc đủ gốc):{" "}
+                    <strong className="mono">
+                      {formatVnd(summary.double_charge_breakdown.customer_refund_gross_vnd, locale)}
+                    </strong>{" "}
+                    · Cửa hàng đang giữ thừa net:{" "}
+                    <strong className="mono">
+                      {formatVnd(summary.double_charge_breakdown.merchant_net_overcollected_vnd, locale)}
+                    </strong>{" "}
+                    · Phí cổng thu trùng cần đòi {summary.double_charge_breakdown.provider_code}:{" "}
+                    <strong className="mono">
+                      {formatVnd(summary.double_charge_breakdown.duplicate_gateway_fee_vnd, locale)}
+                    </strong>
+                  </span>
+                  <span style={{ color: "var(--fg-secondary)", fontSize: 12 }}>
+                    {summary.double_charge_breakdown.fee_responsibility_note_vi}
+                  </span>
+                </div>
+              ) : null}
+
               {detailQuery.data?.money_timeline ? (
                 <div className="flow-stepper" aria-label="Dòng tiền 5 chặng">
                   {detailQuery.data.money_timeline.map((st) => (
@@ -260,7 +296,8 @@ export function InvestigationDrawer({
                     <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
                     Trợ lý AI tra cứu chứng từ
                   </h3>
-                  {investigation ? (
+
+                {investigation ? (
                     <span
                       className={`prio-badge ${investigation.ai_mode === "live_tool_calling" ? "prio-P4" : "prio-P3"}`}
                     >
@@ -292,6 +329,29 @@ export function InvestigationDrawer({
                   </button>
                 </div>
 
+                {investigateMutation.isPending ? (
+                  <div className="rg-analyzing-card" role="status">
+                    <div className="rg-typing-header">
+                      <span className="rg-typing-dots" aria-hidden="true">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      <span>
+                        Đang chạy 8 công cụ đọc chứng từ & 6 chốt kiểm soát cho đơn {orderId}…
+                      </span>
+                    </div>
+                    <div className="rg-shimmer-track" aria-hidden="true">
+                      <div className="rg-shimmer-bar" />
+                    </div>
+                    <div className="rg-analyzing-steps">
+                      <span>1. Ẩn PII & khóa 1 cửa hàng</span>
+                      <span>→ 2. Tra hợp đồng, thanh toán, sao kê</span>
+                      <span>→ 3. Hậu kiểm số tiền VND & mã chứng từ</span>
+                    </div>
+                  </div>
+                ) : null}
+
                 {investigation ? (
                   <>
                     {investigation.llm_metadata.fallback_reason ? (
@@ -322,18 +382,9 @@ export function InvestigationDrawer({
                       </div>
 
                       {investigation.double_charge_breakdown ? (
-                        <div
-                          style={{
-                            marginTop: 4,
-                            padding: "8px 10px",
-                            borderRadius: 6,
-                            border: "1px solid var(--prio-p0-fg)",
-                            background: "var(--bg-surface)",
-                            fontSize: 12,
-                          }}
-                        >
+                        <div className="rg-attention-box is-danger" style={{ marginTop: 4, fontSize: 12 }}>
                           <strong style={{ color: "var(--prio-p0-fg)" }}>
-                            Tách rõ hoàn tiền giao dịch trừ trùng (Double Charge):
+                            CHÚ Ý · Tách rõ hoàn tiền giao dịch trừ trùng (Double Charge):
                           </strong>
                           <div style={{ marginTop: 3 }}>
                             Hoàn đủ cho khách:{" "}
@@ -449,17 +500,8 @@ export function InvestigationDrawer({
                           {investigation.guardrail_checks.map((g) => (
                             <span
                               key={g.id}
-                              className="guardrail-pill"
+                              className={`guardrail-pill${g.status === "intervened" ? " rg-guardrail-alert-pill" : ""}`}
                               title={g.detail_vi}
-                              style={
-                                g.status === "intervened"
-                                  ? {
-                                      borderColor: "var(--prio-p0-fg)",
-                                      color: "var(--prio-p0-fg)",
-                                      fontWeight: 600,
-                                    }
-                                  : undefined
-                              }
                             >
                               <ShieldCheck size={12} aria-hidden="true" />
                               {g.id}: {g.name_vi} ·{" "}
@@ -613,33 +655,35 @@ export function InvestigationDrawer({
           ) : null}
         </div>
 
-        <footer className="drawer-footer">
-          {summary && !summary.is_exception ? (
-            <button type="button" className="btn btn-has-icon" disabled>
-              <Lock size={14} aria-hidden="true" />
-              {t("drawerNoActionLocked")}
-            </button>
-          ) : (
+        {summary ? (
+          <footer className="drawer-footer">
+            {!summary.is_exception ? (
+              <button type="button" className="btn btn-has-icon" disabled>
+                <Lock size={14} aria-hidden="true" />
+                {t("drawerNoActionLocked")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={investigateMutation.isPending}
+                onClick={() => void handleRunAgent(true)}
+              >
+                {t("drawerCreateProposal")}
+              </button>
+            )}
+
             <button
               type="button"
-              className="btn btn-primary"
-              disabled={!summary || investigateMutation.isPending}
-              onClick={() => void handleRunAgent(true)}
+              className="btn btn-has-icon"
+              disabled={exportMutation.isPending}
+              onClick={() => void handleDownloadPack()}
             >
-              {t("drawerCreateProposal")}
+              <Download size={14} aria-hidden="true" />
+              {t("drawerExportPack")}
             </button>
-          )}
-
-          <button
-            type="button"
-            className="btn btn-has-icon"
-            disabled={exportMutation.isPending}
-            onClick={() => void handleDownloadPack()}
-          >
-            <Download size={14} aria-hidden="true" />
-            {t("drawerExportPack")}
-          </button>
-        </footer>
+          </footer>
+        ) : null}
       </div>
     </dialog>
   );

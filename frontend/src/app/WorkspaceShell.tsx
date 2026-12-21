@@ -12,6 +12,7 @@ import { useMemo } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAgentSpec } from "../features/agent-settings/hooks";
 import { useApprovals } from "../features/approvals/hooks";
+import { RevGuardAssistantDock } from "../features/reconciliation/components/RevGuardAssistantDock";
 import { useMerchantDirectory } from "../features/reconciliation/hooks";
 import { useAgentConfig } from "../providers/AgentConfigProvider";
 import { useI18n } from "../providers/I18nProvider";
@@ -79,6 +80,10 @@ export function WorkspaceShell() {
 
   const shortActor = getShortActorName(session.actorName);
   const initials = getInitials(session.actorName);
+  const currentMerchantName =
+    merchantList?.find((m) => m.merchant_id === session.merchantId)?.merchant_name ??
+    session.merchantId;
+  const activeSpecModel = String(agentSpecQuery.data?.model_parameters?.active_model ?? "");
 
   return (
     <div className="app-shell">
@@ -233,6 +238,13 @@ export function WorkspaceShell() {
       <main className="workspace-main">
         <Outlet />
       </main>
+
+      <RevGuardAssistantDock
+        merchantId={session.merchantId}
+        merchantName={currentMerchantName}
+        isLiveConfigured={effectiveLive}
+        activeModel={activeSpecModel}
+      />
     </div>
   );
 }

@@ -59,6 +59,37 @@ export function buildRequestHeaders(
   return headers;
 }
 
+function formatApiErrorDetail(detail: unknown): string | null {
+  if (typeof detail === "string" && detail.trim()) return detail.trim();
+  if (Array.isArray(detail) && detail.length > 0) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown[]; msg?: string };
+          const field = Array.isArray(rec.loc) ? String(rec.loc[rec.loc.length - 1] ?? "") : "";
+          if (field === "proof_ref") {
+            return "Vui lòng nhập mã chứng từ (ví dụ: BNK-REF-001) trước khi đóng hồ sơ.";
+          }
+          if (field === "question") {
+            return "Câu hỏi cần tối thiểu 2 ký tự.";
+          }
+          if (typeof rec.msg === "string" && rec.msg.trim()) {
+            return field ? `${field}: ${rec.msg}` : rec.msg;
+          }
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join(" · ");
+  }
+  if (detail && typeof detail === "object") {
+    const rec = detail as { message?: string };
+    if (typeof rec.message === "string" && rec.message.trim()) return rec.message.trim();
+  }
+  return null;
+}
+
 export async function apiRequest<T>(
   path: string,
   schema: ZodType<T>,
@@ -85,11 +116,16 @@ export async function apiRequest<T>(
     let errMsg = `Yêu cầu thất bại với mã HTTP ${response.status}`;
     try {
       const payload = (await response.json()) as {
-        detail?: string;
+        detail?: unknown;
         error?: { code?: string; message?: string };
       };
       errCode = payload.error?.code ?? errCode;
-      errMsg = payload.error?.message ?? payload.detail ?? errMsg;
+      errMsg =
+        (typeof payload.error?.message === "string" && payload.error.message.trim()
+          ? payload.error.message.trim()
+          : null) ??
+        formatApiErrorDetail(payload.detail) ??
+        errMsg;
     } catch {
       // Non-JSON error body
     }

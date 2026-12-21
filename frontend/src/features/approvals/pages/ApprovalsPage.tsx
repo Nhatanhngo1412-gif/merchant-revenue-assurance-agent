@@ -48,12 +48,17 @@ export function ApprovalsPage() {
 
   const handleReject = async (approvalId: string, reason: string) => {
     setNotice(null);
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      setNotice({ kind: "error", text: "Vui lòng nhập lý do từ chối trước khi xác nhận." });
+      return;
+    }
     try {
       await decideMutation.mutateAsync({
         merchantId: session.merchantId,
         approvalId,
         decision: "reject",
-        note: reason,
+        note: trimmedReason,
       });
       setNotice({ kind: "success", text: `Đã từ chối phiếu ${approvalId}.` });
     } catch (err) {
@@ -64,15 +69,23 @@ export function ApprovalsPage() {
 
   const handleCloseCase = async (approvalId: string, proofRef: string) => {
     setNotice(null);
+    const trimmedProof = proofRef.trim();
+    if (!trimmedProof) {
+      setNotice({
+        kind: "error",
+        text: "Vui lòng nhập mã chứng từ thực tế (ví dụ: BNK-REF-001 hoặc UNC-2026) trước khi đóng hồ sơ.",
+      });
+      return;
+    }
     try {
       await closeMutation.mutateAsync({
         merchantId: session.merchantId,
         approvalId,
-        proofRef,
+        proofRef: trimmedProof,
       });
       setNotice({
         kind: "success",
-        text: `Đã đóng hồ sơ ${approvalId} kèm mã chứng từ ${proofRef}.`,
+        text: `Đã đóng hồ sơ ${approvalId} kèm mã chứng từ ${trimmedProof}.`,
       });
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : "Lỗi đóng hồ sơ.";

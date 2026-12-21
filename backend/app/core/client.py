@@ -313,6 +313,8 @@ class LLMRuntimeConfig:
 class LLMHttpClient:
     """Async OpenAI-compatible Chat Completions + Function/Tool-Calling HTTP client."""
 
+    supports_response_format: bool = True
+
     async def chat_completion(
         self,
         config: LLMRuntimeConfig,
@@ -320,6 +322,7 @@ class LLMHttpClient:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = "auto",
+        response_format: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], int]:
         """Send 1 chat completion turn and return `(response_json, latency_ms)`."""
         if not config.is_configured:
@@ -337,6 +340,8 @@ class LLMHttpClient:
             payload["tools"] = tools
             if tool_choice is not None:
                 payload["tool_choice"] = tool_choice
+        elif response_format is not None:
+            payload["response_format"] = response_format
 
         headers = {
             "Content-Type": "application/json",
@@ -346,51 +351,61 @@ class LLMHttpClient:
         elif config.is_local_onprem:
             headers["Authorization"] = "Bearer ollama-local"
 
-        t0 = time.perf_counter()
-        if sys.platform == "emscripten":
-            from pyodide.http import pyfetch
+        import asyncio
 
-            try:
-                resp = await pyfetch(
-                    config.endpoint,
-                    method="POST",
-                    headers=headers,
-                    body=json.dumps(payload, ensure_ascii=False),
+        import httpx
+
+        max_attempts = 3
+        last_exc: UpstreamLLMError | None = None
+        for attempt in range(1, max_attempts + 1):
+            t0 = time.perf_counter()
+            if sys.platform == "emscripten":
+                from pyodide.http import pyfetch
+
+                try:
+                    resp = await pyfetch(
+                        config.endpoint,
+                        method="POST",
+                        headers=headers,
+                        body=json.dumps(payload, ensure_ascii=False),
+                    )
+                    status = int(resp.status)
+                    raw_text = await resp.string()
+                except Exception as exc:
+                    raise UpstreamLLMError(
+                        f"Không thể kết nối tới LLM API ({config.endpoint}): {exc}",
+                        details={"endpoint": config.endpoint},
+                    ) from exc
+            else:
+                try:
+                    timeout = httpx.Timeout(config.timeout_seconds, connect=12.0)
+                    async with httpx.AsyncClient(timeout=timeout) as client:
+                        resp = await client.post(config.endpoint, headers=headers, json=payload)
+                        status = resp.status_code
+                        raw_text = resp.text
+                except httpx.TimeoutException as exc:
+                    raise UpstreamLLMError(
+                        f"LLM API phản hồi quá hạn ({config.timeout_seconds:.0f}s) tại {config.endpoint}.",
+                        details={"endpoint": config.endpoint, "timeout_seconds": config.timeout_seconds},
+                    ) from exc
+                except httpx.HTTPError as exc:
+                    raise UpstreamLLMError(
+                        f"Lỗi kết nối tới LLM API ({config.endpoint}): {exc}",
+                        details={"endpoint": config.endpoint},
+                    ) from exc
+
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            if status in {429, 503} and attempt < max_attempts:
+                await asyncio.sleep(1.2 * attempt)
+                continue
+            if status >= 400:
+                snippet = raw_text[:320]
+                last_exc = UpstreamLLMError(
+                    f"LLM API trả mã lỗi HTTP {status} từ {config.endpoint}: {snippet}",
+                    details={"http_status": status, "endpoint": config.endpoint},
                 )
-                status = int(resp.status)
-                raw_text = await resp.string()
-            except Exception as exc:
-                raise UpstreamLLMError(
-                    f"Không thể kết nối tới LLM API ({config.endpoint}): {exc}",
-                    details={"endpoint": config.endpoint},
-                ) from exc
-        else:
-            import httpx
-
-            try:
-                timeout = httpx.Timeout(config.timeout_seconds, connect=12.0)
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    resp = await client.post(config.endpoint, headers=headers, json=payload)
-                    status = resp.status_code
-                    raw_text = resp.text
-            except httpx.TimeoutException as exc:
-                raise UpstreamLLMError(
-                    f"LLM API phản hồi quá hạn ({config.timeout_seconds:.0f}s) tại {config.endpoint}.",
-                    details={"endpoint": config.endpoint, "timeout_seconds": config.timeout_seconds},
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise UpstreamLLMError(
-                    f"Lỗi kết nối tới LLM API ({config.endpoint}): {exc}",
-                    details={"endpoint": config.endpoint},
-                ) from exc
-
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        if status >= 400:
-            snippet = raw_text[:320]
-            raise UpstreamLLMError(
-                f"LLM API trả mã lỗi HTTP {status} từ {config.endpoint}: {snippet}",
-                details={"http_status": status, "endpoint": config.endpoint},
-            )
+                raise last_exc
+            break
 
         try:
             data = json.loads(raw_text)

@@ -1001,6 +1001,8 @@ class OfficialDatasetCompiler:
             s3_txt = f"{len(settlements)} đợt quyết toán · Net {format_vnd(sum(_as_int(sl['amount_vnd']) for sl in slines))}"
         elif rec["root_cause_code"] == "IN_TRANSIT":
             s3, s3_txt = "info", f"Trong hạn quyết toán (hạn {rec['expected_payout_date']})"
+        elif rec["method_code"] in ("TRANSFER", "VIETQR"):
+            s3, s3_txt = "info", "Chuyển khoản trực tiếp vào tài khoản (không qua bảng kê đối tác)"
         else:
             s3, s3_txt = "danger", "Chưa có lệnh quyết toán quá hạn"
 

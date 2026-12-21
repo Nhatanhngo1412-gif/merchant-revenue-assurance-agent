@@ -6,7 +6,7 @@ RevGuard reconciles sales, receipts and ledger entries across six collection cha
 - **Local FastAPI Swagger & OpenAPI:** `http://127.0.0.1:8000/api/v1/docs` · `/api/v1/openapi.json`
 - **Live Agent Prompt & Tool Parity Spec:** `http://127.0.0.1:8000/api/v1/agent/spec`
 - **Docker Unified Web + API Proxy:** `http://127.0.0.1:3000`
-- **Evaluated source commit hash:** `ef0aa9a10cee89be3831f00b1f2cd4036b682b63`. Use `git rev-parse HEAD` for the exact submission revision, including this README. Compare it with `git ls-remote origin refs/heads/production` on a fresh clone. The submission manifest records the full release hash.
+- **Submission revision:** Check `git rev-parse HEAD` on branch `production` (recorded verbatim in `RevGuard_Source_Code_EN.txt`).
 ---
 
 ## 1. Setup & Run Steps
@@ -59,7 +59,7 @@ Beyond deterministic math, the AI Agent executes **4 genuinely meaningful, type-
 1. **Channel advice** (`ChannelAdvisoryDecision`): compare provider_metrics by shop. Keep sound providers (`KEEP_CURRENT`) or reduce dependency on expensive rails (`REDUCE_OR_DROP`). Present the market choice before conditional VPBank alternatives. Python checks recognized monetary figures and rates; a human should review the explanation.
 2. **Unclear Match Resolution (`UnclearMatchDecision` — e.g. `ORD-00186`):** Python lists candidate unmatched bank transfers; AI selects the best candidate, cites evidence (amount, booking date, PII-masked sender) + confidence score, and routes to **human confirmation**.
 3. **Root Cause Second Opinion (`RootCauseSecondOpinion`):** Python locks the accounting system-of-record verdict, while AI gives an independent second opinion from `ops_tickets`, `payments`, and `assumed_card_rail`. Any disagreement automatically sets `escalate_to_human = true` and logs `ai_root_cause_disagreement_escalated` in `audit_log`.
-4. **Owner Q&A** (`POST /api/v1/merchants/{id}/ask-owner`): “Why did I receive less money this week?” compares two consecutive seven-day windows ending on the latest order date. These are receipts attributed to order cohorts, not bank booking-date totals. Exceptions provide shop-wide context, not proof of causality.
+4. **Owner Q&A (`POST /api/v1/merchants/{id}/ask-owner` & Right-Side Floating Assistant Dock):** Plain-Vietnamese multi-turn Q&A with clickable `ORD-` evidence chips, dynamic per-order lookup (including `IN_TRANSIT`, `DUPLICATE_CAPTURE`, `CHARGEBACK`, and AML/non-sales lines like `BNK-000865`), real 7-day calendar week comparisons, and deterministic guardrails (`GR-01` cross-shop block, `GR-03` VND/P0/language-hygiene enforcement, `GR-04` authentic record ID verification, `GR-06` prompt-injection block).
 
 ---
 
@@ -74,6 +74,7 @@ Beyond deterministic math, the AI Agent executes **4 genuinely meaningful, type-
    - **Duplicate Gateway Fee (`8,193 VND`):** Disputed with VNPAY for fee reversal under duplicate-capture rules (otherwise borne per merchant/acquirer contract terms).
 4. **Opt-In Consents (`VPBANK_PRODUCT_FIT` & `SME_LENDING_VERIFIED_REVENUE`):** Both secondary data-use consents default to **OFF (`0`)** at seed time — neither is pre-enabled by `system:seed`. Only `merchant_owner` can opt in (`HTTP 403` for `bank_rm` or accountant).
 5. **Sandbox `withholding_bps = 150`:** Synthetic sandbox contract deduction, NOT a statutory Vietnamese tax rate. Official VPBank fee schedules are not in the sandbox; SME lending revenue sharing is **Roadmap** only.
+6. **Appendix A 50/50 Practice Set Parity:** `evaluate_practice_t2_payouts` achieves **50/50 (100.00%)** exact parity on `practice_t2_payouts.csv` (leaving net/payout date blank when there is no successful capture or carrier-confirmed COD collection). In the UI ledger table (`reconciled_orders`), those uncaptured exception rows display a reference contractual net solely to quantify `open_exposure_vnd` for operator triage.
 
 ### Explicit MVP Limitations (Transparent Disclosure)
 1. **Demo Role Switcher (not real authentication):** `X-RevGuard-Merchant` and `X-RevGuard-Role` simulate four roles and forty shops. Production must derive the actor and merchant from validated OIDC JWT claims. This integration is not included.

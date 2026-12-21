@@ -1,5 +1,6 @@
 import { Lock, ShieldAlert, Unlock } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useI18n } from "../../../providers/I18nProvider";
 import { useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
@@ -9,8 +10,9 @@ import { AmlSignalsTable } from "../components/AmlSignalsTable";
 import { usePortfolioOverview } from "../hooks";
 
 export function PortfolioPage() {
+  const navigate = useNavigate();
   const { locale, t } = useI18n();
-  const { session, switchRole } = useSession();
+  const { session, switchMerchant, switchRole } = useSession();
   const canView = session.role === "bank_rm" || session.role === "ops_auditor";
   const portfolioQuery = usePortfolioOverview(canView);
   const [viewTab, setViewTab] = useState<"merchants" | "aml">("merchants");
@@ -151,7 +153,15 @@ export function PortfolioPage() {
                   </thead>
                   <tbody>
                     {data.merchants.map((m) => (
-                      <tr key={m.merchant_id}>
+                      <tr
+                        key={m.merchant_id}
+                        style={{ cursor: "pointer" }}
+                        title={`Mở phân tích & sổ đối soát của ${m.merchant_name}`}
+                        onClick={() => {
+                          switchMerchant(m.merchant_id);
+                          navigate("/insights");
+                        }}
+                      >
                         <td>
                           <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                             <span style={{ fontWeight: 600 }}>

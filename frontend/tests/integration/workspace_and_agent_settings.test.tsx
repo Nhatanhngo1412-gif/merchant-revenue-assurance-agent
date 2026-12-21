@@ -737,7 +737,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
       (h) => h["X-RevGuard-LLM-Key"] === "AIzaSyCustomHack4BizKey",
     );
     expect(probeCallHeader).toBeDefined();
-    expect(probeCallHeader?.["X-RevGuard-LLM-Model"]).toBe("gemini-2.5-flash");
+    expect(probeCallHeader?.["X-RevGuard-LLM-Model"]).toBe("gemini-3.1-flash-lite");
 
     // Switch segmented inspector tab to Hướng dẫn AI
     await user.click(screen.getByRole("tab", { name: /Hướng dẫn AI/i }));

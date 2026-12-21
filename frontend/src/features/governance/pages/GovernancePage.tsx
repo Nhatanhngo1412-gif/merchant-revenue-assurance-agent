@@ -18,6 +18,11 @@ const SCOPE_TITLE_VI: Record<string, string> = {
 const ACTION_LABEL_VI: Record<string, { label: string; isBlock?: boolean }> = {
   ai_agent_order_investigated: { label: "Trợ lý AI kiểm tra chứng từ đơn hàng" },
   ai_channel_advisory_generated: { label: "Trợ lý AI phân tích & tư vấn 6 kênh bán" },
+  ai_household_owner_qa_answered: { label: "Trợ lý AI giải đáp câu hỏi chủ quán" },
+  ai_root_cause_disagreement_escalated: {
+    label: "AI phản biện nguyên nhân — chuyển người kiểm tra",
+    isBlock: true,
+  },
   btc_bundle_ingested: { label: "Nạp bộ dữ liệu nhiều bảng BTC" },
   batch_file_ingested: { label: "Tải bảng kê Excel / CSV lên đối soát" },
   uploaded_trial_orders_cleared: { label: "Xóa dữ liệu bảng kê thử nghiệm" },
@@ -49,6 +54,8 @@ function summarizeAuditPayload(
   action: string,
   payload: Record<string, unknown>,
   locale: "vi" | "en",
+  sourceRecordIds?: string[],
+  eventMerchantId?: string,
 ): string {
   if (action === "ai_agent_order_investigated") {
     const tools = Number(payload.readonly_tools_used ?? payload.tools_used ?? 0);
@@ -63,6 +70,19 @@ function summarizeAuditPayload(
     const grCnt = Number(payload.guardrail_interventions_count ?? 0);
     const grNote = grCnt > 0 ? ` · Guardrail kiểm soát ${grCnt} mục` : " · Đạt kiểm định Market-First";
     return `${mode} · Đã tư vấn tối ưu 6 kênh bán & giải pháp VPBank${grNote}`;
+  }
+  if (action === "ai_household_owner_qa_answered") {
+    const mode = payload.ai_mode === "live_tool_calling" ? "AI trực tiếp" : "Sổ sách Python";
+    const model = String(payload.model ?? "").trim();
+    const preview = String(payload.question_preview ?? "").trim();
+    const grCnt = Number(payload.guardrail_interventions_count ?? 0);
+    const grNote = grCnt > 0 ? ` · Guardrail kiểm soát ${grCnt} mục` : " · Đạt đủ chốt an toàn";
+    return `${mode}${model ? ` (${model})` : ""}${preview ? ` · "${preview}"` : ""}${grNote}`;
+  }
+  if (action === "ai_root_cause_disagreement_escalated") {
+    const pyRc = String(payload.python_root_cause ?? "");
+    const aiRc = String(payload.ai_proposed_root_cause ?? "NEEDS_HUMAN_REVIEW");
+    return `Python khóa ${pyRc} · AI đề xuất xem xét ${aiRc} — giữ nguyên sổ, chuyển người duyệt kiểm tra`;
   }
   if (action === "btc_bundle_ingested") {
     const files = Number(payload.file_count ?? 0);
@@ -84,13 +104,25 @@ function summarizeAuditPayload(
     return SCOPE_TITLE_VI[scope] ?? scope;
   }
   if (action === "cross_tenant_access_blocked") {
-    const actorMid = String(payload.actor_merchant_id ?? "");
-    const targetMid = String(payload.target_merchant_id ?? "");
+    const actorMid = String(payload.actor_merchant_id ?? "").trim() || "phiên hiện tại";
+    const targetMid =
+      String(
+        payload.target_merchant_id ??
+          payload.attempted_merchant_id ??
+          sourceRecordIds?.find((id) => id.startsWith("MCH-") && id !== actorMid) ??
+          eventMerchantId ??
+          "",
+      ).trim() || "cửa hàng khác";
     return `Chặn phiên của ${actorMid} truy cập sang dữ liệu của ${targetMid}`;
   }
   if (action === "unauthorized_consent_toggle_blocked") {
-    const scope = String(payload.scope ?? "");
-    return `Từ chối tự bật quyền "${SCOPE_TITLE_VI[scope] ?? scope}" do không phải Chủ cửa hàng`;
+    const scope = String(
+      payload.scope ??
+        sourceRecordIds?.find((id) => id in SCOPE_TITLE_VI) ??
+        "",
+    ).trim();
+    const label = SCOPE_TITLE_VI[scope] ?? (scope || "chia sẻ dữ liệu");
+    return `Từ chối tự bật quyền "${label}" do không phải Chủ cửa hàng`;
   }
   if (action === "maker_checker_self_approval_blocked") {
     return `Một người không thể tự ký duyệt cả bước 1 và bước 2 cho cùng hồ sơ`;
@@ -233,7 +265,13 @@ export function GovernancePage() {
               {(auditQuery.data?.events ?? []).length > 0 ? (
                 auditQuery.data!.events.map((ev) => {
                   const actionMeta = ACTION_LABEL_VI[ev.action] ?? { label: ev.action };
-                  const summaryText = summarizeAuditPayload(ev.action, ev.payload, locale);
+                  const summaryText = summarizeAuditPayload(
+                    ev.action,
+                    ev.payload,
+                    locale,
+                    ev.source_record_ids,
+                    ev.merchant_id,
+                  );
                   return (
                     <tr key={ev.event_id}>
                       <td>

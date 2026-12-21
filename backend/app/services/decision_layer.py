@@ -44,6 +44,31 @@ _RECORD_ID_PATTERN = re.compile(
     r"\b(?:ORD|CTR|PAY|TXN|STL|BNK|SHP|GL|JNL|TKT|REF)-[A-Z0-9\-]{2,16}\b"
 )
 
+_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+_FOREIGN_LEAK_RE = re.compile(
+    r"\b("
+    r"penjualan|kehalangan|disebabkan|mungkin|beberapa|seperti|belum|dibayar|atau|"
+    r"investigasi|transaksi|pembayaran|pelanggan|keuangan|perusahaan|masalah|karena|"
+    r"dengan|untuk|yang|tidak|adalah|dapat|hanya|harus|dalam|tersebut|setelah|sebelum|"
+    r"worries|sorry|however|therefore|regarding|summary"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def detect_foreign_language_leak(text: str) -> list[str]:
+    """Detect accidental CJK / Indonesian / English-prose leakage in Vietnamese owner answers."""
+    if not text:
+        return []
+    leaks: list[str] = []
+    if _CJK_RE.search(text):
+        leaks.append("ký tự CJK")
+    for m in _FOREIGN_LEAK_RE.findall(text):
+        tok = str(m).lower()
+        if tok not in leaks:
+            leaks.append(tok)
+    return leaks[:4]
+
 
 class ProviderMetrics(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -213,6 +238,30 @@ def verify_channel_rankings(
             )
             raw_dec = base_item["decision"]
 
+        # Generic domain policy guardrails (zero shop hardcoding):
+        # 1) Never recommend ADD_CHANNEL for an already-active channel (orders > 0).
+        # 2) Never recommend KEEP_CURRENT or ADD_CHANNEL for a channel with excessive effective fee (>= 15%).
+        # 3) Never recommend REDUCE_OR_DROP for a healthy low-fee channel (< 3% fee, >= 85% match, 0 leakage).
+        m_orders = int((base_item.get("metrics") or {}).get("orders") or 0)
+        m_fee = float((base_item.get("metrics") or {}).get("effective_fee_pct") or 0.0)
+        m_match = float((base_item.get("metrics") or {}).get("match_rate_pct") or 0.0)
+        m_leakage = int((base_item.get("metrics") or {}).get("leakage_vnd") or 0)
+        if m_orders > 0 and raw_dec == "ADD_CHANNEL":
+            interventions.append(
+                f"Chặn quyết định vô lý ADD_CHANNEL cho kênh {base_item['channel_label']} đã có {m_orders} đơn — giữ quyết định chuẩn Python ({base_item['decision']})."
+            )
+            raw_dec = base_item["decision"]
+        elif m_fee >= 15.0 and raw_dec in {"KEEP_CURRENT", "ADD_CHANNEL"}:
+            interventions.append(
+                f"Chặn quyết định {raw_dec} cho kênh {base_item['channel_label']} có phí thực tế cao ({m_fee:.2f}%) — bắt buộc gắn REDUCE_OR_DROP."
+            )
+            raw_dec = "REDUCE_OR_DROP"
+        elif m_orders > 0 and m_fee < 3.0 and m_match >= 85.0 and m_leakage == 0 and raw_dec == "REDUCE_OR_DROP":
+            interventions.append(
+                f"Chặn quyết định vô lý REDUCE_OR_DROP cho kênh {base_item['channel_label']} đang ổn định (phí {m_fee:.2f}%, khớp {m_match:.1f}%, lệch 0 ₫) — đổi về KEEP_CURRENT."
+            )
+            raw_dec = "KEEP_CURRENT"
+
         # Verify every prose field in the AI ranking item for VND and % accuracy
         checked_fields: dict[str, str] = {}
         for field_name in (
@@ -270,6 +319,19 @@ def verify_channel_rankings(
             cloned = dict(base_item)
             cloned["rank"] = len(verified) + 1
             verified.append(cloned)
+
+    # Order rankings by operational urgency (high-fee/leakage action channels first, clean KEEP_CURRENT after)
+    severity_order = {"REDUCE_OR_DROP": 0, "SWITCH_PROVIDER": 1, "ADD_CHANNEL": 2, "KEEP_CURRENT": 3}
+    verified.sort(
+        key=lambda r: (
+            severity_order.get(r["decision"], 2),
+            -float((r.get("metrics") or {}).get("effective_fee_pct") or 0.0),
+            -int((r.get("metrics") or {}).get("leakage_vnd") or 0),
+            r["channel_key"],
+        )
+    )
+    for new_rank, r in enumerate(verified, start=1):
+        r["rank"] = new_rank
 
     return verified, interventions
 
@@ -408,12 +470,19 @@ def verify_root_cause_second_opinion(
     return validated.model_dump(mode="json")
 
 
+_P0_WRONG_REFUND_ADVICE_RE = re.compile(
+    r"kh[oô]ng\s+c[ầa]n\s+(?:tr[ảa]|ho[àa]n)\s+(?:ti[ềe]n\s+)?(?:l[ạa]i\s+)?(?:cho\s+)?kh[áa]ch",
+    re.IGNORECASE,
+)
+
+
 def verify_owner_answer(
     raw_answer: Any,
     *,
     baseline: dict[str, Any],
     allowed_vnd: set[int],
     allowed_ids: set[str],
+    has_p0_customer_money: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Verify Household Owner Q&A prose strictly for VND accuracy and genuine record ID citations."""
     interventions: list[str] = []
@@ -422,14 +491,27 @@ def verify_owner_answer(
         return baseline, interventions
 
     merged = dict(baseline)
+    plain_valid = False
     for key in ("plain_answer_vi", "period_comparison_vi", "action_tip_vi"):
+        if key not in raw_answer:
+            if key != "plain_answer_vi":
+                merged[key] = ""
+            continue
         val = raw_answer.get(key)
-        if not isinstance(val, str) or not val.strip():
+        if not isinstance(val, str):
+            if key != "plain_answer_vi":
+                merged[key] = ""
             continue
         cleaned = sanitize_pii(val.strip())
+        if not cleaned:
+            # Allow AI to intentionally leave optional sections blank (e.g. casual greeting "hello")
+            if key != "plain_answer_vi":
+                merged[key] = ""
+            continue
         bad_vnd = extract_prose_vnd(cleaned) - allowed_vnd
         mentioned_ids = set(_RECORD_ID_PATTERN.findall(cleaned))
         bad_ids = mentioned_ids - allowed_ids
+        foreign_leaks = detect_foreign_language_leak(cleaned)
         if bad_vnd:
             interventions.append(
                 f"GR-03 chặn số tiền sai lệch trong {key} ({', '.join(format_vnd(x) for x in sorted(bad_vnd)[:2])})."
@@ -440,8 +522,29 @@ def verify_owner_answer(
                 f"GR-04 chặn mã chứng từ không tồn tại trong {key} ({', '.join(sorted(bad_ids)[:2])})."
             )
             continue
+        if foreign_leaks:
+            interventions.append(
+                f"GR-03 chặn từ ngữ ngoại lai ({', '.join(foreign_leaks[:3])}) trong {key} — khôi phục bản tiếng Việt chuẩn."
+            )
+            continue
+        if has_p0_customer_money and _P0_WRONG_REFUND_ADVICE_RE.search(cleaned):
+            interventions.append(
+                f"GR-03 chặn tư vấn ngược nguyên tắc Tiền khách hàng ưu tiên P0 trong {key} — cửa hàng giữ thừa tiền phải hoàn đủ cho khách."
+            )
+            continue
         merged[key] = cleaned
+        if key == "plain_answer_vi":
+            plain_valid = True
 
+    prose_mentioned_ids = [
+        rid
+        for rid in dict.fromkeys(
+            _RECORD_ID_PATTERN.findall(
+                f"{merged.get('plain_answer_vi') or ''} {merged.get('action_tip_vi') or ''}"
+            )
+        )
+        if rid in allowed_ids
+    ]
     raw_cited = raw_answer.get("cited_record_ids")
     if isinstance(raw_cited, list):
         valid_cited = [str(x).strip() for x in raw_cited if str(x).strip() in allowed_ids]
@@ -452,8 +555,16 @@ def verify_owner_answer(
         ]
         if invalid_cited:
             interventions.append(f"GR-04 loại bỏ mã không tồn tại: {', '.join(invalid_cited[:3])}.")
-        if valid_cited:
-            merged["cited_record_ids"] = list(dict.fromkeys(valid_cited))
+        combined_cited = list(dict.fromkeys(valid_cited + prose_mentioned_ids))
+        if combined_cited:
+            merged["cited_record_ids"] = combined_cited
+        elif plain_valid and len(raw_cited) == 0:
+            merged["cited_record_ids"] = []
+            merged["key_drivers"] = []
+    elif plain_valid:
+        merged["cited_record_ids"] = prose_mentioned_ids
+        if not prose_mentioned_ids:
+            merged["key_drivers"] = []
 
     # Validate final assembled object through strict Pydantic schema
     validated = HouseholdOwnerAnswer(

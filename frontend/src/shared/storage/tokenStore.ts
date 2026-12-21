@@ -44,7 +44,7 @@ export const LLM_PRESET_DEFAULTS: Record<
   gemini: {
     label: "Google Gemini Official (OpenAI-Compatible)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.1-flash-lite",
   },
   deepseek: {
     label: "DeepSeek Official",

@@ -283,6 +283,31 @@ export function GuidedExcelWorkbench() {
     };
   }, [activeBtcWorkspace, btcResult, singlePreview, singleResult]);
 
+  const handleOpenSeededDemo = () => {
+    const ws = liveWorkspaceQuery.data;
+    if (!ws) return;
+    setErrorMsg(null);
+    setSelectedFile(null);
+    setSinglePreview(null);
+    setSingleResult(null);
+    setBtcDraft(null);
+    setActiveOrderId(null);
+    setInvestigation(null);
+    setCreatedApproval(null);
+    setExpandedTraceStep(null);
+    setBtcResult({
+      batch_id: "SEEDED-BTC-40",
+      mode: "seeded_sandbox",
+      files_received: ["revenue_assurance.sqlite", "merchant_provider_contracts.csv", "root_causes.csv"],
+      file_stats: [],
+      total_merchants: 40,
+      total_orders: 2400,
+      total_exceptions: ws.kpis.exception_orders,
+      merchant_id: ws.merchant.merchant_id,
+      workspace: ws,
+    });
+  };
+
   const handleResetToBlank = () => {
     const hadSingle = Boolean(singleResult);
     resetWorkbenchState();
@@ -758,6 +783,8 @@ export function GuidedExcelWorkbench() {
           onPickFolder={() => folderInputRef.current?.click()}
           onPickFiles={() => fileInputRef.current?.click()}
           onDropFiles={(files) => void handleSelectIncomingFiles(files)}
+          onOpenSeededDemo={liveWorkspaceQuery.data ? handleOpenSeededDemo : undefined}
+          seededOrdersCount={liveWorkspaceQuery.data?.kpis.total_orders}
         />
       ) : null}
 
@@ -1244,7 +1271,9 @@ export function GuidedExcelWorkbench() {
                               ? "AI đang kiểm tra…"
                               : row.is_exception
                                 ? "Nhờ AI kiểm tra"
-                                : "Xem lý do đang chờ"}
+                                : row.root_cause_code === "IN_TRANSIT"
+                                  ? "Xem lý do đang chờ"
+                                  : "Xem chi tiết khớp"}
                           </button>
                         </td>
                       </tr>

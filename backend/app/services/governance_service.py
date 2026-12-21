@@ -34,7 +34,11 @@ class GovernanceService(BaseService):
                 action="unauthorized_consent_toggle_blocked",
                 rule_version="rbac-v2.0",
                 source_record_ids=[merchant_id, scope.value],
-                payload={"actor_role": actor.role.value, "attempted_granted": granted},
+                payload={
+                    "scope": scope.value,
+                    "actor_role": actor.role.value,
+                    "attempted_granted": granted,
+                },
             )
             raise RolePermissionError(
                 "Chặn HTTP 403 (BR-09): Chỉ Chủ cửa hàng (merchant_owner) mới có quyền cấp hoặc thu hồi "

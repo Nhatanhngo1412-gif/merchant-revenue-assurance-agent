@@ -57,6 +57,7 @@ export function runChannelAdvisory(params: {
 export function askOwnerQuestion(params: {
   merchantId: string;
   question: string;
+  history?: Array<{ role: "user" | "assistant"; text: string }>;
 }): Promise<OwnerQaResponse> {
   return apiRequest(
     `/api/v1/merchants/${params.merchantId}/ask-owner`,
@@ -67,6 +68,7 @@ export function askOwnerQuestion(params: {
       overrideMerchantContext: params.merchantId,
       body: {
         question: params.question,
+        history: (params.history ?? []).slice(-6),
       },
     },
   );

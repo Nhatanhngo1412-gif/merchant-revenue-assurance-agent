@@ -54,6 +54,7 @@ async def test_llm_connection(
         max_tool_rounds=(
             req.max_tool_rounds if req.max_tool_rounds is not None else header_config.max_tool_rounds
         ),
+        timeout_seconds=header_config.timeout_seconds,
         source="test_probe",
     )
     return await agent.test_connection(effective)
@@ -210,4 +211,5 @@ async def ask_household_owner_assistant(
         merchant_id=merchant_id,
         llm_config=llm_config,
         question=req.question,
+        history=[{"role": h.role, "text": h.text} for h in req.history],
     )

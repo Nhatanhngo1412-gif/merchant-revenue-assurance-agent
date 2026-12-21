@@ -1,9 +1,9 @@
-import { Bot, MessageCircleQuestion, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Bot, MessageCircleQuestion, ShieldCheck, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
-import { useChannelAdvisoryMutation, useOwnerQuestionMutation } from "../hooks";
-import { ChannelAdvisoryResponse, OwnerQaResponse, WorkspaceResponse } from "../types";
+import { useChannelAdvisoryMutation } from "../hooks";
+import { ChannelAdvisoryResponse, WorkspaceResponse } from "../types";
 
 export type InsightsTab = "vpbank" | "channels" | "nonsales";
 
@@ -41,19 +41,13 @@ export function MerchantInsightsPanel({
   const merchantId = workspace.merchant.merchant_id;
 
   const advisoryMutation = useChannelAdvisoryMutation(merchantId);
-  const ownerQaMutation = useOwnerQuestionMutation(merchantId);
   const [advisory, setAdvisory] = useState<ChannelAdvisoryResponse | null>(null);
   const [focusQuestion, setFocusQuestion] = useState("");
   const [advisoryError, setAdvisoryError] = useState<string | null>(null);
-  const [ownerQuestion, setOwnerQuestion] = useState("Sao tuần này tôi nhận ít tiền hơn?");
-  const [ownerAnswer, setOwnerAnswer] = useState<OwnerQaResponse | null>(null);
-  const [ownerError, setOwnerError] = useState<string | null>(null);
 
   useEffect(() => {
     setAdvisory(null);
     setAdvisoryError(null);
-    setOwnerAnswer(null);
-    setOwnerError(null);
   }, [merchantId]);
 
   const handleRunAdvisory = async () => {
@@ -73,24 +67,8 @@ export function MerchantInsightsPanel({
     }
   };
 
-  const handleAskOwner = async (customQ?: string) => {
-    const qText = (customQ ?? ownerQuestion).trim();
-    if (!qText) return;
-    setOwnerQuestion(qText);
-    setOwnerError(null);
-    try {
-      const res = await ownerQaMutation.mutateAsync({
-        merchantId,
-        question: qText,
-      });
-      setOwnerAnswer(res);
-    } catch (err) {
-      setOwnerError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Chưa trả lời được câu hỏi cho chủ hộ kinh doanh.",
-      );
-    }
+  const openRightChatDock = (question?: string) => {
+    window.dispatchEvent(new CustomEvent("revguard:open-assistant", { detail: { question } }));
   };
 
   return (
@@ -133,147 +111,42 @@ export function MerchantInsightsPanel({
 
       {activeTab === "vpbank" ? (
         <div style={{ display: "flex", flexDirection: "column" }}>
-          {/* Household Owner Plain-Vietnamese Q&A Box (cites ORD/STL/BNK IDs) */}
+          {/* Clean 1-line shortcut to the Right-Side Floating AI Chat Assistant */}
           <div
             className="guided-callout"
             style={{
               borderBottom: "1px solid var(--border-subtle)",
               display: "flex",
-              flexDirection: "column",
-              gap: 8,
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <MessageCircleQuestion size={14} color="var(--brand-primary)" aria-hidden="true" />
-                <strong style={{ fontSize: 12.5 }}>
-                  Hỏi nhanh cho Chủ hộ kinh doanh (dẫn mã chứng từ thật)
-                </strong>
-              </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                {[
-                  "Sao tuần này tôi nhận ít tiền hơn?",
-                  "Kênh nào đang ngốn phí nhiều nhất?",
-                  "Đơn nào kẹt tiền cần đòi gấp?",
-                ].map((presetQ) => (
-                  <button
-                    key={presetQ}
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ fontSize: 11, padding: "2px 8px" }}
-                    disabled={ownerQaMutation.isPending}
-                    onClick={() => void handleAskOwner(presetQ)}
-                  >
-                    {presetQ}
-                  </button>
-                ))}
-              </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <MessageCircleQuestion size={15} color="var(--brand-primary)" aria-hidden="true" />
+              <span style={{ fontSize: 12.5 }}>
+                <strong>Hỏi đáp dễ hiểu cho chủ quán:</strong> Bấm mở{" "}
+                <strong>khung chat Trợ lý AI</strong> ở góc phải để hỏi tự nhiên & xem mã chứng từ.
+              </span>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <input
-                type="text"
-                className="input"
-                style={{ flex: "1 1 260px", height: 30, fontSize: 12 }}
-                value={ownerQuestion}
-                onChange={(e) => setOwnerQuestion(e.target.value)}
-                placeholder="Ví dụ: Sao tuần này tôi nhận ít tiền hơn?"
-                aria-label="Câu hỏi nhanh cho chủ hộ kinh doanh"
-              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => openRightChatDock("Sao tuần này tôi nhận ít tiền hơn?")}
+              >
+                Sao tuần này tôi nhận ít tiền hơn?
+              </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm btn-has-icon"
-                disabled={ownerQaMutation.isPending}
-                onClick={() => void handleAskOwner()}
+                onClick={() => openRightChatDock()}
               >
                 <MessageCircleQuestion size={13} aria-hidden="true" />
-                {ownerQaMutation.isPending ? "Đang trả lời…" : "Hỏi trợ lý"}
+                Mở khung chat bên phải
               </button>
             </div>
-            {ownerError ? (
-              <div className="banner error" role="alert">
-                <span>{ownerError}</span>
-              </div>
-            ) : null}
-            {ownerAnswer ? (
-              <div
-                style={{
-                  background: "var(--surface-bg)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 8,
-                  padding: "10px 12px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span className="meta-tag">
-                    {ownerAnswer.ai_mode === "live_tool_calling"
-                      ? `AI trực tiếp · ${ownerAnswer.llm_metadata.model}`
-                      : "Phân tích nội bộ Python"}
-                  </span>
-                  <strong style={{ fontSize: 12.5 }}>{ownerAnswer.question}</strong>
-                </div>
-                <p style={{ margin: 0, fontSize: 13, color: "var(--fg-primary)" }}>
-                  {ownerAnswer.plain_answer_vi}
-                </p>
-                {ownerAnswer.period_comparison_vi ? (
-                  <p style={{ margin: 0, fontSize: 12, color: "var(--fg-secondary)" }}>
-                    <strong>So sánh kỳ:</strong> {ownerAnswer.period_comparison_vi}
-                  </p>
-                ) : null}
-                {ownerAnswer.action_tip_vi ? (
-                  <p style={{ margin: 0, fontSize: 12, color: "var(--brand-primary)" }}>
-                    <strong>Gợi ý làm ngay:</strong> {ownerAnswer.action_tip_vi}
-                  </p>
-                ) : null}
-                <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
-                  <span style={{ fontSize: 11, color: "var(--fg-muted)" }}>Mã bản ghi dẫn chứng:</span>
-                  {ownerAnswer.cited_record_ids.map((rid) => (
-                    <code
-                      key={rid}
-                      translate="no"
-                      style={{
-                        padding: "1px 6px",
-                        background: "var(--bg-subtle)",
-                        border: "1px solid var(--border-subtle)",
-                        borderRadius: 4,
-                        fontSize: 11,
-                      }}
-                    >
-                      {rid}
-                    </code>
-                  ))}
-                </div>
-                {ownerAnswer.guardrail_checks && ownerAnswer.guardrail_checks.length > 0 ? (
-                  <div className="guardrail-pills">
-                    {ownerAnswer.guardrail_checks.map((g) => (
-                      <span
-                        key={g.id}
-                        className="guardrail-pill"
-                        title={g.detail_vi}
-                        style={
-                          g.status === "intervened"
-                            ? { borderColor: "var(--prio-p0-fg)", color: "var(--prio-p0-fg)" }
-                            : undefined
-                        }
-                      >
-                        <ShieldCheck size={12} aria-hidden="true" />
-                        {g.name_vi} · {g.status === "intervened" ? "Đã kiểm soát" : "Đạt"}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
 
           {/* Compact AI Channel Advisory Bar (invokes SYSTEM_PROMPT_ADVISORY + Type-Safe Channel Ranking) */}
@@ -287,10 +160,10 @@ export function MerchantInsightsPanel({
             }}
           >
             {workspace.vpbank_fit_consented === false ? (
-              <div style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                Consent <strong>Gợi ý sản phẩm VPBank</strong> đang <strong>TẮT mặc định</strong>{" "}
-                — phân tích dưới đây giữ trung lập Market-First và được phép khuyên giữ nhà cung cấp
-                hiện tại. Chủ cửa hàng có thể bật Consent trong mục Quản trị.
+              <div className="rg-attention-box is-warn" style={{ fontSize: 12, padding: "7px 10px" }}>
+                <strong>Chú ý quyền riêng tư:</strong> Consent{" "}
+                <strong>Gợi ý sản phẩm VPBank</strong> đang <strong>TẮT mặc định</strong> — bảng
+                dưới giữ trung lập Market-First và được phép khuyên giữ nhà cung cấp hiện tại.
               </div>
             ) : null}
             <div
@@ -340,6 +213,30 @@ export function MerchantInsightsPanel({
               </div>
             </div>
 
+            {advisoryMutation.isPending ? (
+              <div className="rg-analyzing-card" role="status">
+                <div className="rg-typing-header">
+                  <span className="rg-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span>
+                    Đang phân tích phí thực tế, tốc độ trả tiền & tỷ lệ khớp cho{" "}
+                    {workspace.merchant.merchant_name}…
+                  </span>
+                </div>
+                <div className="rg-shimmer-track" aria-hidden="true">
+                  <div className="rg-shimmer-bar" />
+                </div>
+                <div className="rg-analyzing-steps">
+                  <span>1. Đọc 6 kênh & từng nhà cung cấp</span>
+                  <span>→ 2. Xếp hạng Market-First (được phép Giữ kênh)</span>
+                  <span>→ 3. Hậu kiểm Guardrail VND & %</span>
+                </div>
+              </div>
+            ) : null}
+
             {advisoryError ? (
               <div className="banner error" role="alert">
                 <span>{advisoryError}</span>
@@ -348,14 +245,11 @@ export function MerchantInsightsPanel({
 
             {advisory ? (
               <div
+                className="rg-attention-box"
                 style={{
-                  background: "var(--surface-bg)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 8,
-                  padding: "10px 12px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: 5,
+                  gap: 6,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -391,22 +285,56 @@ export function MerchantInsightsPanel({
                         </tr>
                       </thead>
                       <tbody>
-                        {advisory.channel_rankings.map((rk) => (
-                          <tr key={`${rk.rank}-${rk.channel_key}`}>
+                        {advisory.channel_rankings.map((rk) => {
+                          const isAttention =
+                            rk.decision === "REDUCE_OR_DROP" ||
+                            Number(rk.metrics?.effective_fee_pct ?? 0) >= 15 ||
+                            (rk.metrics?.leakage_vnd ?? 0) >= 300_000;
+                          return (
+                          <tr
+                            key={`${rk.rank}-${rk.channel_key}`}
+                            className={isAttention ? "rg-row-attention" : undefined}
+                          >
                             <td className="mono">{rk.rank}</td>
                             <td>
-                              <strong>{rk.channel_label}</strong>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                                <strong>{rk.channel_label}</strong>
+                                {isAttention ? (
+                                  <span
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 3,
+                                      fontSize: 10.5,
+                                      fontWeight: 700,
+                                      color: "var(--prio-p0-fg)",
+                                    }}
+                                  >
+                                    <AlertTriangle size={11} aria-hidden="true" />
+                                    Chú ý
+                                  </span>
+                                ) : null}
+                              </div>
                               {rk.current_providers && rk.current_providers.length > 0 ? (
                                 <div style={{ fontSize: 11, color: "var(--fg-muted)" }}>
                                   {rk.current_providers.join(", ")}
                                 </div>
                               ) : null}
-                    <ProviderDetails rows={rk.provider_metrics} />
+                              <ProviderDetails rows={rk.provider_metrics} />
                             </td>
                             <td className="mono" style={{ whiteSpace: "nowrap", fontSize: 11.5 }}>
                               {rk.metrics ? (
                                 <>
-                                  Phí {rk.metrics.effective_fee_pct}% · Khớp {rk.metrics.match_rate_pct}%
+                                  <strong
+                                    style={
+                                      Number(rk.metrics.effective_fee_pct) >= 15
+                                        ? { color: "var(--prio-p0-fg)" }
+                                        : undefined
+                                    }
+                                  >
+                                    Phí {rk.metrics.effective_fee_pct}%
+                                  </strong>{" "}
+                                  · Khớp {rk.metrics.match_rate_pct}%
                                   <div>
                                     {rk.metrics.avg_settlement_days !== null &&
                                     rk.metrics.avg_settlement_days !== undefined
@@ -441,10 +369,11 @@ export function MerchantInsightsPanel({
                               <div style={{ color: "var(--fg-secondary)", marginTop: 2 }}>
                                 <strong>VPBank:</strong> {rk.vpbank_comparison_vi}
                               </div>
-                    <div><strong>Điều kiện:</strong> {rk.vpbank_better_when_vi}</div>
+                              <div><strong>Điều kiện:</strong> {rk.vpbank_better_when_vi}</div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -454,19 +383,11 @@ export function MerchantInsightsPanel({
                     {advisory.guardrail_checks.map((g) => (
                       <span
                         key={g.id}
-                        className="guardrail-pill"
+                        className={`guardrail-pill${g.status === "intervened" ? " rg-guardrail-alert-pill" : ""}`}
                         title={g.detail_vi}
-                        style={
-                          g.status === "intervened"
-                            ? {
-                                borderColor: "var(--prio-p0-fg)",
-                                color: "var(--prio-p0-fg)",
-                              }
-                            : undefined
-                        }
                       >
                         <ShieldCheck size={12} aria-hidden="true" />
-                        {g.name_vi} · {g.status === "intervened" ? "Đã kiểm soát" : "Đạt"}
+                        {g.name_vi} · {g.status === "intervened" ? "Đã bắt lỗi AI" : "Đạt"}
                       </span>
                     ))}
                   </div>
