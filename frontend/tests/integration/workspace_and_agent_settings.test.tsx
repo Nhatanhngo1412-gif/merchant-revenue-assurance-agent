@@ -554,8 +554,8 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
         return jsonResp({
           ok: true,
           endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-          requested_model: "gemini-2.5-flash",
-          responded_model: "gemini-2.5-flash",
+          requested_model: "gemini-3.1-flash-lite",
+          responded_model: "gemini-3.1-flash-lite",
           latency_ms: 245,
           tool_calling_supported: true,
           called_tools: ["tool_get_order"],
@@ -729,7 +729,7 @@ describe("Frontend Workspace & Deliverable #8 Custom API Settings Integration", 
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Kết nối thành công tới gemini-2.5-flash/i),
+        screen.getByText(/Kết nối thành công tới gemini-3.1-flash-lite/i),
       ).toBeInTheDocument();
     });
 

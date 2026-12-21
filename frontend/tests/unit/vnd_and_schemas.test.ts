@@ -18,7 +18,7 @@ describe("Integer VND Formatters & Token Store", () => {
       preset: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       apiKey: "AIzaSyTestKey12345",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.1-flash-lite",
       temperature: 0,
       maxToolRounds: 5,
     });
@@ -28,7 +28,7 @@ describe("Integer VND Formatters & Token Store", () => {
 
     const cleared = tokenStore.clearLLMSecret();
     expect(cleared.apiKey).toBe("");
-    expect(tokenStore.getLLMConfig().model).toBe("gemini-2.5-flash");
+    expect(tokenStore.getLLMConfig().model).toBe("gemini-3.1-flash-lite");
   });
 
   it("validates API payloads through strict Zod schemas", () => {

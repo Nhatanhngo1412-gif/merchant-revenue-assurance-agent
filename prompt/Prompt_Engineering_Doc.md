@@ -10,7 +10,7 @@ FastAPI publishes the three verbatim system prompts below through GET /api/v1/ag
 
 100% local on-premise configuration: use Ollama at http://localhost:11434/v1 (Docker: http://ollama:11434/v1) with qwen2.5:3b or qwen2.5:7b-instruct. A bank-managed vLLM endpoint must expose a compatible model alias and tool parser. Keep PostgreSQL 16, application and model inside the controlled network. Pre-stage weights and enforce outbound restrictions externally. Endpoint selection alone does not prove network isolation.
 
-Separate non-bank options: OpenAI gpt-4o-mini, Gemini gemini-2.5-flash and DeepSeek deepseek-chat via official APIs, custom VPC endpoint or offline Python. Defaults: temperature 0, top_p 1, max_tokens 2600 and at most five rounds. Missing upstream service may activate deterministic fallback. No independent opinion means NOT_EVALUATED, not agreement.
+Separate non-bank options: OpenAI gpt-4o-mini, Gemini gemini-3.1-flash-lite and DeepSeek deepseek-chat via official APIs, custom VPC endpoint or offline Python. Defaults: temperature 0, top_p 1, max_tokens 2600 and at most five rounds. Missing upstream service may activate deterministic fallback. No independent opinion means NOT_EVALUATED, not agreement.
 
 ## Read-only tool catalogue
 
