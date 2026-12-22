@@ -1,6 +1,10 @@
+import { Link } from "react-router-dom";
+import { useI18n } from "../../providers/I18nProvider";
+
 export function BrandLogo() {
+  const { t } = useI18n();
   return (
-    <div className="topbar-brand" translate="no">
+    <Link to="/" className="brand-link" translate="no">
       <svg
         width="32"
         height="32"
@@ -41,20 +45,10 @@ export function BrandLogo() {
           <path d="M16.75 21.65L21.95 16.45C22.82 15.58 24 15.1 25.23 15.1H26.32C26.96 15.1 27.29 15.85 26.88 16.34L19.58 25.02C18.86 25.87 17.84 26.38 16.75 26.45V21.65Z" />
         </g>
       </svg>
-      <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
-        <span style={{ fontSize: "16px", fontWeight: 700, letterSpacing: "-0.02em" }}>
-          RevGuard
-        </span>
-        <span
-          style={{
-            fontSize: "13px",
-            fontWeight: 600,
-            color: "var(--brand-primary)",
-          }}
-        >
-          VPBank SME
-        </span>
-      </div>
-    </div>
+      <span className="brand-wordmark">
+        <span className="brand-title">RevGuard</span>
+        <span className="brand-subtitle">{t("brandSubtitle")}</span>
+      </span>
+    </Link>
   );
 }

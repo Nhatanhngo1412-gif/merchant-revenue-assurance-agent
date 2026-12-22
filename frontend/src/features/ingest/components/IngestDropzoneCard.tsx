@@ -1,5 +1,6 @@
 import { Download, FileSpreadsheet, FolderOpen, Play, Upload } from "lucide-react";
 import { DragEvent, useState } from "react";
+import { useI18n } from "../../../providers/I18nProvider";
 import { getSampleXlsxUrl } from "../api";
 
 interface IngestDropzoneCardProps {
@@ -17,6 +18,8 @@ export function IngestDropzoneCard({
   onOpenSeededDemo,
   seededOrdersCount,
 }: IngestDropzoneCardProps) {
+  const { locale } = useI18n();
+  const vi = locale === "vi";
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -28,7 +31,11 @@ export function IngestDropzoneCard({
   return (
     <section
       className={`guided-dropzone${isDragging ? " is-dragging" : ""}`}
-      aria-label="Khu vực tải thư mục dữ liệu BTC hoặc bảng kê Excel"
+      aria-label={
+        vi
+          ? "Khu vực tải thư mục dữ liệu BTC hoặc bảng kê Excel"
+          : "Upload BTC dataset folder or Excel sales sheet"
+      }
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -41,13 +48,8 @@ export function IngestDropzoneCard({
       </div>
       <div className="guided-dropzone-text">
         <h2 className="guided-dropzone-title">
-          Chưa có đơn hàng nào — Tải thư mục dữ liệu BTC hoặc file Excel lên để bắt đầu
+          {vi ? "Chưa có đơn hàng nào" : "No orders loaded yet"}
         </h2>
-        <p className="guided-dropzone-sub">
-          Mở ngay <strong>bộ dữ liệu mẫu BTC có sẵn (40 cửa hàng · 2.400 đơn)</strong> chỉ với 1 lần
-          bấm, hoặc chọn thư mục <strong>ai-merchant-revenue-assurance</strong> / kéo thả file Excel
-          của bạn vào đây.
-        </p>
       </div>
 
       <div className="guided-dropzone-actions">
@@ -58,7 +60,9 @@ export function IngestDropzoneCard({
             onClick={onOpenSeededDemo}
           >
             <Play size={14} aria-hidden="true" />
-            Mở sổ mẫu BTC (40 cửa hàng{seededOrdersCount ? ` · ${seededOrdersCount} đơn shop này` : ""})
+            {vi
+              ? `Mở sổ mẫu BTC${seededOrdersCount ? ` (${seededOrdersCount} đơn)` : ""}`
+              : `Open BTC Sample${seededOrdersCount ? ` (${seededOrdersCount} orders)` : ""}`}
           </button>
         ) : null}
 
@@ -68,17 +72,17 @@ export function IngestDropzoneCard({
           onClick={onPickFolder}
         >
           <FolderOpen size={14} aria-hidden="true" />
-          Chọn thư mục dữ liệu BTC
+          {vi ? "Chọn thư mục BTC" : "Select BTC Folder"}
         </button>
 
         <button type="button" className="btn btn-has-icon" onClick={onPickFiles}>
           <Upload size={14} aria-hidden="true" />
-          Chọn file Excel / CSV / SQLite
+          {vi ? "Chọn Excel / CSV" : "Select Excel / CSV"}
         </button>
 
         <a className="btn btn-ghost btn-has-icon" href={getSampleXlsxUrl()} download>
           <Download size={14} aria-hidden="true" />
-          Tải file Excel mẫu (.xlsx)
+          {vi ? "Tải mẫu .xlsx" : "Sample .xlsx"}
         </a>
       </div>
     </section>

@@ -14,7 +14,8 @@ import { useAgentSpec, useProbeLLMConnectionMutation } from "../hooks";
 import { TestConnectionResponse } from "../types";
 
 export function AgentSettingsPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const vi = locale === "vi";
   const { llmConfig, previousConfig, saveLLMConfig, clearApiKey, handleUndo } = useAgentConfig();
   const specQuery = useAgentSpec();
   const probeMutation = useProbeLLMConnectionMutation();
@@ -28,19 +29,25 @@ export function AgentSettingsPage() {
   } | null>(null);
 
   const presetOptions: SelectOption[] = useMemo(
-    () => [
-      {
-        value: "local_onprem",
-        code: "Local 100%",
-        label: "Ollama / vLLM nội bộ Ngân hàng (0 dữ liệu ra ngoài)",
-      },
-      { value: "openai", code: "OpenAI", label: "OpenAI Official (GPT-4o mini / GPT-4.1 mini)" },
-      { value: "gemini", code: "Gemini", label: "Google Gemini Official" },
-      { value: "deepseek", code: "DeepSeek", label: "DeepSeek Official" },
-      { value: "custom", code: "VPC / Tùy chỉnh", label: "Máy chủ tương thích OpenAI nội bộ" },
-      { value: "offline", code: "Nội bộ Python", label: "Chạy nội bộ (không cần LLM)" },
-    ],
-    [],
+    () =>
+      vi
+        ? [
+            { value: "local_onprem", code: "Local", label: "Ollama / vLLM nội bộ" },
+            { value: "openai", code: "OpenAI", label: "OpenAI" },
+            { value: "gemini", code: "Gemini", label: "Google Gemini" },
+            { value: "deepseek", code: "DeepSeek", label: "DeepSeek" },
+            { value: "custom", code: "VPC", label: "Máy chủ tùy chỉnh" },
+            { value: "offline", code: "Nội bộ", label: "Chế độ nội bộ (không cần API)" },
+          ]
+        : [
+            { value: "local_onprem", code: "Local", label: "On-Prem Ollama / vLLM" },
+            { value: "openai", code: "OpenAI", label: "OpenAI" },
+            { value: "gemini", code: "Gemini", label: "Google Gemini" },
+            { value: "deepseek", code: "DeepSeek", label: "DeepSeek" },
+            { value: "custom", code: "VPC", label: "Custom Endpoint" },
+            { value: "offline", code: "Built-in", label: "Built-in Mode (no API key)" },
+          ],
+    [vi],
   );
 
   useEffect(() => {
@@ -86,8 +93,12 @@ export function AgentSettingsPage() {
       kind: "success",
       text:
         draft.preset === "offline"
-          ? "Đã chuyển sang chế độ trợ lý nội bộ (chưa dùng khóa API ngoài)."
-          : `Đã lưu kết nối ${draft.model} (${draft.baseUrl}).`,
+          ? vi
+            ? "Đã chuyển sang chế độ trợ lý nội bộ (chưa dùng khóa API ngoài)."
+            : "Switched to built-in verification mode (no external API key used)."
+          : vi
+            ? `Đã lưu kết nối ${draft.model} (${draft.baseUrl}).`
+            : `Saved connection for ${draft.model} (${draft.baseUrl}).`,
     });
     void specQuery.refetch();
   };
@@ -107,13 +118,17 @@ export function AgentSettingsPage() {
       setProbeResult(res);
       setStatusBanner({
         kind: "success",
-        text: `Kết nối thành công tới ${res.responded_model} (${res.latency_ms}ms) · tool_calls: ${res.tool_calling_supported ? "CÓ" : "CHƯA GỌI"}.`,
+        text: vi
+          ? `Kết nối thành công tới ${res.responded_model} (${res.latency_ms}ms) · tool_calls: ${res.tool_calling_supported ? "CÓ" : "CHƯA GỌI"}.`
+          : `Connected to ${res.responded_model} (${res.latency_ms}ms) · tool_calls: ${res.tool_calling_supported ? "YES" : "NONE"}.`,
       });
     } catch (err) {
       const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Không thể kết nối tới LLM Endpoint đã nhập.";
+          : vi
+            ? "Không thể kết nối tới LLM Endpoint đã nhập."
+            : "Could not connect to the configured LLM endpoint.";
       setStatusBanner({ kind: "error", text: msg });
     }
   };
@@ -123,12 +138,14 @@ export function AgentSettingsPage() {
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">{t("settingsTitle")}</h1>
-          <span className="meta-tag">Tùy chọn kết nối AI</span>
+          <span className="meta-tag">
+            {vi ? "Tùy chọn kết nối AI" : "AI Connection & Prompt Spec"}
+          </span>
         </div>
         {previousConfig ? (
           <button type="button" className="btn btn-sm btn-has-icon" onClick={handleUndo}>
             <RotateCcw size={13} aria-hidden="true" />
-            Hoàn tác
+            {vi ? "Hoàn tác" : "Undo"}
           </button>
         ) : null}
       </div>
@@ -137,53 +154,24 @@ export function AgentSettingsPage() {
         <div className={`banner ${statusBanner.kind}`} role="alert">
           <span>{statusBanner.text}</span>
         </div>
-      ) : Boolean(specQuery.data?.model_parameters?.has_api_key) && !llmConfig.apiKey ? (
-        <div className="banner success" role="status">
-          <span>
-            <strong>Trợ lý AI trên máy chủ đã sẵn sàng</strong>{" "}
-            <span className="mono" translate="no">
-              ({String(specQuery.data?.model_parameters?.active_model ?? draft.model)})
-            </span>{" "}
-            — dùng được ngay mà không cần nhập lại khóa. Muốn thử khóa riêng khác, bạn chỉ cần điền
-            vào ô bên dưới.
-          </span>
-        </div>
-      ) : draft.preset === "local_onprem" ? (
-        <div className="banner success" role="status">
-          <span>
-            <strong>Chế độ 100% Local On-Premise cho Ngân hàng:</strong> Toàn bộ dữ liệu đối soát
-            và LLM chạy trong hạ tầng nội bộ (Ollama / vLLM ·{" "}
-            <span className="mono" translate="no">
-              {draft.baseUrl}
-            </span>
-            ), <strong>0 byte dữ liệu rời khỏi mạng ngân hàng</strong> và không phụ thuộc API bên
-            thứ 3.
-          </span>
-        </div>
-      ) : draft.preset === "offline" ? (
-        <div className="banner success" role="status">
-          <span>
-            <strong>Đang chạy chế độ nội bộ:</strong> Bạn chưa cần khóa API, hệ thống vẫn tra cứu đủ
-            chứng từ. Khi có khóa OpenAI, Gemini hay máy chủ riêng, chọn nhà cung cấp bên dưới để nối
-            vào.
-          </span>
-        </div>
       ) : null}
 
       <div className="split-grid">
         <form className="section-block form-grid" onSubmit={handleSaveForm}>
-          <h2 className="section-title">Thông tin kết nối AI</h2>
+          <h2 className="section-title">
+            {vi ? "Thông tin kết nối AI" : "LLM Endpoint Configuration"}
+          </h2>
 
           <div className="field">
             <label className="field-label" htmlFor="llm-preset">
-              <span>Nhà cung cấp / Chế độ chạy</span>
+              <span>{vi ? "Nhà cung cấp / Chế độ chạy" : "Provider / Runtime Mode"}</span>
             </label>
             <CustomSelect
               id="llm-preset"
               value={draft.preset}
               options={presetOptions}
               onChange={(val) => handlePresetChange(val as LLMProviderPreset)}
-              ariaLabel="Nhà cung cấp / Chế độ chạy"
+              ariaLabel={vi ? "Nhà cung cấp / Chế độ chạy" : "Provider / Runtime Mode"}
               searchable={false}
               fullWidth
             />
@@ -191,8 +179,7 @@ export function AgentSettingsPage() {
 
           <div className="field">
             <label className="field-label" htmlFor="llm-base-url">
-              <span>Địa chỉ API (Base URL)</span>
-              <span className="field-hint">Tự nối /chat/completions</span>
+              <span>{vi ? "Địa chỉ API (Base URL)" : "API Base URL"}</span>
             </label>
             <input
               id="llm-base-url"
@@ -210,7 +197,6 @@ export function AgentSettingsPage() {
           <div className="field">
             <label className="field-label" htmlFor="llm-api-key">
               <span>API Key</span>
-              <span className="field-hint">Chỉ lưu tạm trên trình duyệt, không gửi đi nơi khác</span>
             </label>
             <div style={{ display: "flex", gap: 6 }}>
               <input
@@ -223,13 +209,21 @@ export function AgentSettingsPage() {
                 disabled={draft.preset === "offline"}
                 value={draft.apiKey}
                 onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
-                placeholder="sk-… hoặc AIza…"
+                placeholder={vi ? "sk-… hoặc AIza…" : "sk-… or AIza…"}
               />
               <button
                 type="button"
                 className="btn btn-icon"
                 style={{ height: 34, width: 34 }}
-                aria-label={showKey ? "Ẩn API Key" : "Hiện API Key"}
+                aria-label={
+                  showKey
+                    ? vi
+                      ? "Ẩn API Key"
+                      : "Hide API Key"
+                    : vi
+                      ? "Hiện API Key"
+                      : "Show API Key"
+                }
                 onClick={() => setShowKey((v) => !v)}
               >
                 {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -276,7 +270,7 @@ export function AgentSettingsPage() {
 
             <div className="field">
               <label className="field-label" htmlFor="llm-rounds">
-                <span>Vòng lặp</span>
+                <span>{vi ? "Vòng lặp" : "Max Rounds"}</span>
               </label>
               <input
                 id="llm-rounds"
@@ -296,7 +290,7 @@ export function AgentSettingsPage() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
             <button type="submit" className="btn btn-primary btn-has-icon">
               <Save size={14} aria-hidden="true" />
-              Lưu cấu hình
+              {vi ? "Lưu cấu hình" : "Save Settings"}
             </button>
 
             <button
@@ -306,7 +300,13 @@ export function AgentSettingsPage() {
               onClick={() => void handleTestProbe()}
             >
               <PlugZap size={14} aria-hidden="true" />
-              {probeMutation.isPending ? "Đang kiểm tra…" : "Kiểm tra kết nối AI"}
+              {probeMutation.isPending
+                ? vi
+                  ? "Đang kiểm tra…"
+                  : "Testing…"
+                : vi
+                  ? "Kiểm tra kết nối AI"
+                  : "Test AI Connection"}
             </button>
 
             {llmConfig.apiKey ? (
@@ -317,12 +317,12 @@ export function AgentSettingsPage() {
                   clearApiKey();
                   setStatusBanner({
                     kind: "success",
-                    text: "Đã xóa API Key khỏi phiên.",
+                    text: vi ? "Đã xóa API Key khỏi phiên." : "Cleared API Key from session.",
                   });
                 }}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                Xóa Key
+                {vi ? "Xóa Key" : "Clear Key"}
               </button>
             ) : null}
           </div>

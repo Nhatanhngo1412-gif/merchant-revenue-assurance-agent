@@ -1,5 +1,6 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../../providers/SessionProvider";
+import { ReconciliationPage } from "../../reconciliation/pages/ReconciliationPage";
 import { InvestigationDrawer } from "../components/InvestigationDrawer";
 
 export function InvestigationStandalonePage() {
@@ -8,10 +9,13 @@ export function InvestigationStandalonePage() {
   const navigate = useNavigate();
 
   return (
-    <InvestigationDrawer
-      merchantId={session.merchantId}
-      orderId={orderId ?? null}
-      onClose={() => navigate("/")}
-    />
+    <>
+      <ReconciliationPage />
+      <InvestigationDrawer
+        merchantId={session.merchantId}
+        orderId={orderId ?? null}
+        onClose={() => navigate("/")}
+      />
+    </>
   );
 }

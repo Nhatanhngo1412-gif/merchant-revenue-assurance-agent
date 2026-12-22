@@ -1,21 +1,42 @@
 import { Lock, Unlock } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../../providers/I18nProvider";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ConsentRecord } from "../types";
 
-const SCOPE_LABELS: Record<string, { title: string; desc: string; badge?: string }> = {
-  SME_LENDING_VERIFIED_REVENUE: {
-    title: "Chia sẻ doanh thu sạch để xét hạn mức vay",
-    desc: "Mặc định khóa (Lộ trình mở rộng — Roadmap, không tự động dùng trong MVP). Khi chủ quán bật, ngân hàng chỉ thấy tổng doanh thu đã kiểm chứng và hoàn toàn không thấy tên hay số điện thoại khách mua.",
-    badge: "Lộ trình mở rộng (Roadmap)",
+const SCOPE_LABELS: Record<
+  "vi" | "en",
+  Record<string, { title: string; desc: string; badge?: string }>
+> = {
+  vi: {
+    SME_LENDING_VERIFIED_REVENUE: {
+      title: "Chia sẻ doanh thu sạch để xét hạn mức vay",
+      desc: "Mặc định khóa · Chỉ chia sẻ tổng doanh thu sạch, ẩn thông tin khách.",
+      badge: "Roadmap",
+    },
+    RECONCILIATION: {
+      title: "Đối soát tiền hàng theo 6 kênh bán",
+      desc: "Đọc bảng kê, ví điện tử, COD và sao kê của riêng cửa hàng.",
+    },
+    VPBANK_PRODUCT_FIT: {
+      title: "Gợi ý giải pháp thu tiền giảm phí",
+      desc: "So sánh mức phí thực tế để gợi ý kênh thu tiền tiết kiệm hơn.",
+    },
   },
-  RECONCILIATION: {
-    title: "Tự động đối soát tiền hàng theo 6 kênh bán",
-    desc: "Đọc bảng kê bán hàng, ví điện tử, tiền thu hộ giao hàng và sao kê của riêng cửa hàng bạn.",
-  },
-  VPBANK_PRODUCT_FIT: {
-    title: "Gợi ý giải pháp thu tiền giúp giảm phí",
-    desc: "Dựa trên mức phí đang trả để gợi ý phương án tiết kiệm hơn như MerchantQR, SmartPOS hay SoftPOS.",
+  en: {
+    SME_LENDING_VERIFIED_REVENUE: {
+      title: "Share verified revenue for SME lending",
+      desc: "Locked by default · Shares aggregated revenue only, zero buyer PII.",
+      badge: "Roadmap",
+    },
+    RECONCILIATION: {
+      title: "Reconciliation across 6 sales channels",
+      desc: "Reads orders, e-wallets, COD statements, and store bank credits.",
+    },
+    VPBANK_PRODUCT_FIT: {
+      title: "Channel fee & VPBank product fit",
+      desc: "Compares effective fee rates to suggest lower-cost collection channels.",
+    },
   },
 };
 
@@ -26,22 +47,35 @@ interface ConsentControlPanelProps {
 }
 
 export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentControlPanelProps) {
+  const { locale } = useI18n();
+  const vi = locale === "vi";
   const [confirmRevokeScope, setConfirmRevokeScope] = useState<string | null>(null);
 
   return (
     <section className="section-block">
-      <h2 className="section-title">Quyền chia sẻ dữ liệu (chỉ Chủ cửa hàng được bật tắt)</h2>
+      <h2 className="section-title">
+        {vi
+          ? "Quyền chia sẻ dữ liệu (chỉ Chủ cửa hàng được bật tắt)"
+          : "Data Sharing Consents (Store Owner only)"}
+      </h2>
 
       {confirmRevokeScope ? (
         <div
           className="banner error"
           role="alertdialog"
-          aria-label="Xác nhận thu hồi quyền chia sẻ dữ liệu"
+          aria-label={
+            vi ? "Xác nhận thu hồi quyền chia sẻ dữ liệu" : "Confirm revoking data sharing consent"
+          }
         >
           <span>
-            Thu hồi quyền{" "}
-            <strong>{SCOPE_LABELS[confirmRevokeScope]?.title ?? confirmRevokeScope}</strong>? Dữ
-            liệu tương ứng phía ngân hàng VPBank sẽ bị khóa ngay.
+            {vi ? "Thu hồi quyền " : "Revoke "}
+            <strong>
+              {SCOPE_LABELS[locale][confirmRevokeScope]?.title ?? confirmRevokeScope}
+            </strong>
+            ?{" "}
+            {vi
+              ? "Dữ liệu tương ứng phía ngân hàng VPBank sẽ bị khóa ngay."
+              : "Corresponding VPBank visibility will be locked immediately."}
           </span>
           <div style={{ display: "flex", gap: 6 }}>
             <button
@@ -52,21 +86,21 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
                 setConfirmRevokeScope(null);
               }}
             >
-              Thu hồi
+              {vi ? "Thu hồi" : "Revoke"}
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => setConfirmRevokeScope(null)}
             >
-              Hủy
+              {vi ? "Hủy" : "Cancel"}
             </button>
           </div>
         </div>
       ) : null}
 
       {consents.map((c) => {
-        const meta = SCOPE_LABELS[c.scope] ?? { title: c.scope, desc: "" };
+        const meta = SCOPE_LABELS[locale][c.scope] ?? { title: c.scope, desc: "" };
         return (
           <div
             key={c.scope}
@@ -87,11 +121,11 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
                 <span className={`prio-badge ${c.granted ? "prio-P4" : "prio-P2"}`}>
                   {c.granted ? (
                     <>
-                      <Unlock size={11} aria-hidden="true" /> Đã cấp
+                      <Unlock size={11} aria-hidden="true" /> {vi ? "Đã cấp" : "Granted"}
                     </>
                   ) : (
                     <>
-                      <Lock size={11} aria-hidden="true" /> Khóa
+                      <Lock size={11} aria-hidden="true" /> {vi ? "Khóa" : "Locked"}
                     </>
                   )}
                 </span>
@@ -106,7 +140,7 @@ export function ConsentControlPanel({ consents, isBusy, onToggle }: ConsentContr
               checked={c.granted}
               disabled={isBusy}
               pill
-              label={c.granted ? "Đang bật" : "Cấp quyền"}
+              label={c.granted ? (vi ? "Đang bật" : "Enabled") : vi ? "Cấp quyền" : "Grant"}
               onChange={(next) => {
                 if (!next) {
                   setConfirmRevokeScope(c.scope);

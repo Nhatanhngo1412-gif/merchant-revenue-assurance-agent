@@ -1,40 +1,23 @@
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../../providers/I18nProvider";
 import { AgentSpecResponse } from "../types";
 
-export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
-  const [tab, setTab] = useState<"tools" | "prompt" | "guardrails">("tools");
-  const [openTool, setOpenTool] = useState<string | null>(spec.tools[0]?.function.name ?? null);
-  const [openPrompt, setOpenPrompt] = useState<string | null>("investigation");
+type PromptVariant = "investigation" | "advisory" | "owner_qa";
 
-  const promptItems = [
-    {
-      id: "investigation",
-      title: "System Prompt · Điều tra đối soát",
-      tag: "Chính",
-      content: spec.system_prompt_investigation,
-    },
-    ...(spec.system_prompt_advisory
-      ? [
-          {
-            id: "advisory",
-            title: "System Prompt · Phân tích & Tư vấn",
-            tag: "Tư vấn",
-            content: spec.system_prompt_advisory,
-          },
-        ]
-      : []),
-    ...(spec.system_prompt_owner_qa
-      ? [
-          {
-            id: "owner_qa",
-            title: "System Prompt · Owner Q&A",
-            tag: "Hỏi đáp",
-            content: spec.system_prompt_owner_qa,
-          },
-        ]
-      : []),
-  ];
+export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
+  const { locale } = useI18n();
+  const vi = locale === "vi";
+  const [tab, setTab] = useState<"tools" | "prompt" | "guardrails">("tools");
+  const [promptKind, setPromptKind] = useState<PromptVariant>("investigation");
+  const [openTool, setOpenTool] = useState<string | null>(spec.tools[0]?.function.name ?? null);
+
+  const activePromptText =
+    promptKind === "advisory"
+      ? spec.system_prompt_advisory
+      : promptKind === "owner_qa" && spec.system_prompt_owner_qa
+        ? spec.system_prompt_owner_qa
+        : spec.system_prompt_investigation;
 
   return (
     <section className="section-block">
@@ -49,14 +32,20 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
       >
         <h2 className="section-title">
           <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
-          Phạm vi quyền của trợ lý AI
+          {vi ? "Phạm vi quyền của trợ lý AI" : "AI Agent Permission Scope"}
         </h2>
         <span className="prio-badge prio-P4">
-          {spec.readonly_tools_count} nguồn chỉ đọc · {spec.write_tools_count} quyền ghi
+          {vi
+            ? `${spec.readonly_tools_count} nguồn chỉ đọc · ${spec.write_tools_count} quyền ghi`
+            : `${spec.readonly_tools_count} read-only tools · ${spec.write_tools_count} write access`}
         </span>
       </div>
 
-      <div className="seg-tabs" role="tablist" aria-label="Thanh tra cấu hình Agent">
+      <div
+        className="seg-tabs"
+        role="tablist"
+        aria-label={vi ? "Thanh tra cấu hình Agent" : "Agent specification inspector"}
+      >
         <button
           type="button"
           role="tab"
@@ -64,7 +53,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "tools" ? " is-active" : ""}`}
           onClick={() => setTab("tools")}
         >
-          {spec.readonly_tools_count} nguồn chỉ đọc
+          {vi ? "8 nguồn chỉ đọc" : "8 Read-Only Tools"}
         </button>
         <button
           type="button"
@@ -73,7 +62,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "prompt" ? " is-active" : ""}`}
           onClick={() => setTab("prompt")}
         >
-          Hướng dẫn AI
+          {vi ? "Hướng dẫn AI" : "System Prompts"}
         </button>
         <button
           type="button"
@@ -82,7 +71,9 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "guardrails" ? " is-active" : ""}`}
           onClick={() => setTab("guardrails")}
         >
-          {spec.guardrails.length} quy tắc an toàn
+          {vi
+            ? `${spec.guardrails.length} quy tắc an toàn`
+            : `${spec.guardrails.length} Guardrails`}
         </button>
       </div>
 
@@ -96,6 +87,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                 <button
                   type="button"
                   className="trace-summary-btn"
+                  aria-expanded={isOpen}
                   onClick={() => setOpenTool(isOpen ? null : name)}
                 >
                   <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -109,13 +101,13 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                     </code>
                   </span>
                   <span style={{ fontSize: 11, color: "var(--brand-primary)", fontWeight: 600 }}>
-                    Chỉ đọc
+                    {vi ? "Chỉ đọc" : "Read-only"}
                   </span>
                 </button>
                 {isOpen ? (
                   <div style={{ padding: "0 12px 10px" }}>
                     <p style={{ margin: "0 0 6px", fontSize: 12, color: "var(--fg-secondary)" }}>
-                      {tool.function.description}
+                      {tool.function.description.replace(/\s*—\s*/g, " · ")}
                     </p>
                     <pre className="code-box" translate="no">
                       {JSON.stringify(tool.function.parameters, null, 2)}
@@ -129,39 +121,37 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
       ) : null}
 
       {tab === "prompt" ? (
-        <div className="trace-list">
-          {promptItems.map((item) => {
-            const isOpen = openPrompt === item.id;
-            return (
-              <div key={item.id} className="trace-item">
-                <button
-                  type="button"
-                  className="trace-summary-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => setOpenPrompt(isOpen ? null : item.id)}
-                >
-                  <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {isOpen ? (
-                      <ChevronDown size={14} aria-hidden="true" />
-                    ) : (
-                      <ChevronRight size={14} aria-hidden="true" />
-                    )}
-                    <span style={{ fontWeight: 600 }}>{item.title}</span>
-                  </span>
-                  <span style={{ fontSize: 11, color: "var(--brand-primary)", fontWeight: 600 }}>
-                    {item.tag}
-                  </span>
-                </button>
-                {isOpen ? (
-                  <div style={{ padding: "0 12px 10px" }}>
-                    <pre className="code-box" style={{ maxHeight: 330 }} translate="no">
-                      {item.content}
-                    </pre>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`btn btn-chip${promptKind === "investigation" ? " is-active" : ""}`}
+              onClick={() => setPromptKind("investigation")}
+            >
+              {vi ? "Điều tra đơn hàng" : "Order Investigation"}
+            </button>
+            {spec.system_prompt_advisory ? (
+              <button
+                type="button"
+                className={`btn btn-chip${promptKind === "advisory" ? " is-active" : ""}`}
+                onClick={() => setPromptKind("advisory")}
+              >
+                {vi ? "Tư vấn 6 kênh" : "6-Channel Advisory"}
+              </button>
+            ) : null}
+            {spec.system_prompt_owner_qa ? (
+              <button
+                type="button"
+                className={`btn btn-chip${promptKind === "owner_qa" ? " is-active" : ""}`}
+                onClick={() => setPromptKind("owner_qa")}
+              >
+                {vi ? "Hỏi đáp chủ quán" : "Owner Q&A"}
+              </button>
+            ) : null}
+          </div>
+          <pre className="code-box" style={{ maxHeight: 330 }}>
+            {activePromptText}
+          </pre>
         </div>
       ) : null}
 
@@ -183,7 +173,9 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                 </span>{" "}
                 · {g.name}:
               </strong>{" "}
-              <span style={{ color: "var(--fg-secondary)" }}>{g.mechanism}</span>
+              <span style={{ color: "var(--fg-secondary)" }}>
+                {g.mechanism.replace(/\s*—\s*/g, " · ")}
+              </span>
             </div>
           ))}
         </div>

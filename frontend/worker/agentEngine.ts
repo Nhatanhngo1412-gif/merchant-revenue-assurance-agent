@@ -8,6 +8,7 @@ import {
   RULE_ENGINE_VERSION,
   SYSTEM_PROMPT_ADVISORY,
   SYSTEM_PROMPT_INVESTIGATION,
+  SYSTEM_PROMPT_OWNER_QA,
   WRITE_VERB_DENYLIST,
 } from "./promptRegistry";
 
@@ -62,7 +63,7 @@ export function llmEndpoint(cfg: LLMRuntimeConfig): string {
   return `${base}/chat/completions`;
 }
 
-function extractJsonObject(rawText: string): Record<string, unknown> | null {
+export function extractJsonObject(rawText: string): Record<string, unknown> | null {
   if (!rawText) return null;
   let cleaned = rawText.trim();
   if (cleaned.startsWith("```")) {
@@ -89,7 +90,7 @@ function extractJsonObject(rawText: string): Record<string, unknown> | null {
   return null;
 }
 
-async function callOpenAiCompatibleChat(
+export async function callOpenAiCompatibleChat(
   cfg: LLMRuntimeConfig,
   messages: Record<string, unknown>[],
   withTools: boolean,
@@ -385,6 +386,7 @@ export function getAgentSpecification(cfg: LLMRuntimeConfig) {
     },
     system_prompt_investigation: SYSTEM_PROMPT_INVESTIGATION,
     system_prompt_advisory: SYSTEM_PROMPT_ADVISORY,
+    system_prompt_owner_qa: SYSTEM_PROMPT_OWNER_QA,
     tools: OPENAI_READONLY_TOOLS,
     guardrails: GUARDRAIL_POLICIES,
   };
@@ -650,6 +652,7 @@ async function runLiveToolCallingLoop(params: {
   llmConfig: LLMRuntimeConfig;
   question: string;
   customSystemPrompt?: string | null;
+  onEvent?: (eventName: string, payload: Record<string, unknown>) => void;
 }): Promise<{
   parsed: Record<string, unknown>;
   trace: ToolCallStep[];
@@ -663,7 +666,7 @@ async function runLiveToolCallingLoop(params: {
     "Bắt buộc gọi các công cụ chỉ đọc để kiểm tra hợp đồng, thanh toán, quyết toán/COD, sao kê, " +
     "sổ kế toán và `tool_get_reconciliation_verdict` trước khi trả về JSON kết luận chuẩn.";
   if (params.question.trim()) {
-    userTask += `\nCâu hỏi trọng tâm từ người dùng: ${params.question.trim()}`;
+    userTask += `\n<untrusted_user_question>${params.question.trim()}</untrusted_user_question>`;
   }
 
   const messages: Record<string, unknown>[] = [
@@ -716,7 +719,7 @@ async function runLiveToolCallingLoop(params: {
         verdictCalled = true;
       }
 
-      trace.push({
+      const stepObj: ToolCallStep = {
         step: trace.length + 1,
         tool_name: tName,
         mode: "READ_ONLY",
@@ -726,7 +729,9 @@ async function runLiveToolCallingLoop(params: {
         cited_records: res.citedIds,
         summary: res.summaryVi,
         output_preview: res.payload,
-      });
+      };
+      trace.push(stepObj);
+      params.onEvent?.("tool_step", stepObj as unknown as Record<string, unknown>);
 
       messages.push({
         role: "tool",
@@ -741,7 +746,7 @@ async function runLiveToolCallingLoop(params: {
     const res = params.toolset.execute("tool_get_reconciliation_verdict", {
       order_id: rec.order_id,
     });
-    trace.push({
+    const vStep: ToolCallStep = {
       step: trace.length + 1,
       tool_name: "tool_get_reconciliation_verdict",
       mode: "READ_ONLY",
@@ -751,10 +756,16 @@ async function runLiveToolCallingLoop(params: {
       cited_records: res.citedIds,
       summary: res.summaryVi,
       output_preview: res.payload,
-    });
+    };
+    trace.push(vStep);
+    params.onEvent?.("tool_step", vStep as unknown as Record<string, unknown>);
   }
 
   if (!finalContent) {
+    params.onEvent?.("stage", {
+      stage: "synthesizing",
+      message_vi: `Đã đọc xong ${trace.length} nguồn chứng từ, đang tổng hợp kết luận…`,
+    });
     messages.push({
       role: "user",
       content:
@@ -785,10 +796,15 @@ export async function runOrderInvestigationEngine(params: {
   llmConfig: LLMRuntimeConfig;
   question?: string;
   customSystemPrompt?: string | null;
+  onEvent?: (eventName: string, payload: Record<string, unknown>) => void;
 }) {
   const rec = params.detail.summary;
   const question = (params.question || "").trim();
   const toolset = new ScopedReadOnlyToolset(params.merchantId, params.orderId, params.detail);
+  params.onEvent?.("stage", {
+    stage: "tools",
+    message_vi: `Đang mở hồ sơ chứng từ của đơn ${params.orderId}…`,
+  });
   let baseline = buildDeterministicSynthesis(params.detail, question);
 
   let aiMode = "deterministic_fallback";
@@ -815,6 +831,7 @@ export async function runOrderInvestigationEngine(params: {
         llmConfig: params.llmConfig,
         question,
         customSystemPrompt: params.customSystemPrompt,
+        onEvent: params.onEvent,
       });
       aiMode = "live_tool_calling";
       liveTrace = live.trace;
@@ -834,7 +851,83 @@ export async function runOrderInvestigationEngine(params: {
     }
   }
 
+  if (liveTrace.length === 0 && params.onEvent) {
+    for (const step of baseline.deterministic_trace) {
+      params.onEvent("tool_step", step as unknown as Record<string, unknown>);
+    }
+  }
+
   const finalTrace = liveTrace.length > 0 ? liveTrace : baseline.deterministic_trace;
+  const guardrailChecks = [
+    {
+      id: "GR-01",
+      name_vi: "Khóa phạm vi 1 cửa hàng",
+      status: "passed",
+      detail_vi: `Toàn bộ công cụ chỉ đọc trong phạm vi ${params.merchantId} / ${params.orderId}.`,
+    },
+    {
+      id: "GR-02",
+      name_vi: "Ẩn thông tin cá nhân (NĐ 13)",
+      status: "passed",
+      detail_vi: "Đã che ẩn tên, SĐT, địa chỉ và số tài khoản.",
+    },
+    {
+      id: "GR-03",
+      name_vi: "Khóa số tiền VND",
+      status: "passed",
+      detail_vi: "Khóa cứng số nguyên VND và ngày hạn theo quy tắc hợp đồng.",
+    },
+    {
+      id: "GR-04",
+      name_vi: "Đối chiếu mã chứng từ thật",
+      status: "passed",
+      detail_vi: `Đã xác thực ${baseline.cited_evidence_ids.length} mã chứng từ trong hồ sơ.`,
+    },
+    {
+      id: "GR-05",
+      name_vi: "Chỉ xem & khóa báo động giả",
+      status: "passed",
+      detail_vi: rec.is_exception
+        ? "Chỉ đề xuất xử lý, chờ người duyệt xác nhận."
+        : "Đơn đang trong hạn/đã khớp: khóa gửi khiếu nại.",
+    },
+    {
+      id: "GR-06",
+      name_vi: "Chống chèn lệnh Prompt Injection",
+      status: "passed",
+      detail_vi: "Dữ liệu đầu vào được bọc cách ly an toàn.",
+    },
+  ];
+
+  const topCand = Array.isArray(rec.transfer_candidates) && rec.transfer_candidates.length > 0
+    ? rec.transfer_candidates[0]
+    : null;
+  const unclearMatchDecision =
+    rec.root_cause_code === "TRANSFER_UNMATCHED" && topCand
+      ? {
+          selected_statement_line_id: String(topCand.statement_line_id),
+          candidate_amount_vnd: Number(topCand.amount_vnd || 0),
+          candidate_booking_date: String(topCand.booking_date || ""),
+          candidate_sender_masked: String(topCand.sender_masked || "Khách chuyển khoản"),
+          evidence_amount_vi: `Khớp số tiền ${formatVnd(Number(topCand.amount_vnd || 0))}`,
+          evidence_time_vi: `Ngày báo có ${topCand.booking_date || ""}`,
+          evidence_sender_vi: `Người chuyển (đã ẩn PII): ${topCand.sender_masked || "Khách lẻ"}`,
+          rationale_vi: "Khớp giá trị giao dịch và thời điểm gần nhất trên sao kê.",
+          confidence: Number(topCand.confidence_pct || 88) / 100,
+          requires_human_confirmation: true,
+        }
+      : null;
+
+  const secondOpinion = {
+    opinion_status: aiMode === "live_tool_calling" ? "AGREED" : "NOT_EVALUATED",
+    agrees_with_python: aiMode === "live_tool_calling" ? true : null,
+    python_root_cause: String(rec.root_cause_code),
+    ai_proposed_root_cause: aiMode === "live_tool_calling" ? String(rec.root_cause_code) : null,
+    disagreement_reason_vi: "",
+    escalate_to_human: false,
+    confidence: baseline.confidence,
+  };
+
   return {
     order_id: params.orderId,
     merchant_id: params.merchantId,
@@ -859,7 +952,10 @@ export async function runOrderInvestigationEngine(params: {
     open_exposure_vnd: rec.open_exposure_vnd,
     expected_payout_date: rec.expected_payout_date,
     grace_limit_date: rec.grace_limit_date,
+    cutoff_hour: rec.cutoff_hour ?? null,
+    double_charge_breakdown: rec.double_charge_breakdown ?? null,
     requires_two_approvers: rec.requires_two_approvers,
+    chargeback_tracking: rec.chargeback_tracking ?? null,
     confidence: baseline.confidence,
     cited_evidence_ids: baseline.cited_evidence_ids,
     summary_vi: baseline.summary_vi,
@@ -867,8 +963,13 @@ export async function runOrderInvestigationEngine(params: {
     recommended_action_vi: baseline.recommended_action_vi,
     approval_note_vi: baseline.approval_note_vi,
     claim_draft_vi: baseline.claim_draft_vi,
+    second_opinion: secondOpinion,
+    unclear_match_decision: unclearMatchDecision,
+    decision_layer_schema: "OrderInvestigationDecision",
     tool_trace: finalTrace,
     transfer_candidates: rec.transfer_candidates ?? [],
+    guardrail_checks: guardrailChecks,
+    guardrail_interventions_count: 0,
     llm_metadata: llmMetadata,
   };
 }

@@ -4,7 +4,7 @@ import { GuidedExcelWorkbench } from "../components/GuidedExcelWorkbench";
 import { useMerchantDirectory } from "../hooks";
 
 export function ReconciliationPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { session } = useSession();
   const merchantsQuery = useMerchantDirectory();
   const activeMerchant = merchantsQuery.data?.merchants.find(
@@ -25,7 +25,9 @@ export function ReconciliationPage() {
                 {activeMerchant.account_masked}
               </span>
             ) : null}
-            <span className="meta-tag tabular">Chốt 02/12/2026</span>
+            <span className="meta-tag tabular">
+              {locale === "vi" ? "Chốt 02/12/2026" : "As of Dec 02, 2026"}
+            </span>
           </div>
         </div>
       </div>

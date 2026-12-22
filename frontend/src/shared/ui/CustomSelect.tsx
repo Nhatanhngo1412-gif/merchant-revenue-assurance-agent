@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Search } from "lucide-react";
 import { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useI18n } from "../../providers/I18nProvider";
 
 export interface SelectOption {
   value: string;
@@ -29,14 +30,18 @@ export function CustomSelect({
   options,
   onChange,
   ariaLabel,
-  placeholder = "Chọn…",
+  placeholder,
   searchable,
-  searchPlaceholder = "Lọc nhanh…",
+  searchPlaceholder,
   disabled = false,
   compact = false,
   fullWidth = false,
   minWidth,
 }: CustomSelectProps) {
+  const { locale } = useI18n();
+  const resolvedPlaceholder = placeholder ?? (locale === "vi" ? "Chọn…" : "Select…");
+  const resolvedSearchPlaceholder =
+    searchPlaceholder ?? (locale === "vi" ? "Lọc nhanh…" : "Quick filter…");
   const autoId = useId();
   const triggerId = id ?? `cselect-${autoId}`;
   const listboxId = `${triggerId}-listbox`;
@@ -189,7 +194,7 @@ export function CustomSelect({
               <span className="cselect-label">{selectedOption.label}</span>
             </>
           ) : (
-            <span className="cselect-placeholder">{placeholder}</span>
+            <span className="cselect-placeholder">{resolvedPlaceholder}</span>
           )}
         </span>
         <ChevronDown size={14} aria-hidden="true" className="cselect-chevron" />
@@ -207,8 +212,8 @@ export function CustomSelect({
                 autoComplete="off"
                 className="cselect-search"
                 value={filter}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
+                placeholder={resolvedSearchPlaceholder}
+                aria-label={resolvedSearchPlaceholder}
                 onChange={(e) => {
                   setFilter(e.target.value);
                   setActiveIndex(0);
@@ -221,7 +226,7 @@ export function CustomSelect({
           <ul
             id={listboxId}
             role="listbox"
-            aria-label={ariaLabel ?? placeholder}
+            aria-label={ariaLabel ?? resolvedPlaceholder}
             className="cselect-listbox"
           >
             {filteredOptions.length > 0 ? (
@@ -258,7 +263,7 @@ export function CustomSelect({
               })
             ) : (
               <li role="option" aria-selected={false} aria-disabled="true" className="cselect-empty">
-                Không tìm thấy mục phù hợp
+                {locale === "vi" ? "Không tìm thấy mục phù hợp" : "No matching options"}
               </li>
             )}
           </ul>

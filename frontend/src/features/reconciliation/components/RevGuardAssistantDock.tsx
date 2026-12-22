@@ -1,16 +1,19 @@
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
   MessageSquare,
   Send,
   ShieldCheck,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAgentConfig } from "../../../providers/AgentConfigProvider";
+import { useI18n } from "../../../providers/I18nProvider";
 import { ApiClientError } from "../../../shared/http/apiClient";
+import { trGuardrailName } from "../../../shared/i18n/domainLabels";
 import { useOwnerQuestionMutation } from "../hooks";
 import { OwnerQaResponse } from "../types";
 
@@ -28,30 +31,52 @@ interface ChatEntry {
   qa?: OwnerQaResponse;
 }
 
-const SUGGESTED_QUESTIONS = [
-  "Sao tuần này tôi nhận ít tiền hơn?",
-  "Đơn nào kẹt tiền cần đòi gấp?",
-  "Kênh nào đang ngốn phí nhiều nhất?",
-];
+const SUGGESTED_QUESTIONS: Record<"vi" | "en", string[]> = {
+  vi: [
+    "Sao tuần này tôi nhận ít tiền hơn?",
+    "Đơn nào kẹt tiền cần đòi gấp?",
+    "Kênh nào đang ngốn phí nhiều nhất?",
+  ],
+  en: [
+    "Why did I receive less cash this week?",
+    "Which overdue orders need urgent follow-up?",
+    "Which channel charges the highest effective fee?",
+  ],
+};
 
-const THINKING_STEPS = [
-  "Đang đọc sổ sách cửa hàng…",
-  "Đang đối chiếu chứng từ & số liệu…",
-  "Đang kiểm định 5 lớp an toàn…",
-];
+const THINKING_STEPS: Record<"vi" | "en", string[]> = {
+  vi: [
+    "Đang đọc sổ sách cửa hàng…",
+    "Đang đối chiếu chứng từ & số liệu…",
+    "Đang kiểm định 5 lớp an toàn…",
+  ],
+  en: [
+    "Reading store ledger…",
+    "Cross-checking records & figures…",
+    "Verifying 5 safety guardrails…",
+  ],
+};
 
-function RevGuardMiniCrest({ pulsing = false }: { pulsing?: boolean }) {
+function RevGuardMiniCrest({ size = 24 }: { size?: number }) {
+  const gradId = useId();
   return (
-    <span className={`rg-crest-wrap${pulsing ? " is-pulsing" : ""}`} aria-hidden="true">
-      <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+    <span className="rg-crest-wrap" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
         <defs>
-          <linearGradient id="rg-chat-crest-grad" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+          <linearGradient
+            id={gradId}
+            x1="2"
+            y1="2"
+            x2="30"
+            y2="30"
+            gradientUnits="userSpaceOnUse"
+          >
             <stop offset="0%" stopColor="#00B865" />
             <stop offset="55%" stopColor="#008248" />
             <stop offset="100%" stopColor="#045D56" />
           </linearGradient>
         </defs>
-        <rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rg-chat-crest-grad)" />
+        <rect x="1" y="1" width="30" height="30" rx="8" fill={`url(#${gradId})`} />
         <g fill="#E30613" stroke="#FFFFFF" strokeWidth="1.15" strokeLinejoin="round">
           <path d="M15.25 12.5L11.2 7.45C10.8 6.95 10 7.24 10 7.92V13.35C10 14.28 10.37 15.17 11.03 15.83L15.25 20.05V12.5Z" />
           <path d="M16.75 12.5L20.8 7.45C21.2 6.95 22 7.24 22 7.92V13.35C22 14.28 21.63 15.17 20.97 15.83L16.75 20.05V12.5Z" />
@@ -70,15 +95,21 @@ export function RevGuardAssistantDock({
   activeModel,
 }: RevGuardAssistantDockProps) {
   const navigate = useNavigate();
+  const { locale } = useI18n();
+  const vi = locale === "vi";
   const { llmConfig } = useAgentConfig();
   const ownerQaMutation = useOwnerQuestionMutation(merchantId);
 
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [openGuardIds, setOpenGuardIds] = useState<Record<string, boolean>>({});
   const [thinkingIdx, setThinkingIdx] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeThinkingList = THINKING_STEPS[locale];
+  const activeSuggestions = SUGGESTED_QUESTIONS[locale];
 
   useEffect(() => {
     if (!ownerQaMutation.isPending) {
@@ -86,12 +117,11 @@ export function RevGuardAssistantDock({
       return;
     }
     const timer = window.setInterval(() => {
-      setThinkingIdx((prev) => (prev + 1) % THINKING_STEPS.length);
-    }, 1450);
+      setThinkingIdx((prev) => (prev + 1) % activeThinkingList.length);
+    }, 1500);
     return () => window.clearInterval(timer);
-  }, [ownerQaMutation.isPending]);
+  }, [activeThinkingList.length, ownerQaMutation.isPending]);
 
-  // Reset conversation cleanly when switching merchant scope (GR-01 tenant boundary)
   useEffect(() => {
     setMessages([]);
   }, [merchantId]);
@@ -103,9 +133,15 @@ export function RevGuardAssistantDock({
   }, [messages, ownerQaMutation.isPending, isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      inputRef.current?.focus();
-    }
+    if (!isOpen) return;
+    inputRef.current?.focus();
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !document.querySelector("dialog[open]")) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen]);
 
   const sendQuestion = async (rawQuestion: string) => {
@@ -114,8 +150,9 @@ export function RevGuardAssistantDock({
     setIsOpen(true);
     setInput("");
     const recentHistory = messages
-      .filter((m): m is ChatEntry & { role: "user" | "assistant" } =>
-        m.role === "user" || m.role === "assistant",
+      .filter(
+        (m): m is ChatEntry & { role: "user" | "assistant" } =>
+          m.role === "user" || m.role === "assistant",
       )
       .slice(-6)
       .map((m) => ({ role: m.role, text: m.text.slice(0, 500) }));
@@ -136,7 +173,7 @@ export function RevGuardAssistantDock({
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: res.plain_answer_vi,
+          text: res.plain_answer_vi.replace(/\s*—\s*/g, " · "),
           qa: res,
         },
       ]);
@@ -144,7 +181,9 @@ export function RevGuardAssistantDock({
       const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Chưa kết nối được trợ lý lúc này — bạn thử lại sau vài giây nhé.";
+          : vi
+            ? "Chưa kết nối được trợ lý lúc này. Bạn thử lại sau vài giây nhé."
+            : "Assistant temporarily unavailable. Please try again in a few seconds.";
       setMessages((prev) => [
         ...prev,
         {
@@ -156,7 +195,6 @@ export function RevGuardAssistantDock({
     }
   };
 
-  // Allow any button on any page (e.g. Insights) to open the right-side chat dock directly
   useEffect(() => {
     const onOpenAssistant = (ev: Event) => {
       const detail = (ev as CustomEvent<{ question?: string }>).detail;
@@ -165,8 +203,13 @@ export function RevGuardAssistantDock({
         void sendQuestion(detail.question);
       }
     };
+    const onCloseAssistant = () => setIsOpen(false);
     window.addEventListener("revguard:open-assistant", onOpenAssistant);
-    return () => window.removeEventListener("revguard:open-assistant", onOpenAssistant);
+    window.addEventListener("revguard:close-assistant", onCloseAssistant);
+    return () => {
+      window.removeEventListener("revguard:open-assistant", onOpenAssistant);
+      window.removeEventListener("revguard:close-assistant", onCloseAssistant);
+    };
   });
 
   const handleSubmit = (e: FormEvent) => {
@@ -174,12 +217,12 @@ export function RevGuardAssistantDock({
     void sendQuestion(input);
   };
 
-  const displayModel =
+  const liveModelLabel =
     llmConfig.preset === "local_onprem"
-      ? `Local 100% · ${llmConfig.model}`
+      ? llmConfig.model
       : isLiveConfigured
-        ? (activeModel || llmConfig.model)
-        : "Nội bộ Python";
+        ? activeModel || llmConfig.model
+        : "";
 
   return (
     <>
@@ -188,41 +231,42 @@ export function RevGuardAssistantDock({
           type="button"
           className="rg-chat-fab"
           onClick={() => setIsOpen(true)}
-          aria-label="Mở khung chat Trợ lý AI RevGuard"
+          aria-label={
+            vi ? "Mở khung chat Trợ lý AI RevGuard" : "Open RevGuard AI Assistant chat"
+          }
         >
-          <RevGuardMiniCrest pulsing={isLiveConfigured} />
-          <span className="rg-chat-fab-text">
-            <strong>Trợ lý AI</strong>
-            <span className="rg-chat-fab-sub">
-              <span
-                className={`rg-status-dot${isLiveConfigured ? " is-live" : ""}`}
-                aria-hidden="true"
-              />
-              {llmConfig.preset === "local_onprem" ? "Local 100%" : isLiveConfigured ? "Trực tiếp" : "Hỏi nhanh"}
-            </span>
+          <RevGuardMiniCrest size={20} />
+          <span className="rg-chat-fab-label">
+            {vi ? "Hỏi đáp sổ sách" : "Ask ledger"}
           </span>
-          <MessageSquare size={15} className="rg-chat-fab-icon" aria-hidden="true" />
+          <span
+            className={`rg-status-dot${isLiveConfigured ? " is-live" : ""}`}
+            aria-hidden="true"
+          />
         </button>
       ) : null}
 
       {isOpen ? (
         <aside
           className="rg-chat-dock"
-          aria-label="Khung chat Trợ lý AI RevGuard cho Chủ hộ kinh doanh"
+          aria-label={
+            vi
+              ? "Khung chat Trợ lý AI RevGuard cho Chủ hộ kinh doanh"
+              : "RevGuard AI Assistant for Store Owners"
+          }
         >
           <header className="rg-chat-header">
             <div className="rg-chat-header-brand">
-              <RevGuardMiniCrest pulsing={ownerQaMutation.isPending} />
+              <RevGuardMiniCrest size={24} />
               <div className="rg-chat-header-meta">
                 <div className="rg-chat-title-row">
-                  <strong>Trợ lý RevGuard AI</strong>
-                  <span className={`rg-chat-mode-pill${isLiveConfigured ? " is-live" : ""}`}>
-                    <span className="rg-status-dot is-live" aria-hidden="true" />
-                    {displayModel}
-                  </span>
+                  <strong>{vi ? "Trợ lý RevGuard" : "RevGuard Assistant"}</strong>
                 </div>
                 <span className="rg-chat-scope-line">
-                  Đang xem sổ: <strong>{merchantName}</strong> ({merchantId})
+                  <strong>{merchantName}</strong> · <span className="mono" translate="no">{merchantId}</span>
+                  {liveModelLabel ? (
+                    <span className="mono" translate="no"> · {liveModelLabel}</span>
+                  ) : null}
                 </span>
               </div>
             </div>
@@ -231,8 +275,8 @@ export function RevGuardAssistantDock({
                 <button
                   type="button"
                   className="rg-icon-btn"
-                  title="Xóa hội thoại"
-                  aria-label="Xóa hội thoại"
+                  title={vi ? "Xóa hội thoại" : "Clear conversation"}
+                  aria-label={vi ? "Xóa hội thoại" : "Clear conversation"}
                   onClick={() => setMessages([])}
                 >
                   <Trash2 size={14} aria-hidden="true" />
@@ -241,8 +285,8 @@ export function RevGuardAssistantDock({
               <button
                 type="button"
                 className="rg-icon-btn"
-                title="Thu gọn khung chat"
-                aria-label="Thu gọn khung chat"
+                title={vi ? "Thu gọn khung chat" : "Close chat"}
+                aria-label={vi ? "Thu gọn khung chat" : "Close chat"}
                 onClick={() => setIsOpen(false)}
               >
                 <X size={16} aria-hidden="true" />
@@ -254,17 +298,18 @@ export function RevGuardAssistantDock({
             {messages.length === 0 ? (
               <div className="rg-chat-welcome">
                 <div className="rg-chat-welcome-icon">
-                  <Sparkles size={18} color="var(--brand-primary)" aria-hidden="true" />
+                  <MessageSquare size={16} color="var(--brand-primary)" aria-hidden="true" />
                 </div>
-                <h3>Hỏi đáp dễ hiểu cho chủ cửa hàng</h3>
-                <p>
-                  Cứ hỏi tự nhiên bằng tiếng Việt — trợ lý đọc sổ sách thật của{" "}
-                  <strong>{merchantName}</strong>, luôn dẫn mã chứng từ (<code>ORD-</code>,{" "}
-                  <code>STL-</code>) và tự động kiểm tra số tiền trước khi trả lời.
-                </p>
+                <h3>
+                  {vi
+                    ? `Hỏi sổ đối soát ${merchantName}`
+                    : `Ask ${merchantName} ledger`}
+                </h3>
                 <div className="rg-chat-suggestions">
-                  <span className="rg-chat-suggestions-label">Gợi ý bấm nhanh (hoặc tự gõ bất kỳ câu nào):</span>
-                  {SUGGESTED_QUESTIONS.map((sq) => (
+                  <span className="rg-chat-suggestions-label">
+                    {vi ? "Câu hỏi gợi ý:" : "Suggested questions:"}
+                  </span>
+                  {activeSuggestions.map((sq) => (
                     <button
                       key={sq}
                       type="button"
@@ -273,7 +318,9 @@ export function RevGuardAssistantDock({
                       onClick={() => void sendQuestion(sq)}
                     >
                       <span>{sq}</span>
-                      <span className="rg-chip-arrow" aria-hidden="true">→</span>
+                      <span className="rg-chip-arrow" aria-hidden="true">
+                        →
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -301,17 +348,20 @@ export function RevGuardAssistantDock({
                 const intervened = (qa?.guardrail_checks ?? []).filter(
                   (g) => g.status === "intervened",
                 );
+                const isGuardOpen = openGuardIds[m.id] ?? intervened.length > 0;
                 return (
                   <div key={m.id} className="rg-msg-row is-assistant">
                     <div className="rg-msg-avatar">
-                      <RevGuardMiniCrest />
+                      <RevGuardMiniCrest size={22} />
                     </div>
                     <div className="rg-bubble is-assistant">
                       <div className="rg-bubble-top">
                         <span className="rg-bubble-model">
                           {qa?.ai_mode === "live_tool_calling"
-                            ? `AI trực tiếp · ${qa.llm_metadata.model}`
-                            : "Sổ sách Python"}
+                            ? `RevGuard · ${qa.llm_metadata.model}`
+                            : vi
+                              ? "Đối chiếu chứng từ"
+                              : "Verified Ledger"}
                         </span>
                         {qa?.llm_metadata?.total_latency_ms ? (
                           <span className="mono rg-bubble-latency">
@@ -324,19 +374,23 @@ export function RevGuardAssistantDock({
 
                       {qa?.period_comparison_vi ? (
                         <div className="rg-chat-callout is-info">
-                          <strong>So sánh tuần:</strong> {qa.period_comparison_vi}
+                          <strong>{vi ? "So sánh tuần:" : "Weekly comparison:"}</strong>{" "}
+                          {qa.period_comparison_vi.replace(/\s*—\s*/g, " · ")}
                         </div>
                       ) : null}
 
                       {qa?.action_tip_vi ? (
                         <div className="rg-chat-callout is-highlight">
-                          <strong>Chú ý · Việc nên làm ngay:</strong> {qa.action_tip_vi}
+                          <strong>{vi ? "Việc nên làm ngay:" : "Recommended next step:"}</strong>{" "}
+                          {qa.action_tip_vi.replace(/\s*—\s*/g, " · ")}
                         </div>
                       ) : null}
 
                       {qa?.cited_record_ids && qa.cited_record_ids.length > 0 ? (
                         <div className="rg-chat-ids">
-                          <span className="rg-chat-ids-label">Mã dẫn chứng:</span>
+                          <span className="rg-chat-ids-label">
+                            {vi ? "Mã dẫn chứng:" : "Cited records:"}
+                          </span>
                           {qa.cited_record_ids.map((rid) =>
                             rid.startsWith("ORD-") ? (
                               <button
@@ -344,7 +398,11 @@ export function RevGuardAssistantDock({
                                 type="button"
                                 className="rg-id-chip is-clickable"
                                 translate="no"
-                                title={`Mở hồ sơ đối soát đơn ${rid}`}
+                                title={
+                                  vi
+                                    ? `Mở hồ sơ đối soát đơn ${rid}`
+                                    : `Open reconciliation detail for ${rid}`
+                                }
                                 onClick={() => {
                                   setIsOpen(false);
                                   navigate(`/orders/${rid}`);
@@ -362,30 +420,52 @@ export function RevGuardAssistantDock({
                       ) : null}
 
                       {qa?.guardrail_checks && qa.guardrail_checks.length > 0 ? (
-                        <details
+                        <div
                           className={`rg-chat-guardrails${intervened.length > 0 ? " has-alert" : ""}`}
-                          open={intervened.length > 0}
                         >
-                          <summary>
-                            <ShieldCheck size={13} aria-hidden="true" />
-                            {intervened.length > 0
-                              ? `Guardrail đã bắt & sửa ${intervened.length} lỗi AI (xem chi tiết)`
-                              : `Đã kiểm tra an toàn ${qa.guardrail_checks.length}/${qa.guardrail_checks.length} lớp`}
-                          </summary>
-                          <div className="rg-chat-guard-list">
-                            {qa.guardrail_checks.map((g) => (
-                              <div
-                                key={g.id}
-                                className={`rg-chat-guard-item${g.status === "intervened" ? " is-intervened" : ""}`}
-                              >
-                                <strong>
-                                  {g.id} · {g.name_vi}:
-                                </strong>{" "}
-                                <span>{g.detail_vi}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </details>
+                          <button
+                            type="button"
+                            className="rg-chat-guard-toggle"
+                            aria-expanded={isGuardOpen}
+                            onClick={() =>
+                              setOpenGuardIds((prev) => ({
+                                ...prev,
+                                [m.id]: !isGuardOpen,
+                              }))
+                            }
+                          >
+                            <span>
+                              <ShieldCheck size={13} aria-hidden="true" />
+                              {intervened.length > 0
+                                ? vi
+                                  ? `Guardrail đã chặn & chỉnh ${intervened.length} lệch số liệu`
+                                  : `Guardrails corrected ${intervened.length} figure mismatch`
+                                : vi
+                                  ? `Đã kiểm định an toàn ${qa.guardrail_checks.length}/${qa.guardrail_checks.length} lớp`
+                                  : `Passed ${qa.guardrail_checks.length}/${qa.guardrail_checks.length} safety checks`}
+                            </span>
+                            {isGuardOpen ? (
+                              <ChevronDown size={13} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight size={13} aria-hidden="true" />
+                            )}
+                          </button>
+                          {isGuardOpen ? (
+                            <div className="rg-chat-guard-list">
+                              {qa.guardrail_checks.map((g) => (
+                                <div
+                                  key={g.id}
+                                  className={`rg-chat-guard-item${g.status === "intervened" ? " is-intervened" : ""}`}
+                                >
+                                  <strong>
+                                    {g.id} · {trGuardrailName(g.id, g.name_vi, locale)}:
+                                  </strong>{" "}
+                                  <span>{g.detail_vi.replace(/\s*—\s*/g, " · ")}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                   </div>
@@ -396,18 +476,18 @@ export function RevGuardAssistantDock({
             {ownerQaMutation.isPending ? (
               <div className="rg-msg-row is-assistant">
                 <div className="rg-msg-avatar">
-                  <RevGuardMiniCrest pulsing />
+                  <RevGuardMiniCrest size={22} />
                 </div>
-                <div className="rg-bubble is-assistant rg-typing-bubble" role="status" aria-live="polite">
+                <div
+                  className="rg-bubble is-assistant rg-typing-bubble"
+                  role="status"
+                  aria-live="polite"
+                >
                   <div className="rg-thinking-row">
-                    <span className="rg-thinking-orb" aria-hidden="true">
-                      <Sparkles size={13} />
+                    <span className="rg-thinking-dot" aria-hidden="true" />
+                    <span className="rg-thinking-label">
+                      {activeThinkingList[thinkingIdx % activeThinkingList.length]}
                     </span>
-                    <span className="rg-thinking-label">{THINKING_STEPS[thinkingIdx]}</span>
-                  </div>
-                  <div className="rg-thinking-skeleton" aria-hidden="true">
-                    <span className="rg-skel-line is-long" />
-                    <span className="rg-skel-line is-short" />
                   </div>
                 </div>
               </div>
@@ -416,7 +496,7 @@ export function RevGuardAssistantDock({
 
           {messages.length > 0 ? (
             <div className="rg-chat-quick-bar">
-              {SUGGESTED_QUESTIONS.map((sq) => (
+              {activeSuggestions.map((sq) => (
                 <button
                   key={sq}
                   type="button"
@@ -431,24 +511,33 @@ export function RevGuardAssistantDock({
           ) : null}
 
           <form className="rg-chat-form" onSubmit={handleSubmit}>
-            <input
-              ref={inputRef}
-              type="text"
-              className="rg-chat-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Hỏi bất kỳ điều gì về tiền về, phí, đơn kẹt…"
-              aria-label="Nhập câu hỏi cho trợ lý AI RevGuard"
-              disabled={ownerQaMutation.isPending}
-            />
-            <button
-              type="submit"
-              className="rg-chat-send-btn"
-              disabled={ownerQaMutation.isPending || !input.trim()}
-              aria-label="Gửi câu hỏi"
-            >
-              <Send size={15} aria-hidden="true" />
-            </button>
+            <label htmlFor="rg-owner-chat-input" className="rg-chat-form-label">
+              {vi ? "Đặt câu hỏi cho sổ đối soát" : "Ask the store ledger"}
+            </label>
+            <div className="rg-chat-form-row">
+              <input
+                id="rg-owner-chat-input"
+                ref={inputRef}
+                type="text"
+                className="rg-chat-input"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  vi
+                    ? "Ví dụ: tuần này tiền về bao nhiêu, đơn nào kẹt?"
+                    : "E.g. How much settled this week, which orders are stuck?"
+                }
+                disabled={ownerQaMutation.isPending}
+              />
+              <button
+                type="submit"
+                className="rg-chat-send-btn"
+                disabled={ownerQaMutation.isPending || !input.trim()}
+                aria-label={vi ? "Gửi câu hỏi" : "Send question"}
+              >
+                <Send size={15} aria-hidden="true" />
+              </button>
+            </div>
           </form>
         </aside>
       ) : null}

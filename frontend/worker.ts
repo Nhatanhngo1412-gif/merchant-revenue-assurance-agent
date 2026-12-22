@@ -5,6 +5,7 @@ import {
   RevGuardHttpError,
   runOrderInvestigationEngine,
 } from "./worker/agentEngine";
+import { runChannelAdvisoryEngine, runOwnerQaEngine } from "./worker/decisionEngine";
 import {
   addBusinessDaysVn,
   asIntVnd,
@@ -612,13 +613,19 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     });
   }
 
-  // Health Check
+  // Health Check (Live Cloudflare D1 connectivity & row-count verification)
   if (method === "GET" && (path === "/health" || path === "/api/v1/health")) {
+    const counts = await d1First(
+      env.DB,
+      "SELECT (SELECT COUNT(*) FROM merchants) AS merchants, (SELECT COUNT(*) FROM reconciled_orders) AS reconciled_orders, (SELECT COUNT(*) FROM sales_orders) AS sales_orders, (SELECT COUNT(*) FROM payments) AS payments, (SELECT COUNT(*) FROM bank_statement) AS bank_statement, (SELECT COUNT(*) FROM gl_journal) AS gl_journal",
+    ).catch(() => null);
     return jsonResponse({
       status: "ok",
       service: "revguard-api",
-      version: "2.0.0",
+      version: "2.2.0",
       database_backend: "cloudflare_d1",
+      d1_database: "revguard-prod-db",
+      d1_counts: counts,
       readonly_tools_count: READONLY_TOOL_NAMES.size,
       write_tools_count: 0,
       readonly_tools: Array.from(READONLY_TOOL_NAMES).sort(),
@@ -903,6 +910,9 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const lendingGranted = consents.some(
       (c) => c.scope === "SME_LENDING_VERIFIED_REVENUE" && c.granted,
     );
+    const vpbankFitGranted = consents.some(
+      (c) => c.scope === "VPBANK_PRODUCT_FIT" && c.granted,
+    );
     const pendingCnt = approvals.filter(
       (a) => a.status === "PENDING" || a.status === "AWAITING_SECOND_APPROVER",
     ).length;
@@ -914,6 +924,20 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const expectedNet = allOrders.reduce((acc, o) => acc + Number(o.contractual_net_vnd), 0);
     const actualRec = allOrders.reduce((acc, o) => acc + Number(o.actual_received_vnd), 0);
     const gmvTotal = allOrders.reduce((acc, o) => acc + Number(o.gmv_vnd), 0);
+    const totalDeductions = allOrders.reduce((acc, o) => acc + Number(o.deductions_vnd ?? 0), 0);
+    const effectiveFeePct =
+      gmvTotal > 0
+        ? ((totalDeductions * 100) / gmvTotal).toFixed(2)
+        : String(summary.effective_fee_pct ?? "0.00");
+    const settledList = allOrders
+      .map((o) => o.settled_days)
+      .filter((d) => d !== null && d !== undefined)
+      .map(Number);
+    const avgSettlementDays =
+      settledList.length > 0
+        ? Math.round((settledList.reduce((a, b) => a + b, 0) / settledList.length) * 10) / 10
+        : (summary.avg_settlement_days ?? null);
+    const chargebackUrgent = allOrders.filter((o) => o.root_cause_code === "CHARGEBACK").length;
     const matchPct = totalOrders > 0 ? ((matchedOrders * 100) / totalOrders).toFixed(2) : "100.00";
 
     const rcBreakdown = Array.from(rcMap.values()).sort(
@@ -951,6 +975,10 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
           (acc, o) => acc + Number(o.open_exposure_vnd),
           0,
         ),
+        total_deductions_vnd: totalDeductions,
+        effective_fee_pct: effectiveFeePct,
+        avg_settlement_days: avgSettlementDays,
+        chargeback_urgent_count: chargebackUrgent,
         p0_count: excOrders.filter((o) => o.priority === "P0").length,
         p1_count: excOrders.filter((o) => o.priority === "P1").length,
         pending_approvals: pendingCnt,
@@ -961,6 +989,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         locked: !lendingGranted,
         verified_revenue_vnd: lendingGranted ? Math.max(0, expectedNet - exposureAbs) : null,
       },
+      vpbank_fit_consented: vpbankFitGranted,
       channels_6: summary.channels_6,
       aging,
       root_cause_breakdown: rcBreakdown,
@@ -1079,6 +1108,183 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     return jsonResponse({ investigation, approval });
+  }
+
+  // AI Agent Streaming Investigation (SSE): POST /api/v1/merchants/:merchant_id/orders/:order_id/investigate-stream
+  const invStreamMatch = path.match(
+    /^\/api\/v1\/merchants\/([^/]+)\/orders\/([^/]+)\/investigate-stream$/,
+  );
+  if (method === "POST" && invStreamMatch) {
+    const merchantId = decodeURIComponent(invStreamMatch[1]).toUpperCase();
+    const orderId = decodeURIComponent(invStreamMatch[2]).toUpperCase();
+    const actor = resolveActorContext(request);
+    const llmConfig = resolveLlmConfig(request, env);
+    const body = (await request.json().catch(() => ({}))) as Record<string, any>;
+    // Pre-validate tenant scope & order existence so 403/404 return standard JSON HTTP errors
+    const detail = await getScopedOrderDetail(env.DB, actor, merchantId, orderId);
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        const sendEvent = (eventName: string, payload: Record<string, unknown>) => {
+          controller.enqueue(
+            encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`),
+          );
+        };
+        try {
+          const investigation = await runOrderInvestigationEngine({
+            actorName: actor.actorName,
+            merchantId,
+            orderId,
+            detail,
+            llmConfig,
+            question: String(body.question || ""),
+            customSystemPrompt: body.custom_system_prompt
+              ? String(body.custom_system_prompt)
+              : null,
+            onEvent: sendEvent,
+          });
+          await appendAuditEvent(env.DB, {
+            merchantId,
+            orderId,
+            actor: actor.actorName,
+            action: "ai_agent_order_investigated",
+            sourceRecordIds: investigation.cited_evidence_ids,
+            payload: {
+              ai_mode: investigation.ai_mode,
+              model: investigation.llm_metadata.model,
+              tool_rounds: investigation.llm_metadata.tool_rounds,
+              tools_called: investigation.tool_trace.map((t) => t.tool_name),
+              root_cause_code: investigation.root_cause_code,
+              priority: investigation.priority,
+              open_exposure_vnd: investigation.open_exposure_vnd,
+              pii_masked: true,
+            },
+          });
+
+          let approval = null;
+          if (body.create_proposal && !investigation.abstained) {
+            approval = await createApprovalProposal(
+              env.DB,
+              actor,
+              merchantId,
+              orderId,
+              investigation.recommended_action_vi,
+            );
+          }
+          sendEvent("complete", { investigation, approval });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Lỗi khi chạy trợ lý AI.";
+          sendEvent("error", { message: msg });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+        ...CORS_HEADERS,
+      },
+    });
+  }
+
+  // AI 6-Channel Advisory: POST /api/v1/merchants/:merchant_id/advisory
+  const advMatch = path.match(/^\/api\/v1\/merchants\/([^/]+)\/advisory$/);
+  if (method === "POST" && advMatch) {
+    const merchantId = decodeURIComponent(advMatch[1]).toUpperCase();
+    const actor = resolveActorContext(request);
+    await enforceTenantScope(env.DB, actor, merchantId);
+    const llmConfig = resolveLlmConfig(request, env);
+    const body = (await request.json().catch(() => ({}))) as Record<string, any>;
+
+    const mRow = await d1First(
+      env.DB,
+      "SELECT summary_json FROM merchants WHERE merchant_id = ?",
+      [merchantId],
+    );
+    if (!mRow) {
+      throw new RevGuardHttpError(404, "RESOURCE_NOT_FOUND", `Không tìm thấy cửa hàng '${merchantId}'.`);
+    }
+    const summary = JSON.parse(String(mRow.summary_json));
+    const consents = await listConsentsForMerchant(env.DB, merchantId);
+    const vpbankFitConsented = consents.some(
+      (c) => c.scope === "VPBANK_PRODUCT_FIT" && c.granted,
+    );
+
+    const advisory = await runChannelAdvisoryEngine({
+      merchantId,
+      summary,
+      vpbankFitConsented,
+      llmConfig,
+      focusQuestion: String(body.focus_question || ""),
+    });
+
+    await appendAuditEvent(env.DB, {
+      merchantId,
+      actor: actor.actorName,
+      action: "ai_channel_advisory_generated",
+      sourceRecordIds: [merchantId],
+      payload: {
+        ai_mode: advisory.ai_mode,
+        model: advisory.llm_metadata.model,
+        vpbank_fit_consented: vpbankFitConsented,
+        guardrail_interventions_count: advisory.guardrail_interventions_count,
+      },
+    });
+    return jsonResponse(advisory);
+  }
+
+  // Household Store Owner Q&A: POST /api/v1/merchants/:merchant_id/ask-owner
+  const askOwnerMatch = path.match(/^\/api\/v1\/merchants\/([^/]+)\/ask-owner$/);
+  if (method === "POST" && askOwnerMatch) {
+    const merchantId = decodeURIComponent(askOwnerMatch[1]).toUpperCase();
+    const actor = resolveActorContext(request);
+    await enforceTenantScope(env.DB, actor, merchantId);
+    const llmConfig = resolveLlmConfig(request, env);
+    const body = (await request.json().catch(() => ({}))) as Record<string, any>;
+
+    const [mRow, orderRows] = await Promise.all([
+      d1First(env.DB, "SELECT summary_json FROM merchants WHERE merchant_id = ?", [merchantId]),
+      d1All(
+        env.DB,
+        "SELECT summary_json FROM reconciled_orders WHERE merchant_id = ? ORDER BY order_time ASC",
+        [merchantId],
+      ),
+    ]);
+    if (!mRow) {
+      throw new RevGuardHttpError(404, "RESOURCE_NOT_FOUND", `Không tìm thấy cửa hàng '${merchantId}'.`);
+    }
+    const summary = JSON.parse(String(mRow.summary_json));
+    const allOrders = orderRows.map((r) => JSON.parse(String(r.summary_json)));
+    const history = Array.isArray(body.history) ? body.history : [];
+
+    const qa = await runOwnerQaEngine({
+      merchantId,
+      summary,
+      allOrders,
+      llmConfig,
+      question: String(body.question || ""),
+      history,
+    });
+
+    await appendAuditEvent(env.DB, {
+      merchantId,
+      actor: actor.actorName,
+      action: "ai_household_owner_qa_answered",
+      sourceRecordIds: qa.cited_record_ids.length > 0 ? qa.cited_record_ids : [merchantId],
+      payload: {
+        ai_mode: qa.ai_mode,
+        model: qa.llm_metadata.model,
+        question_preview: qa.question.slice(0, 80),
+        guardrail_interventions_count: qa.guardrail_interventions_count,
+      },
+    });
+    return jsonResponse(qa);
   }
 
   // Approvals List & Create: /api/v1/merchants/:merchant_id/approvals
@@ -1885,7 +2091,9 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
 
     for (const entry of entries) {
       if (!(entry instanceof File)) continue;
-      const baseName = (entry.name || "").replace(/\\/g, "/").split("/").pop()?.trim() || "";
+      const rawBase = (entry.name || "").replace(/\\/g, "/").split("/").pop()?.trim() || "";
+      const isGzip = rawBase.toLowerCase().endsWith(".csv.gz");
+      const baseName = isGzip ? rawBase.slice(0, -3) : rawBase;
       const lower = baseName.toLowerCase();
       if (lower.endsWith(".sqlite") || lower.endsWith(".db")) {
         hasSqlite = true;
@@ -1893,7 +2101,13 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       } else if (BTC_CSV_TO_TABLE[lower]) {
         if (lower === "sales_orders.csv") hasSalesOrders = true;
         receivedNames.push(baseName);
-        const text = await entry.text();
+        let text = "";
+        if (isGzip && typeof DecompressionStream !== "undefined") {
+          const decompressed = entry.stream().pipeThrough(new DecompressionStream("gzip"));
+          text = await new Response(decompressed).text();
+        } else {
+          text = await entry.text();
+        }
         const lineCount = Math.max(0, text.trim().split(/\r?\n/).length - 1);
         fileStats.push({ filename: baseName, table: BTC_CSV_TO_TABLE[lower], rows: lineCount });
       }
@@ -1974,9 +2188,6 @@ export default {
       } catch {
         return jsonResponse({ detail: "FastAPI is unavailable. Check REVGUARD_API_ORIGIN." }, 503);
       }
-    }
-    if (request.method === "POST" && /^\/api\/v1\/merchants\/[^/]+\/(advisory|ask-owner)$/.test(p)) {
-      return jsonResponse({ detail: "Configure REVGUARD_API_ORIGIN for Python decisions." }, 503);
     }
     if (
       p.startsWith("/api/") ||

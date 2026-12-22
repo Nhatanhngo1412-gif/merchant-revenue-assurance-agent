@@ -73,7 +73,6 @@ export function WorkspaceShell() {
       (Object.keys(ROLE_ACTORS) as UserRoleKey[]).map((r) => ({
         value: r,
         label: locale === "vi" ? ROLE_ACTORS[r].labelVi : ROLE_ACTORS[r].labelEn,
-        hint: ROLE_ACTORS[r].actor,
       })),
     [locale],
   );
@@ -87,7 +86,13 @@ export function WorkspaceShell() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar" aria-label="Thanh công cụ và điều hướng">
+      <a href="#main-content" className="skip-link">
+        {locale === "vi" ? "Chuyển tới nội dung chính" : "Skip to main content"}
+      </a>
+      <aside
+        className="sidebar"
+        aria-label={locale === "vi" ? "Thanh công cụ và điều hướng" : "Workspace navigation"}
+      >
         <div className="sidebar-top">
           <div className="sidebar-brand-row">
             <BrandLogo />
@@ -101,7 +106,9 @@ export function WorkspaceShell() {
               onChange={switchMerchant}
               ariaLabel={t("merchantLabel")}
               searchable={(merchantList?.length ?? 0) > 5}
-              searchPlaceholder="Tìm mã hoặc tên quán…"
+              searchPlaceholder={
+                locale === "vi" ? "Tìm mã hoặc tên quán…" : "Search store ID or name…"
+              }
               compact
               fullWidth
             />
@@ -118,7 +125,10 @@ export function WorkspaceShell() {
             />
           </div>
 
-          <nav className="sidebar-nav" aria-label="Điều hướng phân hệ">
+          <nav
+            className="sidebar-nav"
+            aria-label={locale === "vi" ? "Điều hướng phân hệ" : "Module navigation"}
+          >
             <NavLink
               to="/"
               end
@@ -235,7 +245,7 @@ export function WorkspaceShell() {
         </div>
       </aside>
 
-      <main className="workspace-main">
+      <main id="main-content" className="workspace-main">
         <Outlet />
       </main>
 

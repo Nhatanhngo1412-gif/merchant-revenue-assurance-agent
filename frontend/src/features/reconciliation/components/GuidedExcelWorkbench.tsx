@@ -15,7 +15,6 @@ import {
   Search,
   Send,
   Settings2,
-  ShieldCheck,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -26,9 +25,17 @@ import { useWorkbench } from "../../../providers/WorkbenchProvider";
 import { parseSpreadsheetPreview } from "../../../shared/files/spreadsheetPreview";
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
+import {
+  cleanEmDash,
+  trChannel,
+  trInvestigationCopy,
+  trOwner,
+  trToolStepSummary,
+} from "../../../shared/i18n/domainLabels";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { CustomSelect, SelectOption } from "../../../shared/ui/CustomSelect";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
+import { SortHeader } from "../../../shared/ui/SortHeader";
 import { useAgentSpec } from "../../agent-settings/hooks";
 import { useCreateApprovalMutation } from "../../approvals/hooks";
 import { IngestDropzoneCard } from "../../ingest/components/IngestDropzoneCard";
@@ -43,27 +50,52 @@ import { ToolCallStep } from "../../investigation/types";
 import { useMerchantWorkspace } from "../hooks";
 import { LedgerOrderRow } from "../types";
 
-const CHANNEL_LABEL_VI: Record<string, string> = {
-  cod: "Giao hàng thu hộ",
-  card: "Quẹt thẻ POS / Web",
-  pos: "Quẹt thẻ POS / Web",
-  ewallet: "Ví điện tử & QR cổng",
-  vietqr: "Chuyển khoản VietQR",
-  qr: "Chuyển khoản VietQR",
-  marketplace: "Sàn thương mại điện tử",
-  shopee: "Sàn thương mại điện tử",
-  cash: "Tiền mặt tại quầy",
+const CHANNEL_LABEL: Record<"vi" | "en", Record<string, string>> = {
+  vi: {
+    cod: "Giao hàng thu hộ",
+    card: "Quẹt thẻ POS / Web",
+    pos: "Quẹt thẻ POS / Web",
+    ewallet: "Ví điện tử & QR cổng",
+    vietqr: "Chuyển khoản VietQR",
+    qr: "Chuyển khoản VietQR",
+    marketplace: "Sàn thương mại điện tử",
+    shopee: "Sàn thương mại điện tử",
+    cash: "Tiền mặt tại quầy",
+  },
+  en: {
+    cod: "COD Delivery",
+    card: "Card (POS / Web)",
+    pos: "Card (POS / Web)",
+    ewallet: "E-Wallet & Gateway QR",
+    vietqr: "VietQR Transfer",
+    qr: "VietQR Transfer",
+    marketplace: "E-Commerce Marketplace",
+    shopee: "E-Commerce Marketplace",
+    cash: "In-Store Cash",
+  },
 };
 
-const TOOL_LABEL_VI: Record<string, string> = {
-  tool_get_order: "Xem hồ sơ đơn hàng",
-  tool_get_contract: "Tra biểu phí hợp đồng",
-  tool_get_payments: "Kiểm tra giao dịch thanh toán",
-  tool_get_settlements: "Đọc bảng kê chuyển tiền",
-  tool_get_carrier_cod: "Đối chiếu vận đơn giao hàng",
-  tool_get_bank_txns: "Soát sao kê ngân hàng",
-  tool_get_gl_entries: "Kiểm tra sổ sách kế toán",
-  tool_get_reconciliation_verdict: "Lấy kết quả chênh lệch đã tính",
+const TOOL_LABEL: Record<"vi" | "en", Record<string, string>> = {
+  vi: {
+    tool_get_order: "Xem hồ sơ đơn hàng",
+    tool_get_contract: "Tra biểu phí hợp đồng",
+    tool_get_payments: "Kiểm tra giao dịch thanh toán",
+    tool_get_settlements: "Đọc bảng kê chuyển tiền",
+    tool_get_carrier_cod: "Đối chiếu vận đơn giao hàng",
+    tool_get_bank_txns: "Soát sao kê ngân hàng",
+    tool_get_gl_entries: "Kiểm tra sổ sách kế toán",
+    tool_get_reconciliation_verdict: "Lấy kết quả chênh lệch đã tính",
+  },
+  en: {
+    tool_get_order: "Read sales order record",
+    tool_get_contract: "Check contract fee schedule",
+    tool_get_payments: "Inspect payment captures",
+    tool_get_settlements: "Read payout settlement lines",
+    tool_get_carrier_cod: "Verify carrier COD shipment",
+    tool_get_bank_txns: "Match bank statement credits",
+    tool_get_gl_entries: "Check AR / GL journal entries",
+    tool_get_reconciliation_verdict: "Fetch deterministic verdict",
+  },
 };
 
 const SHORT_GOLDEN_VI: Record<string, string> = {
@@ -95,16 +127,30 @@ const BTC_RECOGNIZED_CSVS = new Set([
   "chart_of_accounts.csv",
 ]);
 
-const BTC_BOOK_GROUPS: Array<{ title: string; files: string[] }> = [
-  { title: "1. Sổ bán hàng", files: ["sales_orders.csv", "merchants.csv", "order_lines.csv"] },
+const BTC_BOOK_GROUPS: Array<{ titleVi: string; titleEn: string; files: string[] }> = [
   {
-    title: "2. Thu tiền & Giao hàng",
+    titleVi: "1. Sổ bán hàng",
+    titleEn: "1. Sales Orders",
+    files: ["sales_orders.csv", "merchants.csv", "order_lines.csv"],
+  },
+  {
+    titleVi: "2. Thu tiền & Giao hàng",
+    titleEn: "2. Payments & COD",
     files: ["payments.csv", "cod_shipments.csv", "refunds.csv", "cash_drawer_daily.csv"],
   },
-  { title: "3. Đợt chuyển tiền gộp", files: ["settlements.csv", "settlement_lines.csv"] },
-  { title: "4. Sao kê ngân hàng", files: ["bank_statement.csv", "bank_accounts.csv"] },
   {
-    title: "5. Sổ kế toán & Hợp đồng",
+    titleVi: "3. Đợt chuyển tiền gộp",
+    titleEn: "3. Batch Settlements",
+    files: ["settlements.csv", "settlement_lines.csv"],
+  },
+  {
+    titleVi: "4. Sao kê ngân hàng",
+    titleEn: "4. Bank Statements",
+    files: ["bank_statement.csv", "bank_accounts.csv"],
+  },
+  {
+    titleVi: "5. Sổ kế toán & Hợp đồng",
+    titleEn: "5. GL & Contracts",
     files: ["ar_subledger.csv", "gl_journal.csv", "merchant_provider_contracts.csv", "root_causes.csv"],
   },
 ];
@@ -115,6 +161,7 @@ function baseFileName(name: string): string {
 
 export function GuidedExcelWorkbench() {
   const { locale, t } = useI18n();
+  const vi = locale === "vi";
   const { session, switchMerchant, switchRole } = useSession();
   const { llmConfig, isLiveConfigured } = useAgentConfig();
   const agentSpecQuery = useAgentSpec();
@@ -172,6 +219,8 @@ export function GuidedExcelWorkbench() {
   const [followUpQuestion, setFollowUpQuestion] = useState("");
   const [streamStageMsg, setStreamStageMsg] = useState<string | null>(null);
   const [streamSteps, setStreamSteps] = useState<ToolCallStep[]>([]);
+  const [previewSortDir, setPreviewSortDir] = useState<"ascending" | "descending">("ascending");
+  const [orderSortDir, setOrderSortDir] = useState<"ascending" | "descending">("ascending");
 
   // Live filtered query once BTC dataset bundle has been compiled in Step 2
   const liveWorkspaceQuery = useMerchantWorkspace(session.merchantId, {
@@ -193,28 +242,49 @@ export function GuidedExcelWorkbench() {
   }, [btcResult, liveWorkspaceQuery.data, session.merchantId]);
 
   const priorityOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "", label: t("allPriorities") },
-      { value: "P0", label: "Khẩn cấp · Tiền khách hàng" },
-      { value: "P1", label: "Ưu tiên cao · Thu hộ & Quầy" },
-      { value: "P2", label: "Cần xử lý · Lệch phí đối tác" },
-      { value: "P3", label: "Kiểm tra sổ · Ghi nhận nội bộ" },
-      { value: "P4", label: "Ổn định · Đã khớp hoặc chờ về" },
-    ],
-    [t],
+    () =>
+      vi
+        ? [
+            { value: "", label: t("allPriorities") },
+            { value: "P0", label: "Khẩn cấp · Tiền khách hàng" },
+            { value: "P1", label: "Ưu tiên cao · Thu hộ & Quầy" },
+            { value: "P2", label: "Cần xử lý · Lệch phí đối tác" },
+            { value: "P3", label: "Kiểm tra sổ · Ghi nhận nội bộ" },
+            { value: "P4", label: "Ổn định · Đã khớp hoặc chờ về" },
+          ]
+        : [
+            { value: "", label: t("allPriorities") },
+            { value: "P0", label: "P0 Critical · Customer funds" },
+            { value: "P1", label: "P1 High · Overdue COD & POS" },
+            { value: "P2", label: "P2 Action · Fee & payout variance" },
+            { value: "P3", label: "P3 Ledger · Internal accrual" },
+            { value: "P4", label: "P4 Healthy · Matched or waiting" },
+          ],
+    [t, vi],
   );
 
   const channelOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "", label: t("allChannels") },
-      { value: "cod", label: "Giao hàng thu hộ" },
-      { value: "vietqr_transfer", label: "VietQR & Chuyển khoản" },
-      { value: "card", label: "Thẻ POS / Web" },
-      { value: "ewallet", label: "Ví điện tử" },
-      { value: "marketplace", label: "Sàn TMĐT" },
-      { value: "cash", label: "Tiền mặt" },
-    ],
-    [t],
+    () =>
+      vi
+        ? [
+            { value: "", label: t("allChannels") },
+            { value: "cod", label: "Giao hàng thu hộ" },
+            { value: "vietqr_transfer", label: "VietQR & Chuyển khoản" },
+            { value: "card", label: "Thẻ POS / Web" },
+            { value: "ewallet", label: "Ví điện tử" },
+            { value: "marketplace", label: "Sàn TMĐT" },
+            { value: "cash", label: "Tiền mặt" },
+          ]
+        : [
+            { value: "", label: t("allChannels") },
+            { value: "cod", label: "COD Delivery" },
+            { value: "vietqr_transfer", label: "VietQR & Transfer" },
+            { value: "card", label: "Card (POS / Web)" },
+            { value: "ewallet", label: "E-Wallet" },
+            { value: "marketplace", label: "Marketplace" },
+            { value: "cash", label: "In-Store Cash" },
+          ],
+    [t, vi],
   );
 
   const hasStep1 = Boolean(singlePreview || btcDraft);
@@ -228,10 +298,14 @@ export function GuidedExcelWorkbench() {
   }, [createdApproval, hasStep2, investigation]);
 
   const displayedOrders: LedgerOrderRow[] = useMemo(() => {
-    if (btcResult && activeBtcWorkspace) return activeBtcWorkspace.orders;
-    if (singleResult) return singleResult.orders;
-    return [];
-  }, [activeBtcWorkspace, btcResult, singleResult]);
+    const base =
+      btcResult && activeBtcWorkspace
+        ? activeBtcWorkspace.orders
+        : singleResult
+          ? singleResult.orders
+          : [];
+    return orderSortDir === "ascending" ? base : [...base].reverse();
+  }, [activeBtcWorkspace, btcResult, orderSortDir, singleResult]);
 
   const metrics = useMemo(() => {
     if (btcResult && activeBtcWorkspace) {
@@ -592,39 +666,61 @@ export function GuidedExcelWorkbench() {
   const stepsMeta = [
     {
       num: 1,
-      title: "Tải bảng kê",
+      title: vi ? "Tải bảng kê" : "Upload Sheet",
       desc: btcDraft
-        ? `${btcDraft.fileNames.length} tệp`
+        ? vi
+          ? `${btcDraft.fileNames.length} tệp`
+          : `${btcDraft.fileNames.length} files`
         : singlePreview
-          ? `Đã đọc ${singlePreview.rows.length} đơn`
-          : "Chưa có đơn hàng",
+          ? vi
+            ? `Đã đọc ${singlePreview.rows.length} đơn`
+            : `Read ${singlePreview.rows.length} orders`
+          : vi
+            ? "Chưa có đơn hàng"
+            : "No orders loaded",
       done: hasStep2,
       active: currentStage === 1,
     },
     {
       num: 2,
-      title: "Tính tiền & soát lệch",
+      title: vi ? "Tính tiền & soát lệch" : "Contract Match",
       desc: hasStep2
-        ? `${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
-        : "Tính theo hợp đồng",
+        ? vi
+          ? `${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
+          : `${metrics.exceptions} exceptions · ${metrics.cleanOrWait} clean`
+        : vi
+          ? "Tính theo hợp đồng"
+          : "Deterministic math",
       done: Boolean(investigation || createdApproval),
       active: currentStage === 2,
     },
     {
       num: 3,
-      title: "Trợ lý AI kiểm tra",
+      title: vi ? "Trợ lý AI kiểm tra" : "AI Inspection",
       desc: investigation
-        ? `Đã xem ${investigation.readonly_tools_used} nguồn`
+        ? vi
+          ? `Đã xem ${investigation.readonly_tools_used} nguồn`
+          : `Checked ${investigation.readonly_tools_used} sources`
         : effectiveLive
-          ? "Đã nối AI trực tiếp"
-          : "Chế độ nội bộ",
+          ? vi
+            ? "Đã nối AI trực tiếp"
+            : "Live AI connected"
+          : vi
+            ? "Chế độ nội bộ"
+            : "Built-in mode",
       done: Boolean(createdApproval),
       active: currentStage === 3,
     },
     {
       num: 4,
-      title: "Người duyệt & lưu sổ",
-      desc: createdApproval ? `Phiếu ${createdApproval.approvalId}` : "Cần 1–2 người duyệt",
+      title: vi ? "Người duyệt & lưu sổ" : "Human Approval",
+      desc: createdApproval
+        ? vi
+          ? `Phiếu ${createdApproval.approvalId}`
+          : `Ticket ${createdApproval.approvalId}`
+        : vi
+          ? "Cần 1–2 người duyệt"
+          : "1–2 approvers",
       done: Boolean(createdApproval),
       active: currentStage === 4,
     },
@@ -638,7 +734,12 @@ export function GuidedExcelWorkbench() {
   return (
     <div className="guided-workbench">
       {/* 4-Step Progress Bar */}
-      <ol className="guided-stepper" aria-label="4 bước kiểm tra tiền hàng cùng trợ lý AI">
+      <ol
+        className="guided-stepper"
+        aria-label={
+          vi ? "4 bước kiểm tra tiền hàng cùng trợ lý AI" : "4-step AI revenue reconciliation flow"
+        }
+      >
         {stepsMeta.map((step) => (
           <li
             key={step.num}
@@ -648,10 +749,7 @@ export function GuidedExcelWorkbench() {
             <span className="guided-step-num mono" aria-hidden="true">
               {step.done && !step.active ? <Check size={13} /> : step.num}
             </span>
-            <div className="guided-step-copy">
-              <strong className="guided-step-title">{step.title}</strong>
-              <span className="guided-step-desc">{step.desc}</span>
-            </div>
+            <strong className="guided-step-title">{step.title}</strong>
           </li>
         ))}
       </ol>
@@ -659,26 +757,34 @@ export function GuidedExcelWorkbench() {
       {/* AI Connection Status Strip */}
       <div className="ai-slot-bar">
         <div className="ai-slot-info">
-          <Bot size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
+          <Bot size={15} color="var(--brand-primary)" aria-hidden="true" />
           {effectiveLive ? (
             <span>
-              <strong>Trợ lý AI đang kết nối trực tiếp</strong>{" "}
+              <strong>
+                {vi ? "Trợ lý AI đang kết nối trực tiếp" : "Live AI Assistant connected"}
+              </strong>{" "}
               <span className="mono" translate="no">
                 ({activeModelName})
-              </span>{" "}
-              — chỉ mở hồ sơ đối chiếu, không tự tính hay sửa tiền.
+              </span>
             </span>
           ) : (
             <span>
-              <strong>Trợ lý AI đang chạy chế độ nội bộ</strong> — chưa cần gắn khóa API, vẫn tra
-              cứu đầy đủ chứng từ và sẵn sàng nối thêm API khi cần.
+              <strong>
+                {vi ? "Trợ lý AI đang chạy chế độ nội bộ" : "AI Assistant running in built-in mode"}
+              </strong>
             </span>
           )}
         </div>
         <div className="ai-slot-actions">
           <Link to="/settings" className="btn btn-sm btn-has-icon">
             <Settings2 size={13} aria-hidden="true" />
-            {effectiveLive ? "Trợ lý AI" : "Gắn khóa API sau"}
+            {effectiveLive
+              ? vi
+                ? "Cấu hình AI"
+                : "AI Settings"
+              : vi
+                ? "Gắn khóa API"
+                : "Connect API Key"}
           </Link>
           {hasStep1 || hasStep2 ? (
             <button
@@ -687,66 +793,73 @@ export function GuidedExcelWorkbench() {
               onClick={handleResetToBlank}
             >
               <RotateCcw size={13} aria-hidden="true" />
-              Làm mới từ đầu
+              {vi ? "Làm mới từ đầu" : "Start Over"}
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Live Session Summary Strip */}
-      <section className="summary-strip" aria-label="Tóm tắt lô bảng kê đang kiểm tra">
-        <div className="summary-cell">
-          <div className="summary-label">Số đơn trong phiên</div>
-          <div className="summary-value tabular">{metrics.totalOrders}</div>
-          <div className="summary-meta">
-            {btcResult
-              ? `Tỷ lệ khớp ${metrics.matchRatePct}% · ${metrics.exceptions} đơn lệch / ${metrics.totalOrders} đơn`
-              : singleResult
-                ? `Tỷ lệ khớp ${metrics.matchRatePct}% · ${metrics.exceptions} đơn lệch · ${metrics.cleanOrWait} ổn định`
-                : btcDraft
-                  ? `Đã chọn ${btcDraft.fileNames.length} tệp, chờ soát`
-                  : singlePreview
-                    ? "Mới đọc file, chưa đối soát"
-                    : "Chưa tải bảng kê nào"}
+      {/* Live Session Summary Strip (Only displayed once files or sample ledger are loaded) */}
+      {hasStep1 || hasStep2 ? (
+        <section
+          className="summary-strip"
+          aria-label={vi ? "Tóm tắt lô bảng kê đang kiểm tra" : "Active reconciliation batch summary"}
+        >
+          <div className="summary-cell">
+            <div className="summary-label">{vi ? "Số đơn trong phiên" : "Orders in Session"}</div>
+            <div className="summary-value tabular">{metrics.totalOrders}</div>
+            {hasStep2 ? (
+              <div className="summary-meta tabular">
+                {vi
+                  ? `${metrics.matchRatePct}% khớp · ${metrics.exceptions} lệch`
+                  : `${metrics.matchRatePct}% matched · ${metrics.exceptions} exc`}
+              </div>
+            ) : null}
           </div>
-        </div>
-        <div className="summary-cell">
-          <div className="summary-label">Đáng ra nhận theo hợp đồng</div>
-          <div className="summary-value mono">{formatVnd(metrics.expectedNet, locale)}</div>
-          <div className="summary-meta">
-            {metrics.effectiveFeePct
-              ? `Phí & khấu trừ thực tế TB: ${metrics.effectiveFeePct}% GMV`
-              : "Tính bằng công thức cố định"}
+          <div className="summary-cell">
+            <div className="summary-label">
+              {vi ? "Đáng ra nhận" : "Expected Net"}
+            </div>
+            <div className="summary-value mono">{formatVnd(metrics.expectedNet, locale)}</div>
+            {metrics.effectiveFeePct ? (
+              <div className="summary-meta tabular">
+                {vi ? `Phí TB ${metrics.effectiveFeePct}%` : `Avg fee ${metrics.effectiveFeePct}%`}
+              </div>
+            ) : null}
           </div>
-        </div>
-        <div className="summary-cell">
-          <div className="summary-label">Thực nhận trên sao kê</div>
-          <div className="summary-value mono">{formatVnd(metrics.actualReceived, locale)}</div>
-          <div className="summary-meta">
-            {metrics.avgSettlementDays !== null
-              ? `Tốc độ tiền về TB: ${metrics.avgSettlementDays} ngày`
-              : "Tiền đã về tài khoản cửa hàng"}
+          <div className="summary-cell">
+            <div className="summary-label">
+              {vi ? "Thực nhận" : "Actual Received"}
+            </div>
+            <div className="summary-value mono">{formatVnd(metrics.actualReceived, locale)}</div>
+            {metrics.avgSettlementDays !== null ? (
+              <div className="summary-meta tabular">
+                {vi
+                  ? `TB ${metrics.avgSettlementDays} ngày`
+                  : `Avg ${metrics.avgSettlementDays}d`}
+              </div>
+            ) : null}
           </div>
-        </div>
-        <div className="summary-cell">
-          <div className="summary-label">Tiền đang chênh lệch</div>
-          <div
-            className="summary-value mono"
-            style={{
-              color: metrics.exposureAbs > 0 ? "var(--prio-p0-fg)" : "var(--brand-primary)",
-            }}
-          >
-            {formatVnd(metrics.exposureAbs, locale)}
+          <div className="summary-cell">
+            <div className="summary-label">{vi ? "Chênh lệch" : "Open Variance"}</div>
+            <div
+              className="summary-value mono"
+              style={{
+                color: metrics.exposureAbs > 0 ? "var(--prio-p0-fg)" : "var(--brand-primary)",
+              }}
+            >
+              {formatVnd(metrics.exposureAbs, locale)}
+            </div>
+            {createdApproval ? (
+              <div className="summary-meta mono">{createdApproval.approvalId}</div>
+            ) : metrics.exceptions > 0 ? (
+              <div className="summary-meta tabular">
+                {vi ? `${metrics.exceptions} đơn lệch` : `${metrics.exceptions} exceptions`}
+              </div>
+            ) : null}
           </div>
-          <div className="summary-meta">
-            {createdApproval
-              ? `Đã lập phiếu ${createdApproval.approvalId}`
-              : investigation
-                ? `AI đã xem ${investigation.readonly_tools_used} nguồn chứng từ`
-                : "Chọn thư mục BTC hoặc file Excel"}
-          </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {errorMsg ? (
         <div className="banner error" role="alert">
@@ -790,14 +903,29 @@ export function GuidedExcelWorkbench() {
 
       {/* STEP 1A: MULTI-FILE BTC FOLDER PREVIEW (BEFORE STEP 2) */}
       {btcDraft && !btcResult ? (
-        <section className="ledger-sheet" aria-label="Bước 1 — Các bảng dữ liệu BTC vừa chọn">
+        <section
+          className="ledger-sheet"
+          aria-label={
+            vi ? "Bước 1 · Các bảng dữ liệu BTC vừa chọn" : "Step 1 · Detected BTC dataset tables"
+          }
+        >
           <div className="ledger-toolbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="meta-tag">Bước 1 · Bộ dữ liệu BTC</span>
-              <strong>{btcDraft.fileNames.length} tệp đã nhận diện</strong>
-              <span className="meta-tag tabular">{btcDraft.totalKb.toLocaleString("vi-VN")} KB</span>
+              <span className="meta-tag">
+                {vi ? "Bước 1 · Bộ dữ liệu BTC" : "Step 1 · BTC Dataset"}
+              </span>
+              <strong>
+                {vi
+                  ? `${btcDraft.fileNames.length} tệp đã nhận diện`
+                  : `${btcDraft.fileNames.length} files detected`}
+              </strong>
+              <span className="meta-tag tabular">
+                {btcDraft.totalKb.toLocaleString(vi ? "vi-VN" : "en-US")} KB
+              </span>
               {btcDraft.hasSqlite ? (
-                <span className="meta-tag">Có tệp tổng hợp SQLite</span>
+                <span className="meta-tag">
+                  {vi ? "Có tệp tổng hợp SQLite" : "Includes SQLite bundle"}
+                </span>
               ) : null}
             </div>
 
@@ -807,7 +935,7 @@ export function GuidedExcelWorkbench() {
                 className="btn btn-sm"
                 onClick={() => folderInputRef.current?.click()}
               >
-                Chọn thư mục khác
+                {vi ? "Chọn thư mục khác" : "Pick Another Folder"}
               </button>
               <button
                 type="button"
@@ -817,41 +945,49 @@ export function GuidedExcelWorkbench() {
               >
                 <Play size={14} aria-hidden="true" />
                 {isRunningStep2
-                  ? "Đang ghép 13 bảng & soát hợp đồng…"
-                  : "Bước 2: Ghép bảng & soát tiền theo hợp đồng"}
+                  ? vi
+                    ? "Đang ghép 13 bảng & soát hợp đồng…"
+                    : "Compiling 13 tables & matching contracts…"
+                  : vi
+                    ? "Bước 2: Ghép bảng & soát tiền theo hợp đồng"
+                    : "Step 2: Compile Tables & Match Contracts"}
               </button>
             </div>
           </div>
 
           {!canUpload ? (
             <div className="banner error" role="alert" style={{ margin: "10px 14px 0" }}>
-              <span>Vai trò hiện tại chỉ có quyền xem, chưa nạp bộ dữ liệu cho cửa hàng được.</span>
+              <span>
+                {vi
+                  ? "Vai trò hiện tại chỉ có quyền xem, chưa nạp bộ dữ liệu cho cửa hàng được."
+                  : "Current role is read-only and cannot upload store datasets."}
+              </span>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => switchRole("merchant_accountant")}
               >
-                Đổi sang Kế toán cửa hàng
+                {vi ? "Đổi sang Kế toán cửa hàng" : "Switch to Store Accountant"}
               </button>
             </div>
           ) : null}
-
-          <div className="guided-callout">
-            <span>
-              Hệ thống đã đọc danh sách các cuốn sổ từ thư mục bạn chọn (chưa tính tiền). Bấm nút
-              xanh để tự động nối mã đơn, giao dịch, vận đơn thu hộ và sao kê ngân hàng theo đúng
-              hợp đồng từng cửa hàng.
-            </span>
-          </div>
 
           <div className="btc-book-grid" style={{ padding: 14 }}>
             {BTC_BOOK_GROUPS.map((group) => {
               const matchedInGroup = group.files.filter((f) => btcFileSet.has(f));
               const ok = matchedInGroup.length > 0 || btcDraft.hasSqlite;
+              const groupTitle = vi ? group.titleVi : group.titleEn;
               return (
-                <div key={group.title} className={`btc-book-card${ok ? " is-ready" : ""}`}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <strong style={{ fontSize: 12.5 }}>{group.title}</strong>
+                <div key={group.titleVi} className={`btc-book-card${ok ? " is-ready" : ""}`}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.5 }}>{groupTitle}</strong>
                     {ok ? (
                       <CheckCircle2 size={14} color="var(--brand-primary)" aria-hidden="true" />
                     ) : null}
@@ -890,18 +1026,29 @@ export function GuidedExcelWorkbench() {
 
       {/* STEP 1B: SINGLE EXCEL/CSV RAW PREVIEW (BEFORE STEP 2) */}
       {singlePreview && !singleResult ? (
-        <section className="ledger-sheet" aria-label="Bước 1 — Dữ liệu vừa đọc từ bảng kê">
+        <section
+          className="ledger-sheet"
+          aria-label={
+            vi ? "Bước 1 · Dữ liệu vừa đọc từ bảng kê" : "Step 1 · Parsed sales sheet preview"
+          }
+        >
           <div className="ledger-toolbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="meta-tag mono" translate="no">
-                Bước 1 · {singlePreview.fileType.toUpperCase()}
+                {vi ? "Bước 1" : "Step 1"} · {singlePreview.fileType.toUpperCase()}
               </span>
               <strong>{singlePreview.filename}</strong>
-              <span className="meta-tag tabular">{singlePreview.rows.length} đơn hàng</span>
+              <span className="meta-tag tabular">
+                {vi ? `${singlePreview.rows.length} đơn hàng` : `${singlePreview.rows.length} orders`}
+              </span>
               <span className="meta-tag">
                 {singlePreview.totalPiiMasked > 0
-                  ? `Đã ẩn ${singlePreview.totalPiiMasked} thông tin cá nhân`
-                  : "Không lộ thông tin khách"}
+                  ? vi
+                    ? `Đã ẩn ${singlePreview.totalPiiMasked} thông tin cá nhân`
+                    : `Masked ${singlePreview.totalPiiMasked} PII fields`
+                  : vi
+                    ? "Không lộ thông tin khách"
+                    : "Customer PII protected"}
               </span>
             </div>
 
@@ -911,7 +1058,7 @@ export function GuidedExcelWorkbench() {
                 className="btn btn-sm"
                 onClick={() => fileInputRef.current?.click()}
               >
-                Chọn file khác
+                {vi ? "Chọn file khác" : "Pick Another File"}
               </button>
               <button
                 type="button"
@@ -921,55 +1068,66 @@ export function GuidedExcelWorkbench() {
               >
                 <Play size={14} aria-hidden="true" />
                 {isRunningStep2
-                  ? "Đang tính tiền & soát lệch…"
-                  : "Bước 2: Soát tiền theo hợp đồng"}
+                  ? vi
+                    ? "Đang tính tiền & soát lệch…"
+                    : "Matching contract fees…"
+                  : vi
+                    ? "Bước 2: Soát tiền theo hợp đồng"
+                    : "Step 2: Match Against Contracts"}
               </button>
             </div>
           </div>
 
           {!canUpload ? (
             <div className="banner error" role="alert" style={{ margin: "10px 14px 0" }}>
-              <span>Vai trò hiện tại chỉ có quyền xem, chưa tải bảng kê cho cửa hàng được.</span>
+              <span>
+                {vi
+                  ? "Vai trò hiện tại chỉ có quyền xem, chưa tải bảng kê cho cửa hàng được."
+                  : "Current role is read-only and cannot upload sheets."}
+              </span>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => switchRole("merchant_accountant")}
               >
-                Đổi sang Kế toán cửa hàng
+                {vi ? "Đổi sang Kế toán cửa hàng" : "Switch to Store Accountant"}
               </button>
             </div>
           ) : null}
 
-          <div className="guided-callout">
-            <span>
-              Bảng kê nhanh đã gộp sẵn cột giá trị đơn và tiền về sao kê để thử đối chiếu theo đúng
-              hợp đồng cửa hàng{" "}
-              <strong className="mono" translate="no">
-                {session.merchantId}
-              </strong>
-              . Bấm nút xanh để lọc đơn lệch.
-            </span>
-          </div>
-
-          <div className="table-scroll" role="region" aria-label="Bảng đơn hàng vừa đọc từ file" tabIndex={0}>
+          <div
+            className="table-scroll"
+            role="region"
+            aria-label={vi ? "Bảng đơn hàng vừa đọc từ file" : "Parsed orders preview"}
+            tabIndex={0}
+          >
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th scope="col">#</th>
-                  <th scope="col">Mã đơn</th>
-                  <th scope="col">Kênh bán & Đối tác</th>
-                  <th scope="col">Thời gian đặt</th>
+                  <SortHeader
+                    label="#"
+                    direction={previewSortDir}
+                    onToggle={() =>
+                      setPreviewSortDir((d) => (d === "ascending" ? "descending" : "ascending"))
+                    }
+                  />
+                  <th scope="col">{vi ? "Mã đơn" : "Order"}</th>
+                  <th scope="col">{vi ? "Kênh bán & Đối tác" : "Channel & Provider"}</th>
+                  <th scope="col">{vi ? "Thời gian đặt" : "Order Time"}</th>
                   <th scope="col" className="num">
-                    Giá trị đơn
+                    {vi ? "Giá trị đơn" : "Order Value"}
                   </th>
                   <th scope="col" className="num">
-                    Tiền đã về
+                    {vi ? "Tiền đã về" : "Received"}
                   </th>
-                  <th scope="col">Trạng thái</th>
+                  <th scope="col">{vi ? "Trạng thái" : "State"}</th>
                 </tr>
               </thead>
               <tbody>
-                {singlePreview.rows.map((row) => (
+                {(previewSortDir === "ascending"
+                  ? singlePreview.rows
+                  : [...singlePreview.rows].reverse()
+                ).map((row) => (
                   <tr key={`${row.rowIndex}-${row.orderId}`}>
                     <td className="mono" style={{ color: "var(--fg-muted)" }}>
                       {row.rowIndex}
@@ -980,7 +1138,8 @@ export function GuidedExcelWorkbench() {
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                         <span style={{ fontWeight: 600 }}>
-                          {row.provider} · {CHANNEL_LABEL_VI[row.channel] ?? row.channel.toUpperCase()}
+                          {row.provider} ·{" "}
+                          {CHANNEL_LABEL[locale][row.channel] ?? row.channel.toUpperCase()}
                         </span>
                         <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
                           {row.externalRef}
@@ -993,7 +1152,7 @@ export function GuidedExcelWorkbench() {
                     <td className="num mono">{formatVnd(row.orderValueVnd, locale)}</td>
                     <td className="num mono">{formatVnd(row.actualReceivedVnd, locale)}</td>
                     <td>
-                      <span className="meta-tag">Chưa đối soát</span>
+                      <span className="meta-tag">{vi ? "Chưa đối soát" : "Pending match"}</span>
                     </td>
                   </tr>
                 ))}
@@ -1005,24 +1164,30 @@ export function GuidedExcelWorkbench() {
 
       {/* STEP 2: RECONCILED ORDERS TABLE (WORKS FOR BOTH BTC BUNDLE & SINGLE EXCEL) */}
       {hasStep2 ? (
-        <section className="ledger-sheet" aria-label="Bước 2 — Kết quả tính tiền theo hợp đồng">
+        <section
+          className="ledger-sheet"
+          aria-label={
+            vi ? "Bước 2 · Kết quả tính tiền theo hợp đồng" : "Step 2 · Contract reconciliation results"
+          }
+        >
           <div className="ledger-toolbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="meta-tag mono" translate="no">
-                Bước 2 · {btcResult ? btcResult.batch_id : singleResult?.batch_id}
+                {vi ? "Bước 2" : "Step 2"} · {btcResult ? btcResult.batch_id : singleResult?.batch_id}
               </span>
               <strong>
                 {btcResult
-                  ? `Bộ dữ liệu BTC (${btcResult.total_merchants} cửa hàng · ${btcResult.total_orders} đơn)`
+                  ? vi
+                    ? `Bộ dữ liệu BTC (${btcResult.total_merchants} cửa hàng · ${btcResult.total_orders} đơn)`
+                    : `BTC Dataset (${btcResult.total_merchants} stores · ${btcResult.total_orders} orders)`
                   : singleResult?.filename}
               </strong>
-              <span className="meta-tag">Tính đúng biểu phí hợp đồng · Mốc chốt theo hợp đồng</span>
             </div>
 
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {btcResult ? (
                 <Link to="/insights" className="btn btn-sm btn-has-icon">
-                  Phân tích & Tư vấn
+                  {t("tabInsights")}
                   <ArrowRight size={13} aria-hidden="true" />
                 </Link>
               ) : null}
@@ -1033,38 +1198,35 @@ export function GuidedExcelWorkbench() {
                 onClick={handleExportOrdersCsv}
               >
                 <Download size={13} aria-hidden="true" />
-                Xuất CSV ({displayedOrders.length})
+                {vi ? `Xuất CSV (${displayedOrders.length})` : `Export CSV (${displayedOrders.length})`}
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={() => folderInputRef.current?.click()}
               >
-                Nạp thư mục khác
+                {vi ? "Nạp thư mục khác" : "Load Another Folder"}
               </button>
             </div>
-          </div>
-
-          <div className="guided-callout">
-            <span>
-              Đã đối soát xong theo hợp đồng và mốc chốt tương ứng. Bấm <strong>“Nhờ AI kiểm tra”</strong> ở
-              từng đơn để xem nguyên nhân.
-            </span>
           </div>
 
           {btcResult && activeBtcWorkspace?.aging ? (
             <div
               className="golden-bar"
               style={{ borderTop: "1px solid var(--border-subtle)" }}
-              aria-label="Thời gian quá hạn của các đơn chênh lệch"
+              aria-label={
+                vi ? "Thời gian quá hạn của các đơn chênh lệch" : "Overdue aging of exception orders"
+              }
             >
-              <span className="golden-bar-label">Thời gian quá hạn:</span>
+              <span className="golden-bar-label">
+                {vi ? "Thời gian quá hạn:" : "Overdue aging:"}
+              </span>
               {(
                 [
-                  ["0-7d", "0–7 ngày"],
-                  ["8-30d", "8–30 ngày"],
-                  ["31-60d", "31–60 ngày"],
-                  ["60d+", ">60 ngày"],
+                  ["0-7d", vi ? "0–7 ngày" : "0–7d"],
+                  ["8-30d", vi ? "8–30 ngày" : "8–30d"],
+                  ["31-60d", vi ? "31–60 ngày" : "31–60d"],
+                  ["60d+", vi ? ">60 ngày" : ">60d"],
                 ] as const
               ).map(([bucketKey, label]) => {
                 const entry = activeBtcWorkspace.aging?.[bucketKey] ?? { count: 0, exposure_vnd: 0 };
@@ -1080,8 +1242,12 @@ export function GuidedExcelWorkbench() {
                   >
                     <strong>{label}:</strong>{" "}
                     {entry.count > 0
-                      ? `${entry.count} đơn · ${formatVnd(entry.exposure_vnd, locale)}`
-                      : "0 đơn"}
+                      ? vi
+                        ? `${entry.count} đơn · ${formatVnd(entry.exposure_vnd, locale)}`
+                        : `${entry.count} ${entry.count === 1 ? "order" : "orders"} · ${formatVnd(entry.exposure_vnd, locale)}`
+                      : vi
+                        ? "0 đơn"
+                        : "0 orders"}
                   </span>
                 );
               })}
@@ -1174,26 +1340,37 @@ export function GuidedExcelWorkbench() {
           <div
             className="table-scroll"
             role="region"
-            aria-label="Bảng kết quả đối soát theo hợp đồng"
+            aria-label={
+              vi ? "Bảng kết quả đối soát theo hợp đồng" : "Contract reconciliation ledger"
+            }
             tabIndex={0}
           >
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th scope="col">Mã đơn</th>
-                  <th scope="col">Kênh bán & Ngày hẹn tiền về</th>
-                  <th scope="col">Tình trạng</th>
+                  <th scope="col">{t("colOrder")}</th>
+                  <th scope="col">
+                    {vi ? "Kênh bán" : "Channel"}
+                  </th>
+                  <th scope="col">{vi ? "Hẹn về" : "Due"}</th>
+                  <SortHeader
+                    label={t("colStatus")}
+                    direction={orderSortDir}
+                    onToggle={() =>
+                      setOrderSortDir((d) => (d === "ascending" ? "descending" : "ascending"))
+                    }
+                  />
                   <th scope="col" className="num">
-                    Đáng ra nhận
+                    {t("colExpected")}
                   </th>
                   <th scope="col" className="num">
-                    Thực nhận
+                    {t("colActual")}
                   </th>
                   <th scope="col" className="num">
-                    Chênh lệch
+                    {t("colExposure")}
                   </th>
                   <th scope="col" className="num">
-                    Bước 3: Trợ lý AI
+                    {vi ? "Trợ lý AI" : "AI Check"}
                   </th>
                 </tr>
               </thead>
@@ -1206,29 +1383,23 @@ export function GuidedExcelWorkbench() {
                     return (
                       <tr key={row.order_id}>
                         <td>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                            <button
-                              type="button"
-                              className="row-id-btn mono"
-                              translate="no"
-                              onClick={() => setDrawerOrderId(row.order_id)}
-                            >
-                              {row.order_id}
-                            </button>
-                            <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                              {row.order_time.slice(0, 16).replace("T", " ")}
-                            </span>
-                          </div>
+                          <button
+                            type="button"
+                            className="row-id-btn mono"
+                            translate="no"
+                            onClick={() => {
+                              window.dispatchEvent(new CustomEvent("revguard:close-assistant"));
+                              setDrawerOrderId(row.order_id);
+                            }}
+                          >
+                            {row.order_id}
+                          </button>
                         </td>
-                        <td>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                            <span style={{ fontWeight: 600 }}>
-                              {row.provider_code} · {row.channel_group_vi}
-                            </span>
-                            <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>
-                              Hẹn về: {row.expected_payout_date ?? "—"}
-                            </span>
-                          </div>
+                        <td style={{ fontWeight: 500 }}>
+                          {row.provider_code} · {trChannel(row.channel_group_vi, locale)}
+                        </td>
+                        <td className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
+                          {row.expected_payout_date ?? "-"}
                         </td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -1238,7 +1409,9 @@ export function GuidedExcelWorkbench() {
                               label={row.root_cause_name_vi}
                             />
                             {row.requires_two_approvers ? (
-                              <span className="meta-tag">2 người duyệt</span>
+                              <span className="meta-tag">
+                                {vi ? "2 cấp" : "2-step"}
+                              </span>
                             ) : null}
                           </div>
                         </td>
@@ -1268,12 +1441,20 @@ export function GuidedExcelWorkbench() {
                           >
                             <Bot size={13} aria-hidden="true" />
                             {isRunningThis
-                              ? "AI đang kiểm tra…"
+                              ? vi
+                                ? "Đang kiểm tra…"
+                                : "Inspecting…"
                               : row.is_exception
-                                ? "Nhờ AI kiểm tra"
+                                ? vi
+                                  ? "Nhờ AI kiểm tra"
+                                  : "Inspect with AI"
                                 : row.root_cause_code === "IN_TRANSIT"
-                                  ? "Xem lý do đang chờ"
-                                  : "Xem chi tiết khớp"}
+                                  ? vi
+                                    ? "Lý do chờ"
+                                    : "Why waiting"
+                                  : vi
+                                    ? "Chi tiết"
+                                    : "Details"}
                           </button>
                         </td>
                       </tr>
@@ -1281,8 +1462,10 @@ export function GuidedExcelWorkbench() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: "center", padding: 24 }}>
-                      Không có đơn hàng nào khớp bộ lọc hiện tại.
+                    <td colSpan={8} style={{ textAlign: "center", padding: 24 }}>
+                      {vi
+                        ? "Không có đơn hàng nào khớp bộ lọc hiện tại."
+                        : "No orders match the current filters."}
                     </td>
                   </tr>
                 )}
@@ -1298,24 +1481,35 @@ export function GuidedExcelWorkbench() {
           ref={aiPanelRef}
           className="section-block"
           aria-live="polite"
-          aria-label="Trợ lý AI đang kiểm tra trực tiếp từng nguồn chứng từ"
+          aria-label={
+            vi
+              ? "Trợ lý AI đang kiểm tra trực tiếp từng nguồn chứng từ"
+              : "AI Assistant inspecting record sources live"
+          }
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="meta-tag">Bước 3 · Trợ lý AI (Trực tiếp)</span>
+            <span className="meta-tag">
+              {vi ? "Bước 3 · Trợ lý AI (Trực tiếp)" : "Step 3 · AI Assistant (Live)"}
+            </span>
             <h2 className="section-title mono" translate="no">
               {activeOrderId}
             </h2>
             <span className="meta-tag">
-              Đã mở {streamSteps.length}/8 nguồn chứng từ
+              {vi
+                ? `Đã mở ${streamSteps.length}/8 nguồn chứng từ`
+                : `Opened ${streamSteps.length}/8 sources`}
             </span>
           </div>
           <div className="banner" role="status">
-            <span>{streamStageMsg ?? "Trợ lý AI đang tra cứu chứng từ…"}</span>
+            <span>
+              {streamStageMsg ??
+                (vi ? "Trợ lý AI đang tra cứu chứng từ…" : "AI Assistant is reading records…")}
+            </span>
           </div>
           {streamSteps.length > 0 ? (
             <div className="trace-list">
               {streamSteps.map((step) => {
-                const friendlyTitle = TOOL_LABEL_VI[step.tool_name] ?? step.tool_name;
+                const friendlyTitle = TOOL_LABEL[locale][step.tool_name] ?? step.tool_name;
                 return (
                   <div
                     key={`stream-${step.step}-${step.tool_name}`}
@@ -1333,7 +1527,7 @@ export function GuidedExcelWorkbench() {
                         {step.step}. {friendlyTitle}
                       </strong>
                       <span style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                        {step.summary}
+                        {trToolStepSummary(step.tool_name, step.summary, step.cited_records, locale)}
                       </span>
                     </div>
                     <span
@@ -1348,7 +1542,7 @@ export function GuidedExcelWorkbench() {
                       }}
                     >
                       <Check size={13} aria-hidden="true" />
-                      Đã xem
+                      {vi ? "Đã xem" : "Checked"}
                     </span>
                   </div>
                 );
@@ -1363,7 +1557,11 @@ export function GuidedExcelWorkbench() {
         <section
           ref={aiPanelRef}
           className="section-block"
-          aria-label="Bước 3 và Bước 4 — Trợ lý AI kiểm tra chứng từ và gửi người duyệt"
+          aria-label={
+            vi
+              ? "Bước 3 và Bước 4 · Trợ lý AI kiểm tra chứng từ và gửi người duyệt"
+              : "Step 3 & Step 4 · AI record inspection and human approval"
+          }
         >
           <div
             style={{
@@ -1375,7 +1573,9 @@ export function GuidedExcelWorkbench() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="meta-tag">Bước 3 · Trợ lý AI</span>
+              <span className="meta-tag">
+                {vi ? "Bước 3 · Trợ lý AI" : "Step 3 · AI Assistant"}
+              </span>
               <h2 className="section-title mono" translate="no">
                 {investigation.order_id}
               </h2>
@@ -1388,13 +1588,19 @@ export function GuidedExcelWorkbench() {
                 className="meta-tag"
                 title={
                   investigation.ai_mode === "live_tool_calling"
-                    ? `Mô hình: ${investigation.llm_metadata.model}`
-                    : "Chế độ kiểm tra nội bộ"
+                    ? `${vi ? "Mô hình" : "Model"}: ${investigation.llm_metadata.model}`
+                    : vi
+                      ? "Chế độ kiểm tra nội bộ"
+                      : "Built-in inspection mode"
                 }
               >
                 {investigation.ai_mode === "live_tool_calling"
-                  ? "AI đang hoạt động"
-                  : "Chế độ nội bộ (chưa gắn API)"}
+                  ? vi
+                    ? "AI đang hoạt động"
+                    : "Live AI active"
+                  : vi
+                    ? "Chế độ nội bộ (chưa gắn API)"
+                    : "Built-in mode (no API key)"}
               </span>
             </div>
 
@@ -1402,10 +1608,13 @@ export function GuidedExcelWorkbench() {
               <button
                 type="button"
                 className="btn btn-sm btn-has-icon"
-                onClick={() => setDrawerOrderId(investigation.order_id)}
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent("revguard:close-assistant"));
+                  setDrawerOrderId(investigation.order_id);
+                }}
               >
                 <ArrowUpRight size={13} aria-hidden="true" />
-                Xem hành trình tiền & Tải hồ sơ
+                {vi ? "Xem hành trình tiền & Tải hồ sơ" : "5-Stage Timeline & Evidence Pack"}
               </button>
             </div>
           </div>
@@ -1413,63 +1622,20 @@ export function GuidedExcelWorkbench() {
           {investigation.llm_metadata.fallback_reason ? (
             <div className="banner" role="status">
               <span>
-                Kết nối AI bên ngoài phản hồi chậm ({investigation.llm_metadata.fallback_reason}) —
-                hệ thống tự chuyển sang chế độ nội bộ để trả kết quả ngay.
+                {vi
+                  ? `Kết nối AI bên ngoài phản hồi chậm (${investigation.llm_metadata.fallback_reason}). Hệ thống tự chuyển sang chế độ nội bộ để trả kết quả ngay.`
+                  : `External AI responded slowly (${investigation.llm_metadata.fallback_reason}). Automatically switched to built-in mode.`}
               </span>
             </div>
           ) : null}
-
-          <div className="guardrail-pills" aria-label="Nguyên tắc an toàn khi dùng trợ lý AI">
-            {investigation.guardrail_checks && investigation.guardrail_checks.length > 0 ? (
-              investigation.guardrail_checks.map((g) => (
-                <span
-                  key={g.id}
-                  className="guardrail-pill"
-                  title={g.detail_vi}
-                  style={
-                    g.status === "intervened"
-                      ? {
-                          borderColor: "var(--prio-p0-fg)",
-                          color: "var(--prio-p0-fg)",
-                        }
-                      : undefined
-                  }
-                >
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  {g.name_vi} · {g.status === "intervened" ? "Đã tự chặn" : "Đạt"}
-                </span>
-              ))
-            ) : (
-              <>
-                <span className="guardrail-pill">
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  Không để AI tự tính tiền
-                </span>
-                <span className="guardrail-pill">
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  Chỉ xem, không tự sửa sổ
-                </span>
-                <span className="guardrail-pill">
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  Ẩn tên & số điện thoại khách
-                </span>
-                <span className="guardrail-pill">
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  Có {investigation.cited_evidence_ids.length} mã chứng từ kèm theo
-                </span>
-                <span className="guardrail-pill">
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  Chờ người duyệt mới gửi
-                </span>
-              </>
-            )}
-          </div>
 
           {(investigation.guardrail_interventions_count ?? 0) > 0 &&
           investigation.guardrail_checks ? (
             <div className="banner" role="status">
               <span>
-                <strong>Hệ thống kiểm soát đã tự can thiệp:</strong>{" "}
+                <strong>
+                  {vi ? "Chốt an toàn đã can thiệp:" : "Safety guardrail intervened:"}
+                </strong>{" "}
                 {investigation.guardrail_checks
                   .filter((g) => g.status === "intervened")
                   .map((g) => `[${g.id}] ${g.detail_vi}`)
@@ -1483,145 +1649,103 @@ export function GuidedExcelWorkbench() {
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <AlertTriangle size={15} aria-hidden="true" />
                 <strong>
-                  Theo dõi hạn phản hồi tranh chấp thẻ (Chargeback ·{" "}
+                  {vi ? "Hạn tranh chấp thẻ (Chargeback · " : "Card Chargeback Deadline ("}
                   {investigation.chargeback_tracking.statement_line_id})
                 </strong>
                 <span className="meta-tag mono">
-                  Hạn chót: {investigation.chargeback_tracking.response_deadline} (
-                  {investigation.chargeback_tracking.is_overdue
-                    ? `Quá hạn ${Math.abs(investigation.chargeback_tracking.days_remaining)} ngày`
-                    : `Còn ${investigation.chargeback_tracking.days_remaining} ngày`}
-                  )
+                  {investigation.chargeback_tracking.response_deadline}
                 </span>
               </div>
               <span style={{ fontSize: 12 }}>
-                {investigation.chargeback_tracking.scheme_note} Chứng từ bắt buộc:{" "}
-                {investigation.chargeback_tracking.required_documents.join("; ")}.
+                {investigation.chargeback_tracking.required_documents.join("; ")}
               </span>
             </div>
           ) : null}
 
-          {/* Inline Contextual Follow-Up Q&A with Live 8-Tool AI Agent */}
-          <div
+          {/* Compact Inline Follow-Up Q&A */}
+          <form
             style={{
               display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              padding: "8px 10px",
-              borderRadius: 8,
-              border: "1px solid var(--border-subtle)",
-              background: "var(--surface-muted, var(--surface-bg))",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!followUpQuestion.trim()) return;
+              void handleRunAgentOnOrder(
+                investigation.order_id,
+                investigation.merchant_id,
+                false,
+                followUpQuestion.trim(),
+              );
             }}
           >
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-secondary)" }}>
-                Hỏi thêm trợ lý AI về đơn {investigation.order_id}:
-              </span>
-              {[
-                "Giải thích cách tính phí & ngày hẹn tiền về?",
-                "Vì sao đơn này cần 1 hay 2 người duyệt?",
-                "Cần chuẩn bị chứng từ gì để xử lý?",
-              ].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="btn btn-chip"
-                  disabled={investigateMutation.isPending}
-                  onClick={() => {
-                    setFollowUpQuestion(preset);
-                    void handleRunAgentOnOrder(
-                      investigation.order_id,
-                      investigation.merchant_id,
-                      false,
-                      preset,
-                    );
-                  }}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-            <form
-              style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!followUpQuestion.trim()) return;
-                void handleRunAgentOnOrder(
-                  investigation.order_id,
-                  investigation.merchant_id,
-                  false,
-                  followUpQuestion.trim(),
-                );
-              }}
+            <label
+              htmlFor="step3-followup-input"
+              style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-secondary)", flexShrink: 0 }}
             >
-              <input
-                type="text"
-                className="input"
-                style={{ flex: "1 1 260px", height: 32, fontSize: 12.5 }}
-                value={followUpQuestion}
-                onChange={(e) => setFollowUpQuestion(e.target.value)}
-                placeholder="Nhập câu hỏi cụ thể cho trợ lý AI về đơn hàng này…"
-                aria-label="Hỏi thêm trợ lý AI về đơn hàng đang kiểm tra"
-              />
-              <button
-                type="submit"
-                className="btn btn-sm btn-primary btn-has-icon"
-                disabled={investigateMutation.isPending || !followUpQuestion.trim()}
-              >
-                <Bot size={13} aria-hidden="true" />
-                {investigateMutation.isPending ? "AI đang trả lời…" : "Hỏi trợ lý AI"}
-              </button>
-            </form>
-          </div>
+              {vi ? "Hỏi thêm:" : "Follow-up:"}
+            </label>
+            <input
+              id="step3-followup-input"
+              type="text"
+              className="input"
+              style={{ flex: "1 1 240px", height: 32, fontSize: 12.5 }}
+              value={followUpQuestion}
+              onChange={(e) => setFollowUpQuestion(e.target.value)}
+              placeholder={
+                vi
+                  ? `Hỏi thêm về đơn ${investigation.order_id}…`
+                  : `Ask a follow-up question on ${investigation.order_id}…`
+              }
+            />
+            <button
+              type="submit"
+              className="btn btn-sm btn-primary btn-has-icon"
+              disabled={investigateMutation.isPending || !followUpQuestion.trim()}
+            >
+              <Bot size={13} aria-hidden="true" />
+              {investigateMutation.isPending
+                ? vi
+                  ? "Đang trả lời…"
+                  : "Answering…"
+                : vi
+                  ? "Hỏi AI"
+                  : "Ask AI"}
+            </button>
+          </form>
 
           <div className="split-grid">
-            {/* LEFT: Plain-Vietnamese AI inspection checklist */}
+            {/* LEFT: Clean single-line AI inspection checklist */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
               <h3 className="section-title">
-                Các hồ sơ AI vừa mở ra đối chiếu ({investigation.tool_trace.length} mục)
+                {vi
+                  ? `Chứng từ đã đối chiếu (${investigation.tool_trace.length})`
+                  : `Records Inspected (${investigation.tool_trace.length})`}
               </h3>
               <div className="trace-list">
                 {investigation.tool_trace.map((step) => {
                   const isOpen = expandedTraceStep === step.step;
-                  const friendlyTitle = TOOL_LABEL_VI[step.tool_name] ?? step.tool_name;
+                  const friendlyTitle = TOOL_LABEL[locale][step.tool_name] ?? step.tool_name;
                   return (
                     <div key={`${step.step}-${step.tool_name}`} className="trace-item">
                       <button
                         type="button"
                         className="trace-summary-btn"
                         aria-expanded={isOpen}
-                        title={`Nhấn để xem dữ liệu kỹ thuật (${step.tool_name})`}
                         onClick={() => setExpandedTraceStep(isOpen ? null : step.step)}
                       >
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 2,
-                            minWidth: 0,
-                            flex: 1,
-                          }}
-                        >
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                            {isOpen ? (
-                              <ChevronDown size={14} aria-hidden="true" />
-                            ) : (
-                              <ChevronRight size={14} aria-hidden="true" />
-                            )}
-                            <strong style={{ fontWeight: 600 }}>
-                              {step.step}. {friendlyTitle}
-                            </strong>
-                          </span>
-                          <span
-                            style={{
-                              fontSize: 12,
-                              color: "var(--fg-secondary)",
-                              paddingLeft: 20,
-                            }}
-                          >
-                            {step.summary}
-                          </span>
-                        </div>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          {isOpen ? (
+                            <ChevronDown size={14} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={14} aria-hidden="true" />
+                          )}
+                          <strong style={{ fontWeight: 600 }}>
+                            {step.step}. {friendlyTitle}
+                          </strong>
+                        </span>
                         <span
                           style={{
                             display: "inline-flex",
@@ -1634,26 +1758,18 @@ export function GuidedExcelWorkbench() {
                           }}
                         >
                           <Check size={13} aria-hidden="true" />
-                          Đã xem
+                          {vi ? "Đã xem" : "Checked"}
                         </span>
                       </button>
                       {isOpen ? (
                         <div style={{ padding: "0 12px 10px 32px" }}>
-                          <div style={{ fontSize: 11.5, color: "var(--fg-muted)", marginBottom: 6 }}>
-                            Dữ liệu kỹ thuật:{" "}
-                            <code className="mono" translate="no">
-                              {step.tool_name}
-                            </code>{" "}
-                            · {step.duration_ms}ms
-                            {step.cited_records.length > 0 ? (
-                              <>
-                                {" "}
-                                · Mã chứng từ:{" "}
-                                <span className="mono" translate="no">
-                                  {step.cited_records.join(", ")}
-                                </span>
-                              </>
-                            ) : null}
+                          <div style={{ fontSize: 12, color: "var(--fg-secondary)", marginBottom: 6 }}>
+                            {trToolStepSummary(
+                              step.tool_name,
+                              step.summary,
+                              step.cited_records,
+                              locale,
+                            )}
                           </div>
                           <pre className="code-box" style={{ maxHeight: 160 }} translate="no">
                             {JSON.stringify(step.output_preview, null, 2)}
@@ -1666,77 +1782,92 @@ export function GuidedExcelWorkbench() {
               </div>
             </div>
 
-            {/* RIGHT: Summary + Draft + Step 4 Approval */}
+            {/* RIGHT: Concise Verdict + Draft + Step 4 CTA */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-              <h3 className="section-title">Kết luận đối chiếu & Bước 4 (Gửi người duyệt)</h3>
+              <h3 className="section-title">
+                {vi ? "Kết luận & Phê duyệt" : "Verdict & Approval"}
+              </h3>
 
-              <div className="banner">
-                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                  <strong>{investigation.summary_vi}</strong>
-                  <span style={{ color: "var(--fg-secondary)" }}>{investigation.explanation_vi}</span>
-                  <span style={{ fontSize: 12, color: "var(--brand-primary)", fontWeight: 600 }}>
-                    Gợi ý xử lý: {investigation.recommended_action_vi}
-                  </span>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-                    <span className="meta-tag">
-                      Bộ phận phụ trách: <strong>{investigation.default_owner_vi}</strong>
-                    </span>
+              {(() => {
+                const invCopy = trInvestigationCopy(investigation, locale);
+                return (
+                  <>
+                    <div className="banner">
+                      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                        <strong>{invCopy.summary}</strong>
+                        <span
+                          style={{ fontSize: 12.5, color: "var(--brand-primary)", fontWeight: 600 }}
+                        >
+                          {invCopy.action}
+                        </span>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                          <span className="meta-tag">
+                            {vi ? "Bộ phận phụ trách:" : "Owner:"}{" "}
+                            <strong>{trOwner(investigation.default_owner_vi, locale)}</strong>
+                          </span>
+                          {investigation.is_exception ? (
+                            <span className="meta-tag">
+                              {investigation.requires_two_approvers
+                                ? vi
+                                  ? "2 cấp duyệt"
+                                  : "2 approvers"
+                                : vi
+                                  ? "1 cấp duyệt"
+                                  : "1 approver"}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
                     {investigation.is_exception ? (
-                      <span className="meta-tag">
-                        {investigation.requires_two_approvers
-                          ? "Cần 2 người duyệt (Kế toán & Chủ quán)"
-                          : "Cần 1 người duyệt (Kế toán)"}
-                      </span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
+                          <span className="field-label">
+                            {vi ? "Thư đối soát đối tác" : "Partner claim draft"}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost btn-has-icon"
+                            onClick={() => void handleCopyClaim()}
+                          >
+                            {copiedClaim ? (
+                              <Check size={13} aria-hidden="true" />
+                            ) : (
+                              <Copy size={13} aria-hidden="true" />
+                            )}
+                            {copiedClaim ? (vi ? "Đã chép" : "Copied") : vi ? "Sao chép" : "Copy"}
+                          </button>
+                        </div>
+                        <pre className="code-box" style={{ maxHeight: 150 }}>
+                          {cleanEmDash(invCopy.claimDraft)}
+                        </pre>
+                      </div>
                     ) : null}
-                  </div>
-                </div>
-              </div>
-
-              {investigation.is_exception ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <span className="field-label">
-                      Nội dung mẫu gửi đối tác (AI soạn sẵn, chưa tự gửi)
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost btn-has-icon"
-                      onClick={() => void handleCopyClaim()}
-                    >
-                      {copiedClaim ? (
-                        <Check size={13} aria-hidden="true" />
-                      ) : (
-                        <Copy size={13} aria-hidden="true" />
-                      )}
-                      {copiedClaim ? "Đã chép" : "Sao chép"}
-                    </button>
-                  </div>
-                  <pre className="code-box" style={{ maxHeight: 150 }}>
-                    {investigation.claim_draft_vi}
-                  </pre>
-                </div>
-              ) : null}
+                  </>
+                );
+              })()}
 
               {!investigation.is_exception ? (
                 <div className="step4-box step4-box--locked">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Lock size={15} color="var(--brand-primary)" aria-hidden="true" />
-                    <strong>Chưa cần khiếu nại — Đang trong thời gian chờ</strong>
+                    <strong>
+                      {vi
+                        ? "Chưa cần khiếu nại · Đang trong hạn hợp đồng"
+                        : "No claim needed · Within contract SLA"}
+                    </strong>
                   </div>
-                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    Đơn này đã khớp tiền hoặc đặt sau giờ chốt hợp đồng nên vẫn còn trong thời hạn chuyển khoản.
-                    Hệ thống tự khóa nút gửi để tránh khiếu nại nhầm đối tác.
-                  </p>
                   <button type="button" className="btn btn-has-icon" disabled>
                     <Lock size={14} aria-hidden="true" />
-                    Đơn còn trong hạn — Chưa cần khiếu nại
+                    {t("drawerNoActionLocked")}
                   </button>
                 </div>
               ) : createdApproval && createdApproval.orderId === investigation.order_id ? (
@@ -1744,36 +1875,25 @@ export function GuidedExcelWorkbench() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <CheckCircle2 size={16} color="var(--brand-primary)" aria-hidden="true" />
                     <strong>
-                      Bước 4: Đã tạo phiếu duyệt{" "}
+                      {vi ? "Bước 4: Đã tạo phiếu duyệt" : "Step 4: Approval ticket created"}{" "}
                       <span className="mono" translate="no">
                         {createdApproval.approvalId}
                       </span>
                     </strong>
                   </div>
-                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    {createdApproval.requiredApprovers >= 2
-                      ? "Phiếu này cần 2 người ký duyệt lần lượt (Kế toán lập và Chủ quán duyệt cuối; một người không thể tự duyệt cả 2 bước) và đã lưu lại lịch sử."
-                      : "Phiếu đã chuyển vào danh sách chờ duyệt và được lưu lại trong lịch sử thao tác."}
-                  </p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <Link to="/approvals" className="btn btn-primary btn-sm btn-has-icon">
-                      Mở mục Duyệt xử lý
+                      {vi ? "Mở Duyệt xử lý" : "Open Approvals"}
                       <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                     <Link to="/governance" className="btn btn-sm btn-has-icon">
-                      Xem Lịch sử thao tác
+                      {vi ? "Lịch sử thao tác" : "Activity History"}
                       <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                   </div>
                 </div>
               ) : (
                 <div className="step4-box">
-                  <div style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    <strong>Bước 4 — Chờ người duyệt quyết định:</strong>{" "}
-                    {investigation.requires_two_approvers
-                      ? "Đơn thuộc nhóm khẩn cấp hoặc trên 1.000.000 ₫ nên cần cả Kế toán và Chủ quán cùng duyệt."
-                      : "Đơn đủ căn cứ xử lý — gửi Kế toán xác nhận và lưu chứng từ đối chiếu."}
-                  </div>
                   <button
                     type="button"
                     className="btn btn-primary btn-has-icon"
@@ -1782,10 +1902,16 @@ export function GuidedExcelWorkbench() {
                   >
                     <Send size={14} aria-hidden="true" />
                     {createApprovalMutation.isPending
-                      ? "Đang gửi phiếu duyệt…"
+                      ? vi
+                        ? "Đang gửi phiếu duyệt…"
+                        : "Submitting ticket…"
                       : investigation.requires_two_approvers
-                        ? "Bước 4: Gửi người duyệt (cần 2 người ký)"
-                        : "Bước 4: Gửi người duyệt"}
+                        ? vi
+                          ? "Bước 4: Gửi người duyệt (cần 2 người ký)"
+                          : "Step 4: Send for Approval (2 signers)"
+                        : vi
+                          ? "Bước 4: Gửi người duyệt"
+                          : "Step 4: Send for Approval"}
                   </button>
                 </div>
               )}

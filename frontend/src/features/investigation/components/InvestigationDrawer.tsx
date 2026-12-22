@@ -12,6 +12,14 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../../providers/I18nProvider";
 import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
+import {
+  cleanEmDash,
+  trGuardrailName,
+  trInvestigationCopy,
+  trTimelineDetail,
+  trTimelineTitle,
+  trToolStepSummary,
+} from "../../../shared/i18n/domainLabels";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
 import {
   useExportEvidencePackMutation,
@@ -26,12 +34,17 @@ interface InvestigationDrawerProps {
   onClose: () => void;
 }
 
+function cleanDash(s: string | null | undefined): string {
+  return cleanEmDash(s);
+}
+
 export function InvestigationDrawer({
   merchantId,
   orderId,
   onClose,
 }: InvestigationDrawerProps) {
   const { locale, t } = useI18n();
+  const vi = locale === "vi";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [question, setQuestion] = useState("");
   const [expandedStep, setExpandedStep] = useState<number | null>(null);
@@ -102,11 +115,18 @@ export function InvestigationDrawer({
       if (createProposal && res.approval) {
         setFeedback({
           kind: "success",
-          text: `Đã gửi phiếu duyệt xử lý (${String(res.approval.approval_id ?? "")}).`,
+          text: vi
+            ? `Đã gửi phiếu duyệt xử lý (${String(res.approval.approval_id ?? "")}).`
+            : `Submitted approval ticket (${String(res.approval.approval_id ?? "")}).`,
         });
       }
     } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Không thể thực thi điều tra đơn.";
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : vi
+            ? "Không thể thực thi điều tra đơn."
+            : "Could not execute order investigation.";
       setFeedback({ kind: "error", text: msg });
     }
   };
@@ -123,10 +143,17 @@ export function InvestigationDrawer({
       URL.revokeObjectURL(url);
       setFeedback({
         kind: "success",
-        text: `Đã tải hồ sơ chứng từ (mã kiểm chứng: ${pack.integrity_sha256.slice(0, 12)}…).`,
+        text: vi
+          ? `Đã tải hồ sơ chứng từ (mã kiểm chứng: ${pack.integrity_sha256.slice(0, 12)}…).`
+          : `Downloaded Evidence Pack (SHA-256: ${pack.integrity_sha256.slice(0, 12)}…).`,
       });
     } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Lỗi tải Evidence Pack.";
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : vi
+            ? "Lỗi tải Evidence Pack."
+            : "Failed to download Evidence Pack.";
       setFeedback({ kind: "error", text: msg });
     }
   };
@@ -135,7 +162,9 @@ export function InvestigationDrawer({
     <dialog
       ref={dialogRef}
       className="drawer-dialog"
-      aria-label={`Điều tra chứng từ đơn ${orderId}`}
+      aria-label={
+        vi ? `Điều tra chứng từ đơn ${orderId}` : `Order evidence investigation ${orderId}`
+      }
       onClose={onClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
@@ -176,21 +205,26 @@ export function InvestigationDrawer({
             <div className="banner error">
               <span>
                 {detailQuery.error instanceof ApiClientError
-                  ? detailQuery.error.message
-                  : "Không thể tải chi tiết chứng từ."}
+                  ? cleanDash(detailQuery.error.message)
+                  : vi
+                    ? "Không thể tải chi tiết chứng từ."
+                    : "Could not load order record details."}
               </span>
             </div>
           ) : null}
 
           {feedback ? (
             <div className={`banner ${feedback.kind}`}>
-              <span>{feedback.text}</span>
+              <span>{cleanDash(feedback.text)}</span>
             </div>
           ) : null}
 
           {summary ? (
             <>
-              <div className="summary-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+              <div
+                className="summary-strip"
+                style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+              >
                 <div className="summary-cell">
                   <span className="summary-label">{t("colExpected")}</span>
                   <span className="summary-value">
@@ -206,7 +240,7 @@ export function InvestigationDrawer({
                     {formatVnd(summary.actual_received_vnd, locale)}
                   </span>
                   <span className="summary-meta">
-                    Hạn chót: {summary.grace_limit_date ?? "T+0"}
+                    {vi ? "Hạn chót:" : "Grace limit:"} {summary.grace_limit_date ?? "T+0"}
                   </span>
                 </div>
                 <div className="summary-cell">
@@ -216,21 +250,24 @@ export function InvestigationDrawer({
                   </span>
                   <span className="summary-meta">
                     {summary.requires_two_approvers
-                      ? "Cần 2 người duyệt"
+                      ? vi
+                        ? "Cần 2 người duyệt"
+                        : "2 approvers required"
                       : summary.is_exception
-                        ? "Cần 1 người duyệt"
-                        : "Đang chờ tiền về"}
+                        ? vi
+                          ? "Cần 1 người duyệt"
+                          : "1 approver required"
+                        : vi
+                          ? "Đang chờ tiền về"
+                          : "Within payout SLA"}
                   </span>
                 </div>
               </div>
 
               {summary.double_charge_breakdown ? (
                 <div
-                  className="rg-attention-card"
+                  className="rg-attention-card is-danger"
                   style={{
-                    marginTop: 2,
-                    padding: "10px 12px",
-                    borderRadius: 10,
                     fontSize: 12.5,
                     display: "flex",
                     flexDirection: "column",
@@ -238,30 +275,47 @@ export function InvestigationDrawer({
                   }}
                 >
                   <strong style={{ color: "var(--prio-p0-fg)" }}>
-                    ⚠ Tách rõ 3 khoản tiền thu trùng (Tiền khách hàng ưu tiên P0 · Bắt buộc 2 người duyệt):
+                    {vi
+                      ? "Tách 3 khoản tiền thu trùng (Ưu tiên P0 · Bắt buộc 2 người duyệt):"
+                      : "Duplicate Capture 3-Way Split (P0 Critical · Dual Approval Required):"}
                   </strong>
                   <span>
-                    • Hoàn lại khách hàng (bắt buộc đủ gốc):{" "}
+                    {vi ? "Hoàn lại khách hàng (đủ gốc):" : "Customer gross refund:"}{" "}
                     <strong className="mono">
-                      {formatVnd(summary.double_charge_breakdown.customer_refund_gross_vnd, locale)}
+                      {formatVnd(
+                        summary.double_charge_breakdown.customer_refund_gross_vnd,
+                        locale,
+                      )}
                     </strong>{" "}
-                    · Cửa hàng đang giữ thừa net:{" "}
+                    · {vi ? "Cửa hàng giữ thừa net:" : "Merchant net over-collected:"}{" "}
                     <strong className="mono">
-                      {formatVnd(summary.double_charge_breakdown.merchant_net_overcollected_vnd, locale)}
+                      {formatVnd(
+                        summary.double_charge_breakdown.merchant_net_overcollected_vnd,
+                        locale,
+                      )}
                     </strong>{" "}
-                    · Phí cổng thu trùng cần đòi {summary.double_charge_breakdown.provider_code}:{" "}
+                    ·{" "}
+                    {vi
+                      ? `Phí cổng thu trùng đòi ${summary.double_charge_breakdown.provider_code}:`
+                      : `Duplicate gateway fee (${summary.double_charge_breakdown.provider_code}):`}{" "}
                     <strong className="mono">
-                      {formatVnd(summary.double_charge_breakdown.duplicate_gateway_fee_vnd, locale)}
+                      {formatVnd(
+                        summary.double_charge_breakdown.duplicate_gateway_fee_vnd,
+                        locale,
+                      )}
                     </strong>
                   </span>
                   <span style={{ color: "var(--fg-secondary)", fontSize: 12 }}>
-                    {summary.double_charge_breakdown.fee_responsibility_note_vi}
+                    {cleanDash(summary.double_charge_breakdown.fee_responsibility_note_vi)}
                   </span>
                 </div>
               ) : null}
 
               {detailQuery.data?.money_timeline ? (
-                <div className="flow-stepper" aria-label="Dòng tiền 5 chặng">
+                <div
+                  className="flow-stepper"
+                  aria-label={vi ? "Dòng tiền 5 chặng" : "5-stage order-to-cash timeline"}
+                >
                   {detailQuery.data.money_timeline.map((st) => (
                     <div key={st.step} className="flow-row">
                       <div className="flow-row-left">
@@ -271,9 +325,11 @@ export function InvestigationDrawer({
                         >
                           {st.step}
                         </span>
-                        <strong className="flow-title">{st.title}</strong>
+                        <strong className="flow-title">
+                          {trTimelineTitle(st.title, locale)}
+                        </strong>
                       </div>
-                      <span className="flow-detail">{st.detail}</span>
+                      <span className="flow-detail">{trTimelineDetail(st.detail, locale)}</span>
                       <span className="flow-amount mono tabular">
                         {formatVnd(st.amount_vnd, locale)}
                       </span>
@@ -292,31 +348,37 @@ export function InvestigationDrawer({
                     flexWrap: "wrap",
                   }}
                 >
-                  <h3 className="section-title">
+                  <label htmlFor="drawer-agent-question" className="section-title">
                     <ShieldCheck size={15} color="var(--brand-primary)" aria-hidden="true" />
-                    Trợ lý AI tra cứu chứng từ
-                  </h3>
+                    {vi ? "Trợ lý AI tra cứu chứng từ" : "AI Record Inspector (8 Read-Only Tools)"}
+                  </label>
 
-                {investigation ? (
+                  {investigation ? (
                     <span
                       className={`prio-badge ${investigation.ai_mode === "live_tool_calling" ? "prio-P4" : "prio-P3"}`}
                     >
                       {investigation.ai_mode === "live_tool_calling"
-                        ? `AI trực tiếp · ${investigation.llm_metadata.model}`
-                        : "Chế độ nội bộ"}
+                        ? `${vi ? "AI trực tiếp" : "Live AI"} · ${investigation.llm_metadata.model}`
+                        : vi
+                          ? "Chế độ nội bộ"
+                          : "Built-in mode"}
                     </span>
                   ) : null}
                 </div>
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <input
+                    id="drawer-agent-question"
                     type="text"
                     className="input"
                     style={{ flex: 1, minWidth: 200 }}
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Đặt câu hỏi thêm cho trợ lý AI (nếu cần)…"
-                    aria-label="Đặt câu hỏi thêm cho trợ lý AI"
+                    placeholder={
+                      vi
+                        ? "Đặt câu hỏi thêm cho trợ lý AI (nếu cần)…"
+                        : "Optional follow-up question for the AI agent…"
+                    }
                   />
                   <button
                     type="button"
@@ -332,22 +394,27 @@ export function InvestigationDrawer({
                 {investigateMutation.isPending ? (
                   <div className="rg-analyzing-card" role="status">
                     <div className="rg-typing-header">
-                      <span className="rg-typing-dots" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
+                      <span className="rg-thinking-dot" aria-hidden="true" />
                       <span>
-                        Đang chạy 8 công cụ đọc chứng từ & 6 chốt kiểm soát cho đơn {orderId}…
+                        {vi
+                          ? `Đang chạy 8 công cụ đọc chứng từ & 6 chốt kiểm soát cho đơn ${orderId}…`
+                          : `Running 8 read-only tools & 6 safety guardrails for ${orderId}…`}
                       </span>
-                    </div>
-                    <div className="rg-shimmer-track" aria-hidden="true">
-                      <div className="rg-shimmer-bar" />
                     </div>
                     <div className="rg-analyzing-steps">
-                      <span>1. Ẩn PII & khóa 1 cửa hàng</span>
-                      <span>→ 2. Tra hợp đồng, thanh toán, sao kê</span>
-                      <span>→ 3. Hậu kiểm số tiền VND & mã chứng từ</span>
+                      <span>
+                        {vi ? "1. Ẩn PII & khóa 1 cửa hàng" : "1. Mask PII & lock store scope"}
+                      </span>
+                      <span>
+                        {vi
+                          ? "· 2. Tra hợp đồng, thanh toán, sao kê"
+                          : "· 2. Query contract, payments & bank"}
+                      </span>
+                      <span>
+                        {vi
+                          ? "· 3. Hậu kiểm số tiền VND & mã chứng từ"
+                          : "· 3. Verify VND figures & citations"}
+                      </span>
                     </div>
                   </div>
                 ) : null}
@@ -357,8 +424,9 @@ export function InvestigationDrawer({
                     {investigation.llm_metadata.fallback_reason ? (
                       <div className="banner error">
                         <span>
-                          Kết nối AI tạm gián đoạn ({investigation.llm_metadata.fallback_reason}) —
-                          hệ thống tự chuyển sang chế độ nội bộ để không ngắt quãng.
+                          {vi
+                            ? `Kết nối AI tạm gián đoạn (${investigation.llm_metadata.fallback_reason}). Hệ thống tự chuyển sang chế độ nội bộ để không ngắt quãng.`
+                            : `External AI unavailable (${investigation.llm_metadata.fallback_reason}). Switched to built-in inspection automatically.`}
                         </span>
                       </div>
                     ) : null}
@@ -373,43 +441,68 @@ export function InvestigationDrawer({
                         gap: 6,
                       }}
                     >
-                      <strong>{investigation.summary_vi}</strong>
-                      <div style={{ fontSize: 12.5 }}>
-                        <strong>Xử lý:</strong> {investigation.recommended_action_vi}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--brand-primary)", fontWeight: 500 }}>
-                        {investigation.approval_note_vi}
-                      </div>
+                      {(() => {
+                        const invCopy = trInvestigationCopy(investigation, locale);
+                        return (
+                          <>
+                            <strong>{invCopy.summary}</strong>
+                            <div style={{ fontSize: 12.5 }}>
+                              <strong>{vi ? "Xử lý:" : "Action:"}</strong> {invCopy.action}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: "var(--brand-primary)",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {invCopy.approvalNote}
+                            </div>
+                          </>
+                        );
+                      })()}
 
                       {investigation.double_charge_breakdown ? (
-                        <div className="rg-attention-box is-danger" style={{ marginTop: 4, fontSize: 12 }}>
+                        <div
+                          className="rg-attention-box is-danger"
+                          style={{ marginTop: 4, fontSize: 12 }}
+                        >
                           <strong style={{ color: "var(--prio-p0-fg)" }}>
-                            CHÚ Ý · Tách rõ hoàn tiền giao dịch trừ trùng (Double Charge):
+                            {vi
+                              ? "CHÚ Ý · Tách rõ hoàn tiền giao dịch trừ trùng (Double Charge):"
+                              : "ATTENTION · Duplicate Capture Refund Split:"}
                           </strong>
                           <div style={{ marginTop: 3 }}>
-                            Hoàn đủ cho khách:{" "}
+                            {vi ? "Hoàn đủ cho khách:" : "Customer refund:"}{" "}
                             <strong className="mono">
                               {formatVnd(
                                 investigation.double_charge_breakdown.customer_refund_gross_vnd,
+                                locale,
                               )}
                             </strong>{" "}
-                            · Net shop giữ thừa:{" "}
+                            · {vi ? "Net shop giữ thừa:" : "Store net over-collected:"}{" "}
                             <strong className="mono">
                               {formatVnd(
                                 investigation.double_charge_breakdown
                                   .merchant_net_overcollected_vnd,
+                                locale,
                               )}
                             </strong>{" "}
-                            · Phí cổng lần trừ trùng (đòi{" "}
-                            {investigation.double_charge_breakdown.provider_code}):{" "}
+                            ·{" "}
+                            {vi
+                              ? `Phí cổng lần trừ trùng (đòi ${investigation.double_charge_breakdown.provider_code}):`
+                              : `Duplicate gateway fee (${investigation.double_charge_breakdown.provider_code}):`}{" "}
                             <strong className="mono">
                               {formatVnd(
                                 investigation.double_charge_breakdown.duplicate_gateway_fee_vnd,
+                                locale,
                               )}
                             </strong>
                           </div>
                           <div style={{ color: "var(--fg-secondary)", marginTop: 2 }}>
-                            {investigation.double_charge_breakdown.fee_responsibility_note_vi}
+                            {cleanDash(
+                              investigation.double_charge_breakdown.fee_responsibility_note_vi,
+                            )}
                           </div>
                         </div>
                       ) : null}
@@ -434,88 +527,74 @@ export function InvestigationDrawer({
                             }}
                           >
                             <strong>
-                              Đề xuất khớp mờ (Unclear Match):{" "}
+                              {vi ? "Đề xuất khớp mờ (Unclear Match):" : "Proposed Unclear Match:"}{" "}
                               <code translate="no">
                                 {investigation.unclear_match_decision.selected_statement_line_id}
                               </code>
                             </strong>
                             <span className="meta-tag">
-                              Tin cậy{" "}
-                              {Math.round(investigation.unclear_match_decision.confidence * 100)}% ·
-                              Chờ con người xác nhận
+                              {vi ? "Tin cậy" : "Confidence"}{" "}
+                              {Math.round(investigation.unclear_match_decision.confidence * 100)}% ·{" "}
+                              {vi ? "Chờ con người xác nhận" : "Human review required"}
                             </span>
                           </div>
                           <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
-                            <li>{investigation.unclear_match_decision.evidence_amount_vi}</li>
-                            <li>{investigation.unclear_match_decision.evidence_time_vi}</li>
-                            <li>{investigation.unclear_match_decision.evidence_sender_vi}</li>
+                            <li>{cleanDash(investigation.unclear_match_decision.evidence_amount_vi)}</li>
+                            <li>{cleanDash(investigation.unclear_match_decision.evidence_time_vi)}</li>
+                            <li>{cleanDash(investigation.unclear_match_decision.evidence_sender_vi)}</li>
                           </ul>
                         </div>
                       ) : null}
 
-                      {investigation.second_opinion ? (
+                      {investigation.second_opinion &&
+                      investigation.second_opinion.escalate_to_human ? (
                         <div
                           style={{
                             marginTop: 4,
                             padding: "6px 10px",
                             borderRadius: 6,
-                            border: investigation.second_opinion.escalate_to_human
-                              ? "1px solid var(--prio-p1-fg)"
-                              : "1px solid var(--border-subtle)",
+                            border: "1px solid var(--prio-p1-fg)",
                             background: "var(--bg-surface)",
                             fontSize: 12,
                           }}
                         >
-                          {investigation.second_opinion.escalate_to_human ? (
-                            <>
-                              <strong style={{ color: "var(--prio-p1-fg)" }}>
-                                Ý kiến thứ hai AI không đồng ý Python — Chuyển người xử lý
-                                (Escalated):
-                              </strong>{" "}
-                              Python: <code>{investigation.second_opinion.python_root_cause}</code>{" "}
-                              vs. AI:{" "}
-                              <code>{investigation.second_opinion.ai_proposed_root_cause}</code> —{" "}
-                              {investigation.second_opinion.disagreement_reason_vi}
-                            </>
-                          ) : investigation.second_opinion.opinion_status === "NOT_EVALUATED" ||
-                            investigation.second_opinion.agrees_with_python === null ? (
-                            <span style={{ color: "var(--fg-muted)" }}>
-                              <strong>Ý kiến thứ hai (Second Opinion):</strong>{" "}
-                              {investigation.second_opinion.disagreement_reason_vi ||
-                                "Chưa có ý kiến AI độc lập (đang chạy chế độ nội bộ Python)."}
-                            </span>
-                          ) : (
-                            <span style={{ color: "var(--fg-secondary)" }}>
-                              <strong>Ý kiến thứ hai (Second Opinion):</strong> AI đồng thuận với
-                              Python Engine (<code>{investigation.second_opinion.python_root_cause}</code>
-                              ).
-                            </span>
-                          )}
+                          <strong style={{ color: "var(--prio-p1-fg)" }}>
+                            {vi
+                              ? "Đối chiếu chéo phát hiện khác biệt · Chuyển người kiểm tra:"
+                              : "Cross-check disagreement · Escalated for human review:"}
+                          </strong>{" "}
+                          {vi ? "Sổ chuẩn:" : "Core rule:"}{" "}
+                          <code>{investigation.second_opinion.python_root_cause}</code> vs. AI:{" "}
+                          <code>{investigation.second_opinion.ai_proposed_root_cause}</code> ·{" "}
+                          {cleanDash(investigation.second_opinion.disagreement_reason_vi)}
                         </div>
                       ) : null}
 
                       {investigation.guardrail_checks &&
-                      investigation.guardrail_checks.length > 0 ? (
+                      investigation.guardrail_checks.some((g) => g.status === "intervened") ? (
                         <div className="guardrail-pills" style={{ marginTop: 4 }}>
-                          {investigation.guardrail_checks.map((g) => (
-                            <span
-                              key={g.id}
-                              className={`guardrail-pill${g.status === "intervened" ? " rg-guardrail-alert-pill" : ""}`}
-                              title={g.detail_vi}
-                            >
-                              <ShieldCheck size={12} aria-hidden="true" />
-                              {g.id}: {g.name_vi} ·{" "}
-                              {g.status === "intervened" ? "Đã bắt lỗi AI" : "Đạt"}
-                            </span>
-                          ))}
+                          {investigation.guardrail_checks
+                            .filter((g) => g.status === "intervened")
+                            .map((g) => (
+                              <span
+                                key={g.id}
+                                className="guardrail-pill rg-guardrail-alert-pill"
+                                title={g.detail_vi}
+                              >
+                                <ShieldCheck size={12} aria-hidden="true" />
+                                {g.id}: {trGuardrailName(g.id, g.name_vi, locale)}
+                              </span>
+                            ))}
                         </div>
                       ) : null}
 
                       <details style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
                         <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-                          Chi tiết đối chiếu chứng từ
+                          {vi ? "Chi tiết đối chiếu chứng từ" : "Detailed record evidence"}
                         </summary>
-                        <p style={{ margin: "6px 0 0" }}>{investigation.explanation_vi}</p>
+                        <p style={{ margin: "6px 0 0" }}>
+                          {trInvestigationCopy(investigation, locale).explanation}
+                        </p>
                       </details>
 
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingTop: 2 }}>
@@ -546,7 +625,11 @@ export function InvestigationDrawer({
                         flexWrap: "wrap",
                       }}
                     >
-                      <div className="seg-tabs" role="tablist" aria-label="Kết quả điều tra Agent">
+                      <div
+                        className="seg-tabs"
+                        role="tablist"
+                        aria-label={vi ? "Kết quả điều tra Agent" : "Agent investigation artifacts"}
+                      >
                         <button
                           type="button"
                           role="tab"
@@ -554,7 +637,9 @@ export function InvestigationDrawer({
                           className={`seg-tab${activeArtifactTab === "trace" ? " is-active" : ""}`}
                           onClick={() => setActiveArtifactTab("trace")}
                         >
-                          Hồ sơ đã tra ({investigation.tool_trace.length})
+                          {vi
+                            ? `Hồ sơ đã tra (${investigation.tool_trace.length})`
+                            : `Tool Trace (${investigation.tool_trace.length})`}
                         </button>
                         {investigation.claim_draft_vi ? (
                           <button
@@ -564,7 +649,7 @@ export function InvestigationDrawer({
                             className={`seg-tab${activeArtifactTab === "draft" ? " is-active" : ""}`}
                             onClick={() => setActiveArtifactTab("draft")}
                           >
-                            Thư gửi đối tác
+                            {vi ? "Thư gửi đối tác" : "Partner Claim Draft"}
                           </button>
                         ) : null}
                       </div>
@@ -577,18 +662,20 @@ export function InvestigationDrawer({
                             void navigator.clipboard?.writeText(investigation.claim_draft_vi);
                             setFeedback({
                               kind: "success",
-                              text: "Đã sao chép biên bản.",
+                              text: vi ? "Đã sao chép biên bản." : "Copied claim draft.",
                             });
                           }}
                         >
                           <Copy size={12} aria-hidden="true" />
-                          Sao chép
+                          {vi ? "Sao chép" : "Copy"}
                         </button>
                       ) : null}
                     </div>
 
                     {activeArtifactTab === "draft" && investigation.claim_draft_vi ? (
-                      <pre className="code-box">{investigation.claim_draft_vi}</pre>
+                      <pre className="code-box">
+                        {trInvestigationCopy(investigation, locale).claimDraft}
+                      </pre>
                     ) : (
                       <div className="trace-list">
                         {investigation.tool_trace.map((step) => {
@@ -598,9 +685,17 @@ export function InvestigationDrawer({
                               <button
                                 type="button"
                                 className="trace-summary-btn"
+                                aria-expanded={isOpen}
                                 onClick={() => setExpandedStep(isOpen ? null : step.step)}
                               >
-                                <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                                <span
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 7,
+                                    minWidth: 0,
+                                  }}
+                                >
                                   {isOpen ? (
                                     <ChevronDown size={14} aria-hidden="true" />
                                   ) : (
@@ -617,12 +712,21 @@ export function InvestigationDrawer({
                                       whiteSpace: "nowrap",
                                     }}
                                   >
-                                    {step.summary}
+                                    {trToolStepSummary(
+                                      step.tool_name,
+                                      step.summary,
+                                      step.cited_records,
+                                      locale,
+                                    )}
                                   </span>
                                 </span>
                                 <span
                                   className="mono"
-                                  style={{ fontSize: 11, color: "var(--brand-primary)", flexShrink: 0 }}
+                                  style={{
+                                    fontSize: 11,
+                                    color: "var(--brand-primary)",
+                                    flexShrink: 0,
+                                  }}
                                   translate="no"
                                 >
                                   {step.duration_ms}ms

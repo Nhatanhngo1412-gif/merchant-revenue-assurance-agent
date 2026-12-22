@@ -9,6 +9,7 @@ import { useMerchantWorkspace } from "../hooks";
 
 export function InsightsPage() {
   const { locale, t } = useI18n();
+  const vi = locale === "vi";
   const { session } = useSession();
   const { bottomTab, setBottomTab } = useWorkbench();
   const workspaceQuery = useMerchantWorkspace(session.merchantId, {});
@@ -25,38 +26,42 @@ export function InsightsPage() {
         </div>
         <Link to="/" className="btn btn-sm btn-has-icon">
           <ArrowLeft size={13} aria-hidden="true" />
-          Về Đối soát
+          {vi ? "Về Đối soát" : "Back to Reconciliation"}
         </Link>
       </div>
 
       {ws ? (
         <>
-          <section className="summary-strip" aria-label="Tổng quan hiệu quả kênh bán">
+          <section
+            className="summary-strip"
+            aria-label={vi ? "Tổng quan hiệu quả kênh bán" : "Channel performance overview"}
+          >
             <div className="summary-cell">
-              <div className="summary-label">Tỷ lệ khớp</div>
+              <div className="summary-label">{vi ? "Tỷ lệ khớp" : "Match Rate"}</div>
               <div className="summary-value tabular">{ws.kpis.match_rate_pct}%</div>
-              <div className="summary-meta">
-                {ws.kpis.matched_orders}/{ws.kpis.total_orders} đơn ổn định
+              <div className="summary-meta tabular">
+                {ws.kpis.matched_orders}/{ws.kpis.total_orders} {vi ? "đơn" : "orders"}
               </div>
             </div>
             <div className="summary-cell">
-              <div className="summary-label">Phí thực tế TB</div>
+              <div className="summary-label">{vi ? "Phí thực tế TB" : "Avg Effective Fee"}</div>
               <div className="summary-value tabular">{ws.kpis.effective_fee_pct ?? "0.00"}%</div>
-              <div className="summary-meta">
-                Khấu trừ {formatVnd(ws.kpis.total_deductions_vnd ?? 0, locale)}
+              <div className="summary-meta mono">
+                {formatVnd(ws.kpis.total_deductions_vnd ?? 0, locale)}
               </div>
             </div>
             <div className="summary-cell">
-              <div className="summary-label">Tốc độ tiền về</div>
+              <div className="summary-label">{vi ? "Tốc độ tiền về" : "Payout Speed"}</div>
               <div className="summary-value tabular">
                 {ws.kpis.avg_settlement_days !== null && ws.kpis.avg_settlement_days !== undefined
-                  ? `${ws.kpis.avg_settlement_days} ngày`
-                  : "—"}
+                  ? vi
+                    ? `${ws.kpis.avg_settlement_days} ngày`
+                    : `${ws.kpis.avg_settlement_days} days`
+                  : "-"}
               </div>
-              <div className="summary-meta">Trung bình trên 6 kênh bán</div>
             </div>
             <div className="summary-cell">
-              <div className="summary-label">Tiền đang lệch</div>
+              <div className="summary-label">{t("kpiOpenExposure")}</div>
               <div
                 className="summary-value mono"
                 style={{
@@ -68,7 +73,11 @@ export function InsightsPage() {
               >
                 {formatVnd(ws.kpis.open_exposure_abs_vnd, locale)}
               </div>
-              <div className="summary-meta">{ws.kpis.exception_orders} đơn cần xử lý</div>
+              <div className="summary-meta tabular">
+                {vi
+                  ? `${ws.kpis.exception_orders} đơn lệch`
+                  : `${ws.kpis.exception_orders} exceptions`}
+              </div>
             </div>
           </section>
 
@@ -82,7 +91,9 @@ export function InsightsPage() {
       ) : (
         <section className="section-block">
           <p style={{ margin: 0, color: "var(--fg-secondary)", fontSize: 13 }}>
-            Đang tải số liệu phân tích kênh cho cửa hàng {session.merchantId}…
+            {vi
+              ? `Đang tải số liệu phân tích kênh cho cửa hàng ${session.merchantId}…`
+              : `Loading channel analytics for store ${session.merchantId}…`}
           </p>
         </section>
       )}

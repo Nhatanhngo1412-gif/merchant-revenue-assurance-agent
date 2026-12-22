@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   /* VPBank Prosperity Financial Ledger — Light Mode (Default) */
   --bg-canvas: #f5f8f6;
   --bg-surface: #ffffff;
@@ -80,6 +81,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: #0a120f;
   --bg-surface: #111c17;
   --bg-subtle: #182620;

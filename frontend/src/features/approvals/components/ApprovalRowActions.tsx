@@ -1,5 +1,6 @@
 import { Check, CheckCheck, FileCheck2, XCircle } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../../providers/I18nProvider";
 import { ApprovalRecord } from "../types";
 
 interface ApprovalRowActionsProps {
@@ -17,6 +18,8 @@ export function ApprovalRowActions({
   onReject,
   onCloseCase,
 }: ApprovalRowActionsProps) {
+  const { locale } = useI18n();
+  const vi = locale === "vi";
   const [proofRef, setProofRef] = useState("");
   const [rejectNote, setRejectNote] = useState("");
   const [showRejectBox, setShowRejectBox] = useState(false);
@@ -25,7 +28,7 @@ export function ApprovalRowActions({
     return (
       <span className="prio-badge prio-P4">
         <FileCheck2 size={13} aria-hidden="true" />
-        Đã đóng ·{" "}
+        {vi ? "Đã đóng" : "Closed"} ·{" "}
         <code translate="no" style={{ fontSize: 11.5 }}>
           {item.closure_proof_ref}
         </code>
@@ -34,7 +37,11 @@ export function ApprovalRowActions({
   }
 
   if (item.status === "REJECTED") {
-    return <span className="prio-badge prio-P0">Đã từ chối: {item.reject_reason ?? "—"}</span>;
+    return (
+      <span className="prio-badge prio-P0">
+        {vi ? "Đã từ chối:" : "Rejected:"} {item.reject_reason ?? "-"}
+      </span>
+    );
   }
 
   if (item.status === "APPROVED") {
@@ -48,8 +55,8 @@ export function ApprovalRowActions({
           spellCheck={false}
           value={proofRef}
           onChange={(e) => setProofRef(e.target.value)}
-          placeholder="Mã chứng từ (BNK-REF)…"
-          aria-label="Mã chứng từ đóng hồ sơ"
+          placeholder={vi ? "Mã chứng từ (BNK-REF)…" : "Proof ref (BNK-REF)…"}
+          aria-label={vi ? "Mã chứng từ đóng hồ sơ" : "Closure proof reference"}
         />
         <button
           type="button"
@@ -57,7 +64,7 @@ export function ApprovalRowActions({
           disabled={isBusy}
           onClick={() => onCloseCase(item.approval_id, proofRef)}
         >
-          Đóng hồ sơ
+          {vi ? "Đóng hồ sơ" : "Close Case"}
         </button>
       </div>
     );
@@ -75,12 +82,12 @@ export function ApprovalRowActions({
           {item.status === "PENDING" ? (
             <>
               <Check size={13} aria-hidden="true" />
-              Kế toán duyệt (Bước 1)
+              {vi ? "Kế toán duyệt (Bước 1)" : "Approve Step 1 (Accountant)"}
             </>
           ) : (
             <>
               <CheckCheck size={13} aria-hidden="true" />
-              Chủ quán duyệt (Bước 2)
+              {vi ? "Chủ quán duyệt (Bước 2)" : "Approve Step 2 (Owner)"}
             </>
           )}
         </button>
@@ -92,7 +99,7 @@ export function ApprovalRowActions({
           onClick={() => setShowRejectBox((v) => !v)}
         >
           <XCircle size={13} aria-hidden="true" />
-          Từ chối
+          {vi ? "Từ chối" : "Reject"}
         </button>
       </div>
 
@@ -104,7 +111,8 @@ export function ApprovalRowActions({
             style={{ width: 180, height: 30 }}
             value={rejectNote}
             onChange={(e) => setRejectNote(e.target.value)}
-            placeholder="Nhập lý do từ chối…"
+            placeholder={vi ? "Nhập lý do từ chối…" : "Rejection reason…"}
+            aria-label={vi ? "Nhập lý do từ chối" : "Rejection reason"}
           />
           <button
             type="button"
@@ -112,7 +120,7 @@ export function ApprovalRowActions({
             disabled={isBusy}
             onClick={() => onReject(item.approval_id, rejectNote)}
           >
-            Xác nhận
+            {vi ? "Xác nhận" : "Confirm"}
           </button>
         </div>
       ) : null}

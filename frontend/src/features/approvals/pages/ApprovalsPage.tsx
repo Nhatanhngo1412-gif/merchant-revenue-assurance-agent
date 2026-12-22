@@ -5,26 +5,39 @@ import { ROLE_ACTORS, useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
+import { SortHeader } from "../../../shared/ui/SortHeader";
 import { ApprovalRowActions } from "../components/ApprovalRowActions";
 import { useApprovals, useCloseApprovalMutation, useDecideApprovalMutation } from "../hooks";
 
-const STATUS_LABEL_VI: Record<string, string> = {
-  PENDING: "Chờ duyệt",
-  AWAITING_SECOND_APPROVER: "Chờ chủ quán duyệt",
-  APPROVED: "Đã duyệt",
-  CLOSED: "Đã đóng",
-  REJECTED: "Đã từ chối",
+const STATUS_LABEL: Record<"vi" | "en", Record<string, string>> = {
+  vi: {
+    PENDING: "Chờ duyệt",
+    AWAITING_SECOND_APPROVER: "Chờ chủ quán duyệt",
+    APPROVED: "Đã duyệt",
+    CLOSED: "Đã đóng",
+    REJECTED: "Đã từ chối",
+  },
+  en: {
+    PENDING: "Pending",
+    AWAITING_SECOND_APPROVER: "Awaiting Store Owner",
+    APPROVED: "Approved",
+    CLOSED: "Closed",
+    REJECTED: "Rejected",
+  },
 };
 
 export function ApprovalsPage() {
   const { locale, t } = useI18n();
+  const vi = locale === "vi";
   const { session, switchRole } = useSession();
   const approvalsQuery = useApprovals(session.merchantId);
   const decideMutation = useDecideApprovalMutation(session.merchantId);
   const closeMutation = useCloseApprovalMutation(session.merchantId);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [sortDir, setSortDir] = useState<"ascending" | "descending">("descending");
 
-  const items = approvalsQuery.data?.approvals ?? [];
+  const rawItems = approvalsQuery.data?.approvals ?? [];
+  const items = sortDir === "descending" ? rawItems : [...rawItems].reverse();
 
   const handleApprove = async (approvalId: string) => {
     setNotice(null);
@@ -33,15 +46,21 @@ export function ApprovalsPage() {
         merchantId: session.merchantId,
         approvalId,
         decision: "approve",
-        note: `Phê duyệt bởi ${session.actorName}`,
+        note: vi ? `Phê duyệt bởi ${session.actorName}` : `Approved by ${session.actorName}`,
       });
       setNotice({
         kind: "success",
-        text: `Đã cập nhật phiếu ${res.approval.approval_id} → ${STATUS_LABEL_VI[res.approval.status] ?? res.approval.status}.`,
+        text: vi
+          ? `Đã cập nhật phiếu ${res.approval.approval_id} → ${STATUS_LABEL.vi[res.approval.status] ?? res.approval.status}.`
+          : `Updated ticket ${res.approval.approval_id} → ${STATUS_LABEL.en[res.approval.status] ?? res.approval.status}.`,
       });
     } catch (err) {
       const msg =
-        err instanceof ApiClientError ? err.message : "Không thể phê duyệt hồ sơ.";
+        err instanceof ApiClientError
+          ? err.message
+          : vi
+            ? "Không thể phê duyệt hồ sơ."
+            : "Could not approve ticket.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -50,7 +69,12 @@ export function ApprovalsPage() {
     setNotice(null);
     const trimmedReason = reason.trim();
     if (!trimmedReason) {
-      setNotice({ kind: "error", text: "Vui lòng nhập lý do từ chối trước khi xác nhận." });
+      setNotice({
+        kind: "error",
+        text: vi
+          ? "Vui lòng nhập lý do từ chối trước khi xác nhận."
+          : "Please enter a rejection reason before confirming.",
+      });
       return;
     }
     try {
@@ -60,9 +84,17 @@ export function ApprovalsPage() {
         decision: "reject",
         note: trimmedReason,
       });
-      setNotice({ kind: "success", text: `Đã từ chối phiếu ${approvalId}.` });
+      setNotice({
+        kind: "success",
+        text: vi ? `Đã từ chối phiếu ${approvalId}.` : `Rejected ticket ${approvalId}.`,
+      });
     } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Lỗi từ chối hồ sơ.";
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : vi
+            ? "Lỗi từ chối hồ sơ."
+            : "Failed to reject ticket.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -73,7 +105,9 @@ export function ApprovalsPage() {
     if (!trimmedProof) {
       setNotice({
         kind: "error",
-        text: "Vui lòng nhập mã chứng từ thực tế (ví dụ: BNK-REF-001 hoặc UNC-2026) trước khi đóng hồ sơ.",
+        text: vi
+          ? "Vui lòng nhập mã chứng từ thực tế (ví dụ: BNK-REF-001 hoặc UNC-2026) trước khi đóng hồ sơ."
+          : "Please enter an external settlement reference (e.g. BNK-REF-001) before closing.",
       });
       return;
     }
@@ -85,10 +119,17 @@ export function ApprovalsPage() {
       });
       setNotice({
         kind: "success",
-        text: `Đã đóng hồ sơ ${approvalId} kèm mã chứng từ ${trimmedProof}.`,
+        text: vi
+          ? `Đã đóng hồ sơ ${approvalId} kèm mã chứng từ ${trimmedProof}.`
+          : `Closed ticket ${approvalId} with proof reference ${trimmedProof}.`,
       });
     } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Lỗi đóng hồ sơ.";
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : vi
+            ? "Lỗi đóng hồ sơ."
+            : "Failed to close ticket.";
       setNotice({ kind: "error", text: msg });
     }
   };
@@ -99,31 +140,36 @@ export function ApprovalsPage() {
         <div className="page-header-left">
           <h1 className="page-title">{t("approvalsTitle")}</h1>
           <span className="meta-tag">
-            <strong>{session.actorName}</strong> · {ROLE_ACTORS[session.role].labelVi}
+            <strong>{session.actorName}</strong> ·{" "}
+            {vi ? ROLE_ACTORS[session.role].labelVi : ROLE_ACTORS[session.role].labelEn}
           </span>
         </div>
 
-        <div className="seg-tabs" role="group" aria-label="Chuyển nhanh người ký duyệt">
+        <div
+          className="seg-tabs"
+          role="group"
+          aria-label={vi ? "Chuyển nhanh người ký duyệt" : "Quick signer switch"}
+        >
           <button
             type="button"
             className={`seg-tab${session.role === "merchant_accountant" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_accountant")}
           >
-            Kế toán (Người lập)
+            {vi ? "Kế toán (Người lập)" : "Accountant (Maker)"}
           </button>
           <button
             type="button"
             className={`seg-tab${session.role === "merchant_owner" ? " is-active" : ""}`}
             onClick={() => switchRole("merchant_owner")}
           >
-            Chủ quán (Người duyệt cuối)
+            {vi ? "Chủ quán (Người duyệt cuối)" : "Store Owner (Checker)"}
           </button>
         </div>
       </div>
 
       {notice ? (
         <div className={`banner ${notice.kind}`} role="alert">
-          <span>{notice.text}</span>
+          <span>{notice.text.replace(/\s*—\s*/g, " · ")}</span>
         </div>
       ) : null}
 
@@ -131,20 +177,26 @@ export function ApprovalsPage() {
         <div
           className="table-scroll"
           role="region"
-          aria-label="Hàng đợi phê duyệt Maker-Checker"
+          aria-label={vi ? "Hàng đợi phê duyệt Maker-Checker" : "Maker-Checker approval queue"}
           tabIndex={0}
         >
           <table className="ledger-table">
             <thead>
               <tr>
-                <th scope="col">Hồ sơ & Đơn</th>
-                <th scope="col">Đề xuất xử lý</th>
+                <SortHeader
+                  label={vi ? "Hồ sơ & Đơn" : "Ticket & Order"}
+                  direction={sortDir}
+                  onToggle={() =>
+                    setSortDir((d) => (d === "descending" ? "ascending" : "descending"))
+                  }
+                />
+                <th scope="col">{vi ? "Đề xuất xử lý" : "Proposed Action"}</th>
                 <th scope="col" className="num">
-                  Giá trị
+                  {vi ? "Giá trị" : "Amount"}
                 </th>
-                <th scope="col">Chữ ký</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col">Thao tác</th>
+                <th scope="col">{vi ? "Chữ ký" : "Sign-offs"}</th>
+                <th scope="col">{vi ? "Trạng thái" : "State"}</th>
+                <th scope="col">{vi ? "Thao tác" : "Actions"}</th>
               </tr>
             </thead>
             <tbody>
@@ -156,7 +208,11 @@ export function ApprovalsPage() {
                         <span className="mono" style={{ fontWeight: 600 }} translate="no">
                           {item.approval_id}
                         </span>
-                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-muted)" }} translate="no">
+                        <span
+                          className="mono"
+                          style={{ fontSize: 11.5, color: "var(--fg-muted)" }}
+                          translate="no"
+                        >
                           {item.order_id}
                         </span>
                       </div>
@@ -171,7 +227,7 @@ export function ApprovalsPage() {
                           />
                         </div>
                         <span style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                          {item.proposal.recommended_action}
+                          {item.proposal.recommended_action.replace(/\s*—\s*/g, " · ")}
                         </span>
                       </div>
                     </td>
@@ -180,15 +236,21 @@ export function ApprovalsPage() {
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
-                        <span>Bước 1: {item.approver_1 ?? "Chưa ký"}</span>
+                        <span>
+                          {vi ? "Bước 1:" : "Step 1:"}{" "}
+                          {item.approver_1 ?? (vi ? "Chưa ký" : "Unsigned")}
+                        </span>
                         {item.required_approvers >= 2 ? (
-                          <span>Bước 2: {item.approver_2 ?? "Chờ chủ quán"}</span>
+                          <span>
+                            {vi ? "Bước 2:" : "Step 2:"}{" "}
+                            {item.approver_2 ?? (vi ? "Chờ chủ quán" : "Awaiting Owner")}
+                          </span>
                         ) : null}
                       </div>
                     </td>
                     <td>
                       <span className="meta-tag">
-                        {STATUS_LABEL_VI[item.status] ?? item.status}
+                        {STATUS_LABEL[locale][item.status] ?? item.status}
                       </span>
                     </td>
                     <td>
@@ -210,23 +272,21 @@ export function ApprovalsPage() {
                         display: "flex",
                         flexDirection: "column",
                         alignItems: "center",
-                        gap: 8,
+                        gap: 10,
                         color: "var(--fg-secondary)",
                       }}
                     >
                       <span>
-                        Chưa có phiếu chờ duyệt nào cho cửa hàng{" "}
+                        {vi
+                          ? "Chưa có phiếu chờ duyệt cho "
+                          : "No pending approvals for "}
                         <strong className="mono" translate="no">
                           {session.merchantId}
                         </strong>
                         .
                       </span>
-                      <span style={{ fontSize: 12.5, color: "var(--fg-muted)" }}>
-                        Hãy tải bảng kê ở mục Đối soát, nhờ AI kiểm tra đơn lệch rồi bấm{" "}
-                        <strong>“Bước 4: Gửi người duyệt”</strong> để tạo phiếu mới.
-                      </span>
-                      <Link to="/" className="btn btn-sm btn-primary" style={{ marginTop: 4 }}>
-                        Về màn hình Đối soát
+                      <Link to="/" className="btn btn-sm btn-primary">
+                        {vi ? "Về Đối soát" : "Go to Reconciliation"}
                       </Link>
                     </div>
                   </td>
