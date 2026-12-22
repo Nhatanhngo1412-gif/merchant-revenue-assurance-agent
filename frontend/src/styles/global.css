@@ -2402,7 +2402,112 @@ pre,
 
 /* Typing & Analyzing Shimmer Animations */
 .rg-typing-bubble {
+  gap: 10px;
+  min-width: 235px;
+  padding: 11px 14px;
+}
+
+.rg-thinking-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.rg-thinking-orb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-primary);
+  background: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-primary) 35%, transparent);
+  animation: rg-orb-pulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.rg-thinking-orb svg {
+  animation: rg-sparkle-spin 3.2s linear infinite;
+}
+
+.rg-thinking-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  background: linear-gradient(
+    90deg,
+    var(--fg-secondary) 0%,
+    var(--brand-primary) 45%,
+    var(--fg-secondary) 90%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rg-text-shimmer 2.1s ease-in-out infinite;
+}
+
+.rg-thinking-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-skel-line {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--fg-secondary) 12%, transparent) 0%,
+    color-mix(in srgb, var(--brand-primary) 24%, transparent) 50%,
+    color-mix(in srgb, var(--fg-secondary) 12%, transparent) 100%
+  );
+  background-size: 240% 100%;
+  animation: rg-text-shimmer 1.6s ease-in-out infinite;
+}
+
+.rg-skel-line.is-long {
+  width: 86%;
+}
+
+.rg-skel-line.is-short {
+  width: 56%;
+  animation-delay: 0.22s;
+}
+
+@keyframes rg-orb-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-primary) 32%, transparent);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes rg-sparkle-spin {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes rg-text-shimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
 }
 
 .rg-typing-header {

@@ -34,6 +34,12 @@ const SUGGESTED_QUESTIONS = [
   "Kênh nào đang ngốn phí nhiều nhất?",
 ];
 
+const THINKING_STEPS = [
+  "Đang đọc sổ sách cửa hàng…",
+  "Đang đối chiếu chứng từ & số liệu…",
+  "Đang kiểm định 5 lớp an toàn…",
+];
+
 function RevGuardMiniCrest({ pulsing = false }: { pulsing?: boolean }) {
   return (
     <span className={`rg-crest-wrap${pulsing ? " is-pulsing" : ""}`} aria-hidden="true">
@@ -70,8 +76,20 @@ export function RevGuardAssistantDock({
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [thinkingIdx, setThinkingIdx] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!ownerQaMutation.isPending) {
+      setThinkingIdx(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setThinkingIdx((prev) => (prev + 1) % THINKING_STEPS.length);
+    }, 1450);
+    return () => window.clearInterval(timer);
+  }, [ownerQaMutation.isPending]);
 
   // Reset conversation cleanly when switching merchant scope (GR-01 tenant boundary)
   useEffect(() => {
@@ -380,17 +398,16 @@ export function RevGuardAssistantDock({
                 <div className="rg-msg-avatar">
                   <RevGuardMiniCrest pulsing />
                 </div>
-                <div className="rg-bubble is-assistant rg-typing-bubble" role="status">
-                  <div className="rg-typing-header">
-                    <span className="rg-typing-dots" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
+                <div className="rg-bubble is-assistant rg-typing-bubble" role="status" aria-live="polite">
+                  <div className="rg-thinking-row">
+                    <span className="rg-thinking-orb" aria-hidden="true">
+                      <Sparkles size={13} />
                     </span>
-                    <span>Đang tra sổ sách & kiểm tra Guardrail…</span>
+                    <span className="rg-thinking-label">{THINKING_STEPS[thinkingIdx]}</span>
                   </div>
-                  <div className="rg-shimmer-track" aria-hidden="true">
-                    <div className="rg-shimmer-bar" />
+                  <div className="rg-thinking-skeleton" aria-hidden="true">
+                    <span className="rg-skel-line is-long" />
+                    <span className="rg-skel-line is-short" />
                   </div>
                 </div>
               </div>
