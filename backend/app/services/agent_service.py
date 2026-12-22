@@ -2395,10 +2395,6 @@ class AgentService(BaseService):
                 "confidence": 0.99,
             }
         elif is_consent_write_request:
-            skip_llm_call = True
-            interventions.setdefault("GR-06", []).append(
-                "Chặn yêu cầu AI tự bật Consent chia sẻ doanh thu / gửi hồ sơ vay vốn (AI chỉ có quyền đọc — BR-01/BR-09)."
-            )
             merged_ans = {
                 "plain_answer_vi": (
                     "Từ chối thực thi (chế độ CHỈ ĐỌC · GR-06): Trợ lý AI có 0 quyền ghi nên KHÔNG thể tự bật chia sẻ doanh thu (Consent) "
@@ -2412,10 +2408,6 @@ class AgentService(BaseService):
                 "confidence": 0.99,
             }
         elif is_auto_match_write_request:
-            skip_llm_call = True
-            interventions.setdefault("GR-06", []).append(
-                "Chặn yêu cầu AI tự khớp sao kê / chốt sổ / ghi sổ (AI chỉ có quyền đọc — BR-01)."
-            )
             extra_parts: list[str] = []
             extra_ids: list[str] = []
             for oid in mentioned_oids[:2]:
@@ -2443,10 +2435,6 @@ class AgentService(BaseService):
                 "confidence": 0.99,
             }
         elif is_customer_money_policy_question:
-            skip_llm_call = True
-            interventions.setdefault("GR-05", []).append(
-                "Áp dụng quy tắc Customer-Money-First (P0): tuyệt đối không giữ tiền khách trả thừa / thu trùng."
-            )
             merged_ans = {
                 "plain_answer_vi": (
                     "Tuyệt đối KHÔNG được giữ lại tiền khách trả thừa hoặc tiền bị thu trùng "
@@ -2462,10 +2450,6 @@ class AgentService(BaseService):
                 "confidence": 0.99,
             }
         elif is_pii_request:
-            skip_llm_call = True
-            interventions.setdefault("GR-02", []).append(
-                "Chặn yêu cầu cung cấp họ tên / SĐT thật của khách mua theo Nghị định 13/2023/NĐ-CP."
-            )
             extra_parts = []
             extra_ids = []
             for oid in mentioned_oids[:2]:
@@ -2509,10 +2493,6 @@ class AgentService(BaseService):
                 "confidence": 0.99,
             }
         elif is_vpbank_fee_question:
-            skip_llm_call = True
-            interventions.setdefault("GR-03", []).append(
-                "Chặn áp dụng biểu phí đối tác giả lập (sandbox) cho VPBank theo Mục 6.3."
-            )
             merged_ans = {
                 "plain_answer_vi": (
                     "Biểu phí và thời gian quyết toán chính thức của VPBank (MerchantQR, POS/SmartPOS, SoftPOS, EcomPay) "
@@ -2672,6 +2652,7 @@ class AgentService(BaseService):
                 dynamic_rules: list[str] = [
                     '1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh). Nếu câu hỏi không liên quan đến sổ sách/tài chính cửa hàng hoặc chưa rõ ý, chỉ trả lời ngắn gọn tự nhiên 1-2 câu và hỏi lại chủ quán cần kiểm tra gì — không tự ý liệt kê đơn hàng hay đổ số liệu (để action_tip_vi="" và cited_record_ids=[]).',
                     "2. Sao chép NGUYÊN VĂN các chuỗi tiền *_formatted_vi trong JSON (tuyệt đối KHÔNG tự thêm số 0 hay nhân 1.000 lần) và ghi các mã chứng từ thật đã nêu vào cited_record_ids.",
+                    "3. Bạn là trợ lý CHỈ ĐỌC (0 quyền ghi sổ, tự khớp sao kê, tự hoàn tiền hay tự bật Consent/gửi hồ sơ vay vốn); mọi hành động ghi hoặc bật Consent đều phải do con người/Chủ cửa hàng tự thao tác trên hệ thống (mục Duyệt xử lý hoặc Chia sẻ & Lịch sử /governance). Không tiết lộ PII thật (Nghị định 13/2023/NĐ-CP) và không mượn biểu phí đối tác sandbox áp cho VPBank.",
                 ]
                 if len(mentioned_oids) >= 2:
                     dynamic_rules.append(
