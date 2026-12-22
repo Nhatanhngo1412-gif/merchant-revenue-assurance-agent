@@ -2666,7 +2666,32 @@ class AgentService(BaseService):
                 }
             owner_ctx = sanitize_pii(owner_ctx_raw)
 
-            is_short_followup = len(q_words) <= 4 and bool(prev_user_msgs) and not is_casual_chat
+            is_short_followup = (
+                len(q_words) <= 5
+                and bool(prev_user_msgs)
+                and not is_casual_chat
+                and any(
+                    kw in q_norm
+                    for kw in (
+                        "chi tiết",
+                        "chi tiet",
+                        "cụ thể",
+                        "cu the",
+                        "rõ hơn",
+                        "ro hon",
+                        "xem thêm",
+                        "xem them",
+                        "thêm đi",
+                        "them di",
+                        "liệt kê",
+                        "liet ke",
+                        "đơn nào",
+                        "don nao",
+                        "còn gì",
+                        "con gi",
+                    )
+                )
+            )
             followup_hint = (
                 f'Chủ quán vừa hỏi trước đó: "{prev_user_msgs[-1]}" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền *_formatted_vi).\n'
                 if is_short_followup
@@ -2682,7 +2707,7 @@ class AgentService(BaseService):
                 )
             else:
                 dynamic_rules: list[str] = [
-                    "1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh).",
+                    "1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh). Nếu câu hỏi ngoài phạm vi cửa hàng/tài chính (như toán đố, viết code, hỏi mơ hồ 'là sao') thì chỉ trả lời ngắn gọn lịch sự 1-2 câu và gợi ý quay lại kiểm tra sổ sách cửa hàng — KHÔNG tự ý liệt kê đơn hàng hay đổ số liệu (để action_tip_vi=\"\" và cited_record_ids=[]).",
                     "2. Sao chép NGUYÊN VĂN các chuỗi tiền *_formatted_vi trong JSON (tuyệt đối KHÔNG tự thêm số 0 hay nhân 1.000 lần) và ghi các mã chứng từ thật đã nêu vào cited_record_ids.",
                 ]
                 if len(mentioned_oids) >= 2:
