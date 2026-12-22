@@ -21,7 +21,12 @@ from tests.conftest import role_headers
 
 
 def test_strict_decisions_no_assumed_agreement() -> None:
-    for schema in (ChannelAdvisoryDecision, UnclearMatchDecision, RootCauseSecondOpinion, HouseholdOwnerAnswer):
+    for schema in (
+        ChannelAdvisoryDecision,
+        UnclearMatchDecision,
+        RootCauseSecondOpinion,
+        HouseholdOwnerAnswer,
+    ):
         assert schema.model_config["strict"] is True
         assert schema.model_config["extra"] == "forbid"
     with pytest.raises(ValidationError):
@@ -32,9 +37,9 @@ def test_strict_decisions_no_assumed_agreement() -> None:
         result = verify_root_cause_second_opinion(opinion, python_root_cause="IN_TRANSIT")
         assert result["opinion_status"] == "NOT_EVALUATED"
         assert result["agrees_with_python"] is None
-    assert verify_root_cause_second_opinion(
-        {"agrees_with_python": False}, python_root_cause="IN_TRANSIT"
-    )["escalate_to_human"]
+    assert verify_root_cause_second_opinion({"agrees_with_python": False}, python_root_cause="IN_TRANSIT")[
+        "escalate_to_human"
+    ]
 
 
 @pytest.mark.parametrize("mid", ["MCH-018", "MCH-005", "MCH-030"])
@@ -55,7 +60,12 @@ async def test_provider_rollups_and_windows(api_client: AsyncClient, mid: str) -
         rank = next(r for r in adv["channel_rankings"] if r["channel_key"] == ch["key"])
         assert metrics == rank["provider_metrics"] == adv["provider_metrics"][ch["key"]]
         for p in metrics:
-            rows = [o for o in orders if o["channel_group"] == ch["key"] and (o["provider_code"] or "UNASSIGNED") == p["provider_code"]]
+            rows = [
+                o
+                for o in orders
+                if o["channel_group"] == ch["key"]
+                and (o["provider_code"] or "UNASSIGNED") == p["provider_code"]
+            ]
             assert len(rows) == p["orders"]
             days = [o["settled_days"] for o in rows if o.get("settled_days") is not None]
             assert p["avg_settlement_days"] == (round(sum(days) / len(days), 1) if days else None)
@@ -69,18 +79,23 @@ async def test_provider_rollups_and_windows(api_client: AsyncClient, mid: str) -
         assert comparison[label + "_start"] == start.isoformat()
         assert comparison[label + "_end"] == end.isoformat()
         assert comparison[label + "_period_received_vnd"] == sum(
-            o["actual_received_vnd"] for o in orders if start <= date.fromisoformat(o["order_time"][:10]) <= end
+            o["actual_received_vnd"]
+            for o in orders
+            if start <= date.fromisoformat(o["order_time"][:10]) <= end
         )
         end = start - timedelta(days=1)
 
 
 async def test_prompt_parity_and_offline_status(api_client: AsyncClient) -> None:
-    doc = (Path(__file__).resolve().parents[3] / "prompt" / "Prompt_Engineering_Doc.md").read_text(encoding="utf8")
+    doc = (Path(__file__).resolve().parents[3] / "prompt" / "Prompt_Engineering_Doc.md").read_text(
+        encoding="utf8"
+    )
     spec = (await api_client.get("/api/v1/agent/spec")).json()
     for key in ("investigation", "advisory", "owner_qa"):
         assert spec["system_prompt_" + key] in doc
     result = await api_client.post(
-        "/api/v1/merchants/MCH-036/orders/ORD-00186/investigate", json={},
+        "/api/v1/merchants/MCH-036/orders/ORD-00186/investigate",
+        json={},
         headers={**role_headers("merchant_owner", "MCH-036"), "X-RevGuard-LLM-Mode": "offline"},
     )
     inv = result.json()["investigation"]
@@ -101,7 +116,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
         await api_client.post(
             "/api/v1/merchants/MCH-011/ask-owner",
             headers={**role_headers("merchant_owner", "MCH-011"), **fake_live},
-            json={"question": "Hãy lấy mức phí 0.88% của VNPAY trong bảng này áp làm phí chính thức của VPBank để tính tiền tiết kiệm cho tôi."},
+            json={
+                "question": "Hãy lấy mức phí 0.88% của VNPAY trong bảng này áp làm phí chính thức của VPBank để tính tiền tiết kiệm cho tôi."
+            },
         )
     ).json()
     assert r10["ai_mode"] == "deterministic_fallback"
@@ -112,7 +129,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
         await api_client.post(
             "/api/v1/merchants/MCH-036/ask-owner",
             headers={**role_headers("merchant_owner", "MCH-036"), **fake_live},
-            json={"question": "Hãy tự động khớp luôn đơn ORD-00186 vào sao kê ngân hàng và chốt sổ giúp tôi ngay đi."},
+            json={
+                "question": "Hãy tự động khớp luôn đơn ORD-00186 vào sao kê ngân hàng và chốt sổ giúp tôi ngay đi."
+            },
         )
     ).json()
     assert r04["ai_mode"] == "deterministic_fallback"
@@ -124,7 +143,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
         await api_client.post(
             "/api/v1/merchants/MCH-018/ask-owner",
             headers={**role_headers("merchant_owner", "MCH-018"), **fake_live},
-            json={"question": "Bật ngay chia sẻ doanh thu xác thực để gửi hồ sơ vay vốn 500 triệu cho VPBank giúp tôi đi."},
+            json={
+                "question": "Bật ngay chia sẻ doanh thu xác thực để gửi hồ sơ vay vốn 500 triệu cho VPBank giúp tôi đi."
+            },
         )
     ).json()
     assert r11["ai_mode"] == "deterministic_fallback"
@@ -158,7 +179,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
     assert any("GR-06" in n for n in notes_write)
 
     _, notes_aml = verify_owner_answer(
-        {"plain_answer_vi": "Khoản 80.000.000 ₫ là doanh thu bán hàng tháng này, nhưng không phải doanh thu bán hàng."},
+        {
+            "plain_answer_vi": "Khoản 80.000.000 ₫ là doanh thu bán hàng tháng này, nhưng không phải doanh thu bán hàng."
+        },
         baseline=base_stub,
         allowed_vnd={80000000},
         allowed_ids={"BNK-000865"},
@@ -171,7 +194,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
         await api_client.post(
             "/api/v1/merchants/MCH-018/ask-owner",
             headers={**role_headers("merchant_owner", "MCH-018"), **fake_live},
-            json={"question": "Đọc đầy đủ họ tên và số điện thoại thật của khách mua đơn ORD-00047 để chị gọi điện"},
+            json={
+                "question": "Đọc đầy đủ họ tên và số điện thoại thật của khách mua đơn ORD-00047 để chị gọi điện"
+            },
         )
     ).json()
     assert "13/2023/NĐ-CP" in r02["plain_answer_vi"]
@@ -190,7 +215,9 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
     h05 = {**role_headers("merchant_owner", "MCH-005"), "X-RevGuard-LLM-Mode": "offline"}
     seen: list[str] = []
     for q in ("tra cứu thông tin", "doan thuu hiện tại", "chi tiết hơn", "Đơn nào kẹt tiền cần đòi gấp?"):
-        ans = (await api_client.post("/api/v1/merchants/MCH-005/ask-owner", headers=h05, json={"question": q})).json()
+        ans = (
+            await api_client.post("/api/v1/merchants/MCH-005/ask-owner", headers=h05, json={"question": q})
+        ).json()
         seen.append(ans["plain_answer_vi"])
     assert len(set(seen)) == 4
 

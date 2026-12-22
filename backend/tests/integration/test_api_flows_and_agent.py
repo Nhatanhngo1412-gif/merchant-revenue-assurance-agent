@@ -829,13 +829,19 @@ async def test_round2_fixes_honest_channel_advice_unclear_match_second_opinion_o
 
     # 3. Honest shop-specific channel advice differs across MCH-018, MCH-005 (high fee), and MCH-030
     ws_18 = (
-        await api_client.get("/api/v1/merchants/MCH-018/workspace", headers=role_headers("merchant_accountant", "MCH-018"))
+        await api_client.get(
+            "/api/v1/merchants/MCH-018/workspace", headers=role_headers("merchant_accountant", "MCH-018")
+        )
     ).json()
     ws_05 = (
-        await api_client.get("/api/v1/merchants/MCH-005/workspace", headers=role_headers("merchant_accountant", "MCH-005"))
+        await api_client.get(
+            "/api/v1/merchants/MCH-005/workspace", headers=role_headers("merchant_accountant", "MCH-005")
+        )
     ).json()
     ws_30 = (
-        await api_client.get("/api/v1/merchants/MCH-030/workspace", headers=role_headers("merchant_accountant", "MCH-030"))
+        await api_client.get(
+            "/api/v1/merchants/MCH-030/workspace", headers=role_headers("merchant_accountant", "MCH-030")
+        )
     ).json()
     prods_18 = [r["product"] for r in ws_18["vpbank_fit"]]
     prods_05 = [r["product"] for r in ws_05["vpbank_fit"]]
@@ -980,7 +986,10 @@ async def test_round2_fixes_honest_channel_advice_unclear_match_second_opinion_o
         assert body_186["second_opinion"]["escalate_to_human"] is True
         if body_186["transfer_candidates"]:
             # Guardrail caught INVALID-BNK-999 and restored Python's valid candidate!
-            assert body_186["unclear_match_decision"]["selected_statement_line_id"] == body_186["transfer_candidates"][0]["statement_line_id"]
+            assert (
+                body_186["unclear_match_decision"]["selected_statement_line_id"]
+                == body_186["transfer_candidates"][0]["statement_line_id"]
+            )
             assert body_186["unclear_match_decision"]["requires_human_confirmation"] is True
 
         audits_36 = await api_client.get(

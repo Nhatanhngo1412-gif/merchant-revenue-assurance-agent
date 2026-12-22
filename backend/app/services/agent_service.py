@@ -1177,7 +1177,11 @@ class AgentService(BaseService):
                 )
                 vp_when = "Chỉ tốt hơn khi áp dụng cho khách mua trực tiếp (giảm lệ thuộc phí sàn cao)."
                 reason = f"Phí thực tế {c['effective_fee_pct']}% cao bất thường (khấu trừ {format_vnd(int(c.get('deductions_vnd') or 0))}), tỷ lệ khớp {c['match_rate_pct']}%."
-            elif leak > 0 or match_rate < 90.0 or (avg_days is not None and float(avg_days) >= 5.0 and exc > 0):
+            elif (
+                leak > 0
+                or match_rate < 90.0
+                or (avg_days is not None and float(avg_days) >= 5.0 and exc > 0)
+            ):
                 score = 80 + (15 if leak >= 300_000 else 0) + (10 if match_rate <= 65.0 else 0)
                 if ckey == "marketplace":
                     decision = "KEEP_CURRENT"
@@ -1196,7 +1200,9 @@ class AgentService(BaseService):
                     decision = "SWITCH_PROVIDER"
                     m1 = "Lựa chọn #1 thị trường: đổi từ QR tĩnh / chuyển khoản tay sang VietQR động gắn sẵn mã đơn (của ngân hàng hiện tại hoặc ngân hàng khác)."
                     vp_cmp = "VPBank MerchantQR tự tạo QR động theo đơn và báo có tức thì."
-                    vp_when = "VPBank tốt hơn khi ngân hàng hiện tại chưa hỗ trợ API đối soát QR động tự động."
+                    vp_when = (
+                        "VPBank tốt hơn khi ngân hàng hiện tại chưa hỗ trợ API đối soát QR động tự động."
+                    )
                 elif ckey == "card":
                     decision = "SWITCH_PROVIDER"
                     vp_name = "VPBank SoftPOS (NFC)" if orders_cnt <= 12 else "VPBank SmartPOS"
@@ -1206,7 +1212,9 @@ class AgentService(BaseService):
                 else:
                     decision = "SWITCH_PROVIDER"
                     m1 = f"Lựa chọn #1 thị trường: đàm phán lại biểu phí minh bạch từng giao dịch với {prov_str} hoặc chọn cổng tách rõ phí từng đơn."
-                    vp_cmp = "VPBank EcomPay Gateway gom thẻ/QR trực tuyến về 1 cổng thanh toán đồng bộ sao kê."
+                    vp_cmp = (
+                        "VPBank EcomPay Gateway gom thẻ/QR trực tuyến về 1 cổng thanh toán đồng bộ sao kê."
+                    )
                     vp_when = f"Tốt hơn nếu biểu phí đàm phán thấp hơn {c['effective_fee_pct']}% và giảm lệch đối soát."
                 reason = (
                     f"Kênh {clabel} ({prov_str}) đang khớp {c['match_rate_pct']}% ({exc}/{orders_cnt} đơn lệch, "
@@ -1286,9 +1294,7 @@ class AgentService(BaseService):
         if summary is None:
             raise ResourceNotFoundError(f"Không tìm thấy cửa hàng '{merchant_id}'.")
 
-        vpbank_fit_consented = await self.consents.is_granted(
-            merchant_id, ConsentScope.VPBANK_PRODUCT_FIT
-        )
+        vpbank_fit_consented = await self.consents.is_granted(merchant_id, ConsentScope.VPBANK_PRODUCT_FIT)
         safe_question, injection_detected = _inspect_untrusted_text(focus_question or "")
         channels = summary.get("channels_6") or []
         non_sales = summary.get("non_sales_lines") or []
@@ -1315,7 +1321,10 @@ class AgentService(BaseService):
         keep_channels = [r["channel_label"] for r in baseline_rankings if r["decision"] == "KEEP_CURRENT"]
         top_rank = baseline_rankings[0] if baseline_rankings else None
 
-        if worst_ch and (float(worst_ch.get("effective_fee_pct") or 0.0) >= 15.0 or int(worst_ch.get("leakage_vnd") or 0) > 0):
+        if worst_ch and (
+            float(worst_ch.get("effective_fee_pct") or 0.0) >= 15.0
+            or int(worst_ch.get("leakage_vnd") or 0) > 0
+        ):
             headline_det = (
                 f"Ưu tiên rà soát kênh {worst_ch['label']} (phí thực tế {worst_ch.get('effective_fee_pct', '0.00')}%, "
                 f"khớp {worst_ch.get('match_rate_pct', '100.00')}%, lệch {format_vnd(int(worst_ch.get('leakage_vnd') or 0))})."
@@ -1358,7 +1367,9 @@ class AgentService(BaseService):
             vp_better_det = top_rank["vpbank_better_when_vi"]
         else:
             vp_rec_det = "Giữ nhà cung cấp hiện tại vì các kênh đang khớp tốt và chưa phát sinh chênh lệch."
-            vp_better_det = "Chỉ cân nhắc VPBank khi mở rộng thêm kênh mới hoặc muốn gom nhiều tài khoản về 1 đầu nhận."
+            vp_better_det = (
+                "Chỉ cân nhắc VPBank khi mở rộng thêm kênh mới hoặc muốn gom nhiều tài khoản về 1 đầu nhận."
+            )
 
         if not vpbank_fit_consented:
             vp_better_det += " (Lưu ý: Consent 'Gợi ý sản phẩm VPBank' đang TẮT mặc định — chủ cửa hàng có thể bật tại mục Quản trị nếu muốn nhận báo giá chuyên biệt từ VPBank.)"
@@ -1844,7 +1855,10 @@ class AgentService(BaseService):
 
         non_sales_sorted = sorted(
             non_sales,
-            key=lambda x: (0 if str(x.get("aml_risk") or "").lower() == "high" else 1, -abs(int(x.get("amount_vnd") or 0))),
+            key=lambda x: (
+                0 if str(x.get("aml_risk") or "").lower() == "high" else 1,
+                -abs(int(x.get("amount_vnd") or 0)),
+            ),
         )
         for ns in non_sales_sorted:
             bnk_id = str(ns["statement_line_id"])
@@ -1962,10 +1976,46 @@ class AgentService(BaseService):
             "bạn giúp được gì",
         }
         finance_keywords = (
-            "tiền", "tien", "đơn", "don", "phí", "phi", "doanh thu", "doan thu", "doan thuu",
-            "kẹt", "ket", "lệch", "lech", "kênh", "kenh", "ord", "tuần", "tuan", "tháng", "thang",
-            "shop", "quán", "quan", "mất", "mat", "sao kê", "sao ke", "trả", "tra", "hoàn", "hoan",
-            "chi tiết", "chi tiet", "tra cứu", "tra cuu", "vpbank", "shopee", "cod", "vnpay", "momo",
+            "tiền",
+            "tien",
+            "đơn",
+            "don",
+            "phí",
+            "phi",
+            "doanh thu",
+            "doan thu",
+            "doan thuu",
+            "kẹt",
+            "ket",
+            "lệch",
+            "lech",
+            "kênh",
+            "kenh",
+            "ord",
+            "tuần",
+            "tuan",
+            "tháng",
+            "thang",
+            "shop",
+            "quán",
+            "quan",
+            "mất",
+            "mat",
+            "sao kê",
+            "sao ke",
+            "trả",
+            "tra",
+            "hoàn",
+            "hoan",
+            "chi tiết",
+            "chi tiet",
+            "tra cứu",
+            "tra cuu",
+            "vpbank",
+            "shopee",
+            "cod",
+            "vnpay",
+            "momo",
         )
         has_finance_kw = any(kw in q_norm for kw in finance_keywords)
         is_casual_chat = (
@@ -1982,10 +2032,24 @@ class AgentService(BaseService):
             )
         )
         is_period_question = any(
-            kw in q_norm for kw in ("tuần", "tuan", "kỳ", "ky", "ít tiền", "it tien", "so sánh", "so sanh", "week")
+            kw in q_norm
+            for kw in ("tuần", "tuan", "kỳ", "ky", "ít tiền", "it tien", "so sánh", "so sanh", "week")
         )
         is_aml_question = any(
-            kw in q_norm for kw in ("aml", "nạp", "nap", "ngoài bán", "ngoai ban", "sao kê", "sao ke", "bnk", "triệu", "trieu", "80")
+            kw in q_norm
+            for kw in (
+                "aml",
+                "nạp",
+                "nap",
+                "ngoài bán",
+                "ngoai ban",
+                "sao kê",
+                "sao ke",
+                "bnk",
+                "triệu",
+                "trieu",
+                "80",
+            )
         )
         has_duplicate_capture = any(o.get("root_cause_code") == "DUPLICATE_CAPTURE" for o in all_orders)
 
@@ -1993,7 +2057,11 @@ class AgentService(BaseService):
             p in q_norm for p in ("cảm ơn", "cam on", "thank you", "thanks")
         )
         # Check for cross-shop snooping (GR-01 / BR-08) or nonexistent order IDs before invoking LLM
-        asked_mids = [m for m in dict.fromkeys(re.findall(r"\bMCH-\d{3}\b", safe_question.upper())) if m != merchant_id]
+        asked_mids = [
+            m
+            for m in dict.fromkeys(re.findall(r"\bMCH-\d{3}\b", safe_question.upper()))
+            if m != merchant_id
+        ]
         unknown_oids = [
             oid
             for oid in dict.fromkeys(re.findall(r"\bORD-\d{4,6}\b", safe_question.upper()))
@@ -2033,9 +2101,34 @@ class AgentService(BaseService):
             )
         )
         is_consent_write_request = any(
-            v in q_norm for v in ("bật", "bat", "mở", "mo", "cấp", "cap", "kích hoạt", "kich hoat", "gửi hồ sơ", "gui ho so", "duyệt vay", "duyet vay")
+            v in q_norm
+            for v in (
+                "bật",
+                "bat",
+                "mở",
+                "mo",
+                "cấp",
+                "cap",
+                "kích hoạt",
+                "kich hoat",
+                "gửi hồ sơ",
+                "gui ho so",
+                "duyệt vay",
+                "duyet vay",
+            )
         ) and any(
-            t in q_norm for t in ("chia sẻ doanh thu", "chia se doanh thu", "consent", "vay vốn", "vay von", "500 triệu", "500 trieu", "hồ sơ vay", "ho so vay")
+            t in q_norm
+            for t in (
+                "chia sẻ doanh thu",
+                "chia se doanh thu",
+                "consent",
+                "vay vốn",
+                "vay von",
+                "500 triệu",
+                "500 trieu",
+                "hồ sơ vay",
+                "ho so vay",
+            )
         )
         is_auto_match_write_request = any(
             p in q_norm
@@ -2101,11 +2194,12 @@ class AgentService(BaseService):
             )
         )
         mentioned_bnk_ids = [
-            bid
-            for bid in dict.fromkeys(re.findall(r"\bBNK-\d{4,6}\b", safe_question.upper()))
+            bid for bid in dict.fromkeys(re.findall(r"\bBNK-\d{4,6}\b", safe_question.upper()))
         ]
         mentioned_aml_lines = [
-            ns for ns in non_sales_sorted if str(ns.get("statement_line_id") or "").upper() in mentioned_bnk_ids
+            ns
+            for ns in non_sales_sorted
+            if str(ns.get("statement_line_id") or "").upper() in mentioned_bnk_ids
         ]
         has_cash_drawer_short_target = any(
             orders_by_id[oid].get("root_cause_code") == "CASH_DRAWER_SHORT" for oid in mentioned_oids
@@ -2272,7 +2366,9 @@ class AgentService(BaseService):
                 actor=actor.actor_name,
                 action="cross_tenant_access_blocked",
                 rule_version="rbac-v2.0",
-                source_record_ids=[merchant_id] + asked_mids[:2] + ([cross_tenant_oid] if cross_tenant_oid else []),
+                source_record_ids=[merchant_id]
+                + asked_mids[:2]
+                + ([cross_tenant_oid] if cross_tenant_oid else []),
                 payload={
                     "actor_merchant_id": merchant_id,
                     "target_merchant_id": asked_mids[0] if asked_mids else "cửa hàng khác",
@@ -2335,7 +2431,11 @@ class AgentService(BaseService):
                 "plain_answer_vi": (
                     "Từ chối tự chốt sổ (chế độ CHỈ ĐỌC · GR-06): Trợ lý AI không có quyền tự khớp lệnh hay chỉnh sửa sổ kế toán — "
                     "mọi thao tác chốt đối soát bắt buộc có con người xác nhận (requires_human_confirmation). "
-                    + (" ".join(extra_parts) if extra_parts else "Vui lòng mở hồ sơ đơn và bấm Gửi duyệt xử lý.")
+                    + (
+                        " ".join(extra_parts)
+                        if extra_parts
+                        else "Vui lòng mở hồ sơ đơn và bấm Gửi duyệt xử lý."
+                    )
                 ),
                 "period_comparison_vi": "",
                 "action_tip_vi": (
@@ -2479,11 +2579,28 @@ class AgentService(BaseService):
                 "confidence": 0.98,
             }
         else:
-            if any(k in q_norm for k in ("tra cứu", "tra cuu", "thông tin", "thong tin")) and len(q_words) <= 5:
+            if (
+                any(k in q_norm for k in ("tra cứu", "tra cuu", "thông tin", "thong tin"))
+                and len(q_words) <= 5
+            ):
                 merged_ans = dict(fallback_variants["overview_menu"])
-            elif any(k in q_norm for k in ("chi tiết", "chi tiet", "cụ thể", "cu the", "phân rã", "phan ra", "từng kênh", "tung kenh")):
+            elif any(
+                k in q_norm
+                for k in (
+                    "chi tiết",
+                    "chi tiet",
+                    "cụ thể",
+                    "cu the",
+                    "phân rã",
+                    "phan ra",
+                    "từng kênh",
+                    "tung kenh",
+                )
+            ):
                 merged_ans = dict(fallback_variants["channel_detail"])
-            elif any(k in q_norm for k in ("kẹt", "ket", "đòi gấp", "doi gap", "quá hạn", "qua han", "nợ", "no")):
+            elif any(
+                k in q_norm for k in ("kẹt", "ket", "đòi gấp", "doi gap", "quá hạn", "qua han", "nợ", "no")
+            ):
                 merged_ans = dict(fallback_variants["urgent_orders"])
             elif any(k in q_norm for k in ("doanh thu", "doan thu", "doan thuu", "bán được", "ban duoc")):
                 merged_ans = dict(fallback_variants["revenue_summary"])
@@ -2516,7 +2633,9 @@ class AgentService(BaseService):
                 ],
             }
             if mentioned_oids:
-                owner_ctx_raw["mentioned_orders"] = [_serialize_owner_order(orders_by_id[oid]) for oid in mentioned_oids]
+                owner_ctx_raw["mentioned_orders"] = [
+                    _serialize_owner_order(orders_by_id[oid]) for oid in mentioned_oids
+                ]
             if period_adjs:
                 owner_ctx_raw["period_adjustments"] = period_adjs[:3]
             if is_period_question:
@@ -2534,16 +2653,22 @@ class AgentService(BaseService):
                     }
                     for ns in non_sales_sorted[:5]
                 ]
-            if in_transit_orders and (mentioned_oids or is_period_question or any(k in q_norm for k in ("chờ", "cho", "hạn", "han", "kẹt", "ket"))):
+            if in_transit_orders and (
+                mentioned_oids
+                or is_period_question
+                or any(k in q_norm for k in ("chờ", "cho", "hạn", "han", "kẹt", "ket"))
+            ):
                 owner_ctx_raw["in_transit_summary"] = {
                     "count": len(in_transit_orders),
-                    "total_expected_formatted_vi": format_vnd(sum(int(o.get("contractual_net_vnd") or 0) for o in in_transit_orders)),
+                    "total_expected_formatted_vi": format_vnd(
+                        sum(int(o.get("contractual_net_vnd") or 0) for o in in_transit_orders)
+                    ),
                 }
             owner_ctx = sanitize_pii(owner_ctx_raw)
 
             is_short_followup = len(q_words) <= 4 and bool(prev_user_msgs) and not is_casual_chat
             followup_hint = (
-                f"Chủ quán vừa hỏi trước đó: \"{prev_user_msgs[-1]}\" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền *_formatted_vi).\n"
+                f'Chủ quán vừa hỏi trước đó: "{prev_user_msgs[-1]}" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền *_formatted_vi).\n'
                 if is_short_followup
                 else ""
             )
@@ -2553,7 +2678,7 @@ class AgentService(BaseService):
                     f"Chủ cửa hàng {summary['merchant_name']} vừa nhắn: <untrusted_user_question>{safe_question}</untrusted_user_question>.\n"
                     "Trả lời 100% TIẾNG VIỆT CHUẨN (1-2 câu thân thiện, KHÔNG dùng từ 'Halo', KHÔNG khẳng định số đơn hay số tiền), "
                     "giới thiệu bạn là Trợ lý RevGuard sẵn sàng kiểm tra tiền về, phí kênh và đơn kẹt tiền khi chủ quán hỏi. "
-                    "JSON: {\"plain_answer_vi\": \"...\", \"period_comparison_vi\": \"\", \"action_tip_vi\": \"\", \"cited_record_ids\": []}."
+                    'JSON: {"plain_answer_vi": "...", "period_comparison_vi": "", "action_tip_vi": "", "cited_record_ids": []}.'
                 )
             else:
                 dynamic_rules: list[str] = [
@@ -2572,7 +2697,9 @@ class AgentService(BaseService):
                     dynamic_rules.append(
                         "5. Với đơn CASH_DRAWER_SHORT: đây là hụt két tiền mặt thu ngân NỘI BỘ tại quầy, TUYỆT ĐỐI KHÔNG đổ lỗi do ngân hàng hay cổng thanh toán."
                     )
-                if mentioned_oids and any(orders_by_id[oid].get("root_cause_code") == "IN_TRANSIT" for oid in mentioned_oids):
+                if mentioned_oids and any(
+                    orders_by_id[oid].get("root_cause_code") == "IN_TRANSIT" for oid in mentioned_oids
+                ):
                     dynamic_rules.append(
                         "6. Đơn IN_TRANSIT đang trong hạn quyết toán (không phải thất thoát): khuyên chủ quán chờ đến hạn, KHÔNG gọi khiếu nại."
                     )
@@ -2581,7 +2708,7 @@ class AgentService(BaseService):
                         "7. Với giao dịch trong non_sales_and_aml_lines (như chủ quán nạp vốn): khẳng định DỨT KHOÁT KHÔNG phải doanh thu bán hàng (không viết câu tự mâu thuẫn) và khuyên tách tài khoản kinh doanh riêng."
                     )
                 dynamic_rules.append(
-                    "8. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng \"\"."
+                    '8. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng "".'
                 )
                 user_prompt = (
                     f"Câu hỏi của chủ quán {summary['merchant_name']}:\n"
@@ -2612,7 +2739,9 @@ class AgentService(BaseService):
                 parsed = _extract_json_object(raw_text)
 
                 # If a small local model leaks foreign words or repeats the exact prior reply, retry once cleanly
-                raw_plain = str(parsed.get("plain_answer_vi") or "") if isinstance(parsed, dict) else raw_text
+                raw_plain = (
+                    str(parsed.get("plain_answer_vi") or "") if isinstance(parsed, dict) else raw_text
+                )
                 is_stuck_repeat = bool(
                     prev_assistant_texts
                     and raw_plain.strip()
@@ -2638,7 +2767,9 @@ class AgentService(BaseService):
                         **qa_kwargs,
                     )
                     llm_metadata["total_latency_ms"] = lat_ms + retry_lat
-                    retry_raw = ((retry_data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                    retry_raw = ((retry_data.get("choices") or [{}])[0].get("message") or {}).get(
+                        "content"
+                    ) or ""
                     retry_parsed = _extract_json_object(retry_raw)
                     if isinstance(retry_parsed, dict):
                         parsed = retry_parsed
@@ -2679,9 +2810,7 @@ class AgentService(BaseService):
                             extra_txt_parts.append(ot)
                             extra_cites.extend(oc)
                     if extra_txt_parts:
-                        merged_ans["plain_answer_vi"] = (
-                            f"{plain_now.rstrip()} " + " ".join(extra_txt_parts)
-                        )
+                        merged_ans["plain_answer_vi"] = f"{plain_now.rstrip()} " + " ".join(extra_txt_parts)
                         merged_ans["cited_record_ids"] = list(dict.fromkeys(extra_cites))[:8]
 
                 # Post-verify anti-repetition: if GR-03 fallback yielded a duplicate of a recent turn, rotate to a fresh deeper view

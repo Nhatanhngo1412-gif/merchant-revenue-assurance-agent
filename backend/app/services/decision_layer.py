@@ -40,9 +40,7 @@ _VND_PROSE_PATTERN = re.compile(
     r"(?<![A-Za-z0-9\-/])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:₫|vnđ|vnd|đ(?![A-Za-zÀ-ỹ0-9]))",
     flags=re.IGNORECASE,
 )
-_RECORD_ID_PATTERN = re.compile(
-    r"\b(?:ORD|CTR|PAY|TXN|STL|BNK|SHP|GL|JNL|TKT|REF)-[A-Z0-9\-]{2,16}\b"
-)
+_RECORD_ID_PATTERN = re.compile(r"\b(?:ORD|CTR|PAY|TXN|STL|BNK|SHP|GL|JNL|TKT|REF)-[A-Z0-9\-]{2,16}\b")
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 _FOREIGN_LEAK_RE = re.compile(
@@ -257,7 +255,13 @@ def verify_channel_rankings(
                 f"Chặn quyết định {raw_dec} cho kênh {base_item['channel_label']} có phí thực tế cao ({m_fee:.2f}%) — bắt buộc gắn REDUCE_OR_DROP."
             )
             raw_dec = "REDUCE_OR_DROP"
-        elif m_orders > 0 and m_fee < 3.0 and m_match >= 85.0 and m_leakage == 0 and raw_dec == "REDUCE_OR_DROP":
+        elif (
+            m_orders > 0
+            and m_fee < 3.0
+            and m_match >= 85.0
+            and m_leakage == 0
+            and raw_dec == "REDUCE_OR_DROP"
+        ):
             interventions.append(
                 f"Chặn quyết định vô lý REDUCE_OR_DROP cho kênh {base_item['channel_label']} đang ổn định (phí {m_fee:.2f}%, khớp {m_match:.1f}%, lệch 0 ₫) — đổi về KEEP_CURRENT."
             )
@@ -586,9 +590,7 @@ def verify_owner_answer(
     if isinstance(raw_cited, list):
         valid_cited = [str(x).strip() for x in raw_cited if str(x).strip() in allowed_ids]
         invalid_cited = [
-            str(x).strip()
-            for x in raw_cited
-            if str(x).strip() and str(x).strip() not in allowed_ids
+            str(x).strip() for x in raw_cited if str(x).strip() and str(x).strip() not in allowed_ids
         ]
         if invalid_cited:
             interventions.append(f"GR-04 loại bỏ mã không tồn tại: {', '.join(invalid_cited[:3])}.")

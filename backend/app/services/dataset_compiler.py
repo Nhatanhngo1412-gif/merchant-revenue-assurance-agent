@@ -1241,7 +1241,9 @@ class OfficialDatasetCompiler:
             cod_provs = ", ".join(cod.get("providers") or ["COD"])
             if cod_match <= 65.0 or cod_leak >= 300_000:
                 act = "DROP" if cod_match <= 65.0 else "CHANGE_PROVIDER"
-                act_lbl = "Giảm tỷ trọng hãng COD chậm" if act == "DROP" else "Đổi hãng COD / Chuyển trả trước"
+                act_lbl = (
+                    "Giảm tỷ trọng hãng COD chậm" if act == "DROP" else "Đổi hãng COD / Chuyển trả trước"
+                )
                 recs.append(
                     (
                         95,
@@ -1433,9 +1435,13 @@ class OfficialDatasetCompiler:
                         "providers": card.get("providers") or ["CASH"],
                         "product": f"Tối ưu nhận thẻ / chốt ca (So sánh: {vp_prod})",
                         "action_type": act,
-                        "action_label_vi": "Đổi thiết bị / ngân hàng acquirer" if card_exc > 0 else "Bổ sung thanh toán không tiền mặt",
+                        "action_label_vi": "Đổi thiết bị / ngân hàng acquirer"
+                        if card_exc > 0
+                        else "Bổ sung thanh toán không tiền mặt",
                         "is_market_first": True,
-                        "priority": "Cao" if (cb_by_ch.get("card", 0) > 0 or card_leak > 0) else "Trung bình",
+                        "priority": "Cao"
+                        if (cb_by_ch.get("card", 0) > 0 or card_leak > 0)
+                        else "Trung bình",
                         "market_best_vi": (
                             f"Kênh thẻ ({card_provs}: {card_orders} đơn, {card_exc} lệch, phí {card.get('effective_fee_pct', '0.00')}%) "
                             + (f"và tiền mặt ({cash_exc} ca hụt két) " if cash_exc > 0 else "")
@@ -1443,7 +1449,11 @@ class OfficialDatasetCompiler:
                         ),
                         "vpbank_closest_vi": (
                             f"{vp_prod} cho phép chốt ca tự động cuối ngày"
-                            + (" và không tốn chi phí mua máy POS riêng (chạm NFC trên điện thoại)." if use_softpos else " và in hóa đơn tại quầy.")
+                            + (
+                                " và không tốn chi phí mua máy POS riêng (chạm NFC trên điện thoại)."
+                                if use_softpos
+                                else " và in hóa đơn tại quầy."
+                            )
                         ),
                         "better_choice_condition_vi": (
                             "VPBank tốt hơn khi biểu phí thẻ nội địa/quốc tế cạnh tranh hơn hợp đồng hiện tại và hỗ trợ tra soát chargeback nhanh."
@@ -1664,14 +1674,16 @@ class OfficialDatasetCompiler:
                 days = [int(row["settled_days"]) for row in rows if row.get("settled_days") is not None]
                 fee = Decimal(100 * fees) / gross if gross > 0 else Decimal(0)
                 match = Decimal(100 * (len(rows) - len(issues))) / len(rows)
-                provider_metrics.append({
-                    "provider_code": code,
-                    "orders": len(rows),
-                    "effective_fee_pct": str(fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-                    "match_rate_pct": str(match.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-                    "avg_settlement_days": round(sum(days) / len(days), 1) if days else None,
-                    "leakage_vnd": sum(abs(row["open_exposure_vnd"]) for row in issues),
-                })
+                provider_metrics.append(
+                    {
+                        "provider_code": code,
+                        "orders": len(rows),
+                        "effective_fee_pct": str(fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                        "match_rate_pct": str(match.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                        "avg_settlement_days": round(sum(days) / len(days), 1) if days else None,
+                        "leakage_vnd": sum(abs(row["open_exposure_vnd"]) for row in issues),
+                    }
+                )
             channels_6_out.append(
                 {
                     "key": c["key"],
