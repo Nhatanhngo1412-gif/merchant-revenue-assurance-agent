@@ -2586,6 +2586,12 @@ class AgentService(BaseService):
             owner_ctx_raw: dict[str, Any] = {
                 "merchant_id": merchant_id,
                 "merchant_name": summary["merchant_name"],
+                "total_orders": int(summary.get("total_orders") or 0),
+                "clean_orders": int(summary.get("total_orders") or 0)
+                - int(summary.get("exception_count") or 0),
+                "exception_count": int(summary.get("exception_count") or 0),
+                "match_rate_pct": f"{summary.get('match_rate_pct', '0.00')}%",
+                "effective_fee_pct": f"{summary.get('effective_fee_pct', '0.00')}%",
                 "gmv_vnd": summary["gmv_vnd"],
                 "gmv_formatted_vi": format_vnd(int(summary["gmv_vnd"])),
                 "expected_net_vnd": summary["expected_net_vnd"],
@@ -2600,7 +2606,8 @@ class AgentService(BaseService):
                 "channels_summary": [
                     {
                         "label": c["label"],
-                        "effective_fee_pct": c["effective_fee_pct"],
+                        "match_rate_pct": f"{c.get('match_rate_pct', '0.00')}%",
+                        "effective_fee_pct": f"{c.get('effective_fee_pct', '0.00')}%",
                         "deductions_formatted_vi": format_vnd(int(c.get("deductions_vnd") or 0)),
                         "leakage_formatted_vi": format_vnd(int(c.get("leakage_vnd") or 0)),
                     }
@@ -2750,11 +2757,40 @@ class AgentService(BaseService):
                         parsed = retry_parsed
 
                 ai_mode = AIMode.LIVE_TOOL_CALLING.value
+                allowed_pcts_owner: set[float] = {0.0, 100.0}
+                for pk in ("match_rate_pct", "effective_fee_pct"):
+                    if summary.get(pk) is not None:
+                        try:
+                            allowed_pcts_owner.add(round(float(summary[pk]), 2))
+                        except (TypeError, ValueError):
+                            pass
+                for ch in channels:
+                    for pk in ("match_rate_pct", "effective_fee_pct"):
+                        if ch.get(pk) is not None:
+                            try:
+                                allowed_pcts_owner.add(round(float(ch[pk]), 2))
+                            except (TypeError, ValueError):
+                                pass
+                    for pm in ch.get("provider_metrics") or []:
+                        for pk in ("match_rate_pct", "effective_fee_pct"):
+                            if pm.get(pk) is not None:
+                                try:
+                                    allowed_pcts_owner.add(round(float(pm[pk]), 2))
+                                except (TypeError, ValueError):
+                                    pass
+                for det_s in rich_order_details.values():
+                    for cand in det_s.get("transfer_candidates") or []:
+                        if cand.get("confidence_pct") is not None:
+                            try:
+                                allowed_pcts_owner.add(round(float(cand["confidence_pct"]), 2))
+                            except (TypeError, ValueError):
+                                pass
                 merged_ans, notes = verify_owner_answer(
                     parsed,
                     baseline=merged_ans,
                     allowed_vnd=allowed_vnd,
                     allowed_ids=allowed_ids,
+                    allowed_pcts=allowed_pcts_owner,
                     has_p0_customer_money=has_p0_customer_money,
                     has_duplicate_capture=has_duplicate_capture,
                     has_cash_drawer_short_target=has_cash_drawer_short_target,

@@ -500,6 +500,7 @@ def verify_owner_answer(
     baseline: dict[str, Any],
     allowed_vnd: set[int],
     allowed_ids: set[str],
+    allowed_pcts: set[float] | None = None,
     has_p0_customer_money: bool = False,
     has_duplicate_capture: bool = False,
     has_cash_drawer_short_target: bool = False,
@@ -530,12 +531,18 @@ def verify_owner_answer(
                 merged[key] = ""
             continue
         bad_vnd = extract_prose_vnd(cleaned) - allowed_vnd
+        bad_pct = verify_prose_percentages(cleaned, allowed_pcts) if allowed_pcts is not None else []
         mentioned_ids = set(_RECORD_ID_PATTERN.findall(cleaned))
         bad_ids = mentioned_ids - allowed_ids
         foreign_leaks = detect_foreign_language_leak(cleaned)
         if bad_vnd:
             interventions.append(
                 f"GR-03 chặn số tiền sai lệch trong {key} ({', '.join(format_vnd(x) for x in sorted(bad_vnd)[:2])})."
+            )
+            continue
+        if bad_pct:
+            interventions.append(
+                f"GR-03 chặn tỷ lệ phần trăm sai lệch trong {key} ({', '.join(f'{x}%' for x in bad_pct[:2])})."
             )
             continue
         if bad_ids:
