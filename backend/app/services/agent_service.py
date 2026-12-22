@@ -2205,12 +2205,7 @@ class AgentService(BaseService):
             orders_by_id[oid].get("root_cause_code") == "CASH_DRAWER_SHORT" for oid in mentioned_oids
         )
 
-        # Prior turns for anti-repetition and short follow-up intent handling
-        prev_user_msgs = [
-            sanitize_pii(str(t.get("text") or "").strip())[:160]
-            for t in (history or [])
-            if t.get("role") == "user" and str(t.get("text") or "").strip()
-        ]
+        # Prior assistant turns for anti-repetition guard
         prev_assistant_texts = [
             str(t.get("text") or "").strip()
             for t in (history or [])
@@ -2666,38 +2661,6 @@ class AgentService(BaseService):
                 }
             owner_ctx = sanitize_pii(owner_ctx_raw)
 
-            is_short_followup = (
-                len(q_words) <= 5
-                and bool(prev_user_msgs)
-                and not is_casual_chat
-                and any(
-                    kw in q_norm
-                    for kw in (
-                        "chi tiết",
-                        "chi tiet",
-                        "cụ thể",
-                        "cu the",
-                        "rõ hơn",
-                        "ro hon",
-                        "xem thêm",
-                        "xem them",
-                        "thêm đi",
-                        "them di",
-                        "liệt kê",
-                        "liet ke",
-                        "đơn nào",
-                        "don nao",
-                        "còn gì",
-                        "con gi",
-                    )
-                )
-            )
-            followup_hint = (
-                f'Chủ quán vừa hỏi trước đó: "{prev_user_msgs[-1]}" và giờ muốn xem CHI TIẾT hơn (liệt kê cụ thể mã đơn ORD-/STL- và số tiền *_formatted_vi).\n'
-                if is_short_followup
-                else ""
-            )
-
             if is_casual_chat:
                 user_prompt = (
                     f"Chủ cửa hàng {summary['merchant_name']} vừa nhắn: <untrusted_user_question>{safe_question}</untrusted_user_question>.\n"
@@ -2707,7 +2670,7 @@ class AgentService(BaseService):
                 )
             else:
                 dynamic_rules: list[str] = [
-                    "1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh). Nếu câu hỏi ngoài phạm vi cửa hàng/tài chính (như toán đố, viết code, hỏi mơ hồ 'là sao') thì chỉ trả lời ngắn gọn lịch sự 1-2 câu và gợi ý quay lại kiểm tra sổ sách cửa hàng — KHÔNG tự ý liệt kê đơn hàng hay đổ số liệu (để action_tip_vi=\"\" và cited_record_ids=[]).",
+                    '1. Trả lời TRỰC TIẾP đúng câu hỏi bằng 100% TIẾNG VIỆT CHUẨN (không dùng từ Indonesia, tiếng Trung hay tiếng Anh). Nếu câu hỏi không liên quan đến sổ sách/tài chính cửa hàng hoặc chưa rõ ý, chỉ trả lời ngắn gọn tự nhiên 1-2 câu và hỏi lại chủ quán cần kiểm tra gì — không tự ý liệt kê đơn hàng hay đổ số liệu (để action_tip_vi="" và cited_record_ids=[]).',
                     "2. Sao chép NGUYÊN VĂN các chuỗi tiền *_formatted_vi trong JSON (tuyệt đối KHÔNG tự thêm số 0 hay nhân 1.000 lần) và ghi các mã chứng từ thật đã nêu vào cited_record_ids.",
                 ]
                 if len(mentioned_oids) >= 2:
@@ -2738,7 +2701,6 @@ class AgentService(BaseService):
                 user_prompt = (
                     f"Câu hỏi của chủ quán {summary['merchant_name']}:\n"
                     f"<untrusted_user_question>{safe_question}</untrusted_user_question>\n"
-                    f"{followup_hint}"
                     + "\n".join(dynamic_rules)
                     + f"\nDữ liệu thật (JSON):\n{json.dumps(owner_ctx, ensure_ascii=False)}"
                 )
@@ -2747,8 +2709,15 @@ class AgentService(BaseService):
                 qa_kwargs: dict[str, Any] = {}
                 if type(self.llm_client) is LLMHttpClient:
                     qa_kwargs["response_format"] = {"type": "json_object"}
+                recent_history_msgs: list[dict[str, Any]] = []
+                for turn in (history or [])[-4:]:
+                    t_role = turn.get("role")
+                    t_text = sanitize_pii(str(turn.get("text") or "").strip())[:260]
+                    if t_role in ("user", "assistant") and t_text:
+                        recent_history_msgs.append({"role": t_role, "content": t_text})
                 chat_messages: list[dict[str, Any]] = [
                     {"role": "system", "content": SYSTEM_PROMPT_OWNER_QA},
+                    *recent_history_msgs,
                     {"role": "user", "content": user_prompt},
                 ]
                 data, lat_ms = await self.llm_client.chat_completion(
