@@ -335,12 +335,6 @@ export function AgentSettingsPage() {
         </form>
 
         {specQuery.data ? <PromptAndToolsInspector spec={specQuery.data} /> : null}
-        {specQuery.data?.system_prompt_owner_qa && (
-          <details>
-            <summary>System Prompt · Owner Q&amp;A</summary>
-            <pre style={{ whiteSpace: "pre-wrap" }}>{specQuery.data.system_prompt_owner_qa}</pre>
-          </details>
-        )}
       </div>
     </>
   );

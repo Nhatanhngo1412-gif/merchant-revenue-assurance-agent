@@ -5,6 +5,36 @@ import { AgentSpecResponse } from "../types";
 export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
   const [tab, setTab] = useState<"tools" | "prompt" | "guardrails">("tools");
   const [openTool, setOpenTool] = useState<string | null>(spec.tools[0]?.function.name ?? null);
+  const [openPrompt, setOpenPrompt] = useState<string | null>("investigation");
+
+  const promptItems = [
+    {
+      id: "investigation",
+      title: "System Prompt · Điều tra đối soát",
+      tag: "Chính",
+      content: spec.system_prompt_investigation,
+    },
+    ...(spec.system_prompt_advisory
+      ? [
+          {
+            id: "advisory",
+            title: "System Prompt · Phân tích & Tư vấn",
+            tag: "Tư vấn",
+            content: spec.system_prompt_advisory,
+          },
+        ]
+      : []),
+    ...(spec.system_prompt_owner_qa
+      ? [
+          {
+            id: "owner_qa",
+            title: "System Prompt · Owner Q&A",
+            tag: "Hỏi đáp",
+            content: spec.system_prompt_owner_qa,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section className="section-block">
@@ -34,7 +64,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
           className={`seg-tab${tab === "tools" ? " is-active" : ""}`}
           onClick={() => setTab("tools")}
         >
-          8 nguồn chỉ đọc
+          {spec.readonly_tools_count} nguồn chỉ đọc
         </button>
         <button
           type="button"
@@ -99,9 +129,40 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
       ) : null}
 
       {tab === "prompt" ? (
-        <pre className="code-box" style={{ maxHeight: 330 }}>
-          {spec.system_prompt_investigation}
-        </pre>
+        <div className="trace-list">
+          {promptItems.map((item) => {
+            const isOpen = openPrompt === item.id;
+            return (
+              <div key={item.id} className="trace-item">
+                <button
+                  type="button"
+                  className="trace-summary-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenPrompt(isOpen ? null : item.id)}
+                >
+                  <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {isOpen ? (
+                      <ChevronDown size={14} aria-hidden="true" />
+                    ) : (
+                      <ChevronRight size={14} aria-hidden="true" />
+                    )}
+                    <span style={{ fontWeight: 600 }}>{item.title}</span>
+                  </span>
+                  <span style={{ fontSize: 11, color: "var(--brand-primary)", fontWeight: 600 }}>
+                    {item.tag}
+                  </span>
+                </button>
+                {isOpen ? (
+                  <div style={{ padding: "0 12px 10px" }}>
+                    <pre className="code-box" style={{ maxHeight: 330 }} translate="no">
+                      {item.content}
+                    </pre>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       ) : null}
 
       {tab === "guardrails" ? (
