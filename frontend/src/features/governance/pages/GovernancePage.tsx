@@ -6,6 +6,8 @@ import { useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { SortHeader } from "../../../shared/ui/SortHeader";
+import { trActorName } from "../../../shared/i18n/domainLabels";
+import { hasVietnameseText } from "../../../shared/i18n/activeLocale";
 import { probeCrossTenantRead } from "../api";
 import { ConsentControlPanel } from "../components/ConsentControlPanel";
 import { useAuditEvents, useConsents, useUpdateConsentMutation } from "../hooks";
@@ -64,6 +66,10 @@ const ACTION_LABEL: Record<string, { vi: string; en: string; isBlock?: boolean }
   approval_first_approved: {
     vi: "Duyệt bước 1 (Kế toán)",
     en: "Step 1 approved (Accountant)",
+  },
+  approval_first_reassigned: {
+    vi: "Kế toán ký lại bước 1 (thay chữ ký chủ quán)",
+    en: "Step 1 re-signed (Accountant replaced Store Owner)",
   },
   approval_second_approved: {
     vi: "Duyệt bước 2 độc lập (Chủ quán)",
@@ -262,11 +268,16 @@ function summarizeAuditPayload(
     action === "approval_created" ||
     action === "approval_approved" ||
     action === "approval_first_approved" ||
+    action === "approval_first_reassigned" ||
     action === "approval_second_approved" ||
     action === "approval_rejected"
   ) {
     const rawNote = payload.comment ?? payload.note;
-    const note = typeof rawNote === "string" && rawNote.trim() ? rawNote.trim() : "";
+    const rawNoteText = typeof rawNote === "string" && rawNote.trim() ? rawNote.trim() : "";
+    const translatedNote =
+      !vi && hasVietnameseText(rawNoteText) ? trActorName(rawNoteText, locale) : rawNoteText;
+    const note =
+      vi || !hasVietnameseText(translatedNote) ? translatedNote : "";
     const apId = typeof payload.approval_id === "string" ? payload.approval_id : "";
     const req =
       typeof payload.required_approvers === "number"
@@ -286,8 +297,10 @@ function summarizeAuditPayload(
   }
   const entries = Object.entries(payload)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => ({ k, v: typeof v === "object" ? JSON.stringify(v) : String(v) }))
+    .filter(({ v }) => vi || !hasVietnameseText(v))
     .slice(0, 3)
-    .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+    .map(({ k, v }) => `${k}: ${v}`);
   return (
     entries.join(" · ") || (vi ? "Đã lưu vào nhật ký kiểm soát" : "Recorded in immutable audit log")
   );
@@ -446,7 +459,7 @@ export function GovernancePage() {
                           {ev.created_at.slice(0, 19).replace("T", " ")}
                         </div>
                       </td>
-                      <td>{ev.actor}</td>
+                      <td>{trActorName(ev.actor, locale)}</td>
                       <td>
                         <span className={actionMeta.isBlock ? "prio-badge prio-P0" : "meta-tag"}>
                           {vi ? actionMeta.vi : actionMeta.en}

@@ -6,6 +6,7 @@ import { useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { SortHeader } from "../../../shared/ui/SortHeader";
+import { trIndustry, trVpbankProductLabel } from "../../../shared/i18n/domainLabels";
 import { attemptUnauthorizedRmConsentToggle } from "../api";
 import { AmlSignalsTable } from "../components/AmlSignalsTable";
 import { usePortfolioOverview } from "../hooks";
@@ -219,7 +220,7 @@ export function PortfolioPage() {
                             </button>
                           </td>
                           <td>
-                            {m.industry_name} · {m.city}
+                            {trIndustry(m.industry_name, locale)} · {m.city}
                           </td>
                           <td className="num tabular">{m.match_rate_pct}%</td>
                           <td
@@ -229,7 +230,11 @@ export function PortfolioPage() {
                             {formatVnd(m.open_exposure_abs_vnd, locale)}
                           </td>
                           <td style={{ color: "var(--brand-primary)", fontWeight: 500 }}>
-                            {m.top_vpbank_product.replace(/\s*—\s*/g, " · ")}
+                            {trVpbankProductLabel(
+                              m.top_vpbank_product,
+                              m.top_vpbank_product_en,
+                              locale,
+                            ).replace(/\s*—\s*/g, " · ")}
                           </td>
                           <td className="num">
                             {m.sme_lending_locked || m.verified_revenue_vnd === null ? (

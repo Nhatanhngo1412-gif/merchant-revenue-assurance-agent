@@ -32,7 +32,7 @@ export const LLM_PRESET_DEFAULTS: Record<
   { label: string; baseUrl: string; defaultModel: string }
 > = {
   local_onprem: {
-    label: "100% Local On-Premise (Ollama / vLLM · Nội bộ Ngân hàng)",
+    label: "100% Local On-Premise (Ollama / vLLM · Bank-internal)",
     baseUrl: "http://localhost:11434/v1",
     defaultModel: "qwen2.5:3b",
   },

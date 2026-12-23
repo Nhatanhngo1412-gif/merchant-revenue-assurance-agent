@@ -3,11 +3,16 @@ import { useEffect, useState } from "react";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import {
-  trCategory,
+  pickText,
+  trAdvisory,
+  trAdvisoryRanking,
   trChannel,
-  trDecision,
+  trGuardrailDetail,
   trGuardrailName,
+  trNonSalesAdvisory,
+  trNonSalesCategory,
   trPriorityWord,
+  trVpbankFit,
 } from "../../../shared/i18n/domainLabels";
 import { SortHeader } from "../../../shared/ui/SortHeader";
 import { useChannelAdvisoryMutation } from "../hooks";
@@ -76,6 +81,7 @@ export function MerchantInsightsPanel({
 
   const advisoryMutation = useChannelAdvisoryMutation(merchantId);
   const [advisory, setAdvisory] = useState<ChannelAdvisoryResponse | null>(null);
+  const advisoryCopy = advisory ? trAdvisory(advisory, locale) : null;
   const [focusQuestion, setFocusQuestion] = useState("");
   const [advisoryError, setAdvisoryError] = useState<string | null>(null);
   const [rankSortDir, setRankSortDir] = useState<"ascending" | "descending">("ascending");
@@ -307,22 +313,22 @@ export function MerchantInsightsPanel({
                         ? "Phân tích nội bộ"
                         : "Built-in analysis"}
                   </span>
-                  <strong style={{ fontSize: 13 }}>{stripEmDash(advisory.headline_vi)}</strong>
+                  <strong style={{ fontSize: 13 }}>{stripEmDash(advisoryCopy?.headline)}</strong>
                 </div>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>
                   <strong>{vi ? "Chẩn đoán:" : "Diagnosis:"}</strong>{" "}
-                  {stripEmDash(advisory.channel_diagnosis_vi)}
+                  {stripEmDash(advisoryCopy?.diagnosis)}
                 </p>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-primary)" }}>
                   <strong>{vi ? "Đề xuất:" : "Recommendation:"}</strong>{" "}
-                  {stripEmDash(advisory.vpbank_recommendation_vi)}
+                  {stripEmDash(advisoryCopy?.recommendation)}
                 </p>
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--brand-primary)" }}>
                   <strong>{vi ? "Tốt hơn khi:" : "Better when:"}</strong>{" "}
-                  {stripEmDash(advisory.vpbank_better_condition_vi)}
+                  {stripEmDash(advisoryCopy?.betterCondition)}
                 </p>
                 <p style={{ margin: 0, fontSize: 11.5, color: "var(--fg-muted)" }}>
-                  {stripEmDash(advisory.disclaimer_vi)}
+                  {stripEmDash(advisoryCopy?.disclaimer)}
                 </p>
                 {advisory.channel_rankings && advisory.channel_rankings.length > 0 ? (
                   <div className="table-scroll" style={{ marginTop: 4 }}>
@@ -361,6 +367,7 @@ export function MerchantInsightsPanel({
                             rk.decision === "REDUCE_OR_DROP" ||
                             Number(rk.metrics?.effective_fee_pct ?? 0) >= 15 ||
                             (rk.metrics?.leakage_vnd ?? 0) >= 300_000;
+                          const rkCopy = trAdvisoryRanking(rk, locale);
                           return (
                             <tr
                               key={`${rk.rank}-${rk.channel_key}`}
@@ -443,20 +450,20 @@ export function MerchantInsightsPanel({
                                         : "prio-P2"
                                   }`}
                                 >
-                                  {trDecision(rk.decision_label_vi, locale)}
+                                  {rkCopy.decisionLabel}
                                 </span>
                               </td>
                               <td>
                                 <div>
                                   <strong>{vi ? "#1 Thị trường:" : "Market #1:"}</strong>{" "}
-                                  {stripEmDash(rk.market_number_one_vi)}
+                                  {stripEmDash(rkCopy.marketNumberOne)}
                                 </div>
                                 <div style={{ color: "var(--fg-secondary)", marginTop: 2 }}>
-                                  <strong>VPBank:</strong> {stripEmDash(rk.vpbank_comparison_vi)}
+                                  <strong>VPBank:</strong> {stripEmDash(rkCopy.vpbankComparison)}
                                 </div>
                                 <div>
                                   <strong>{vi ? "Điều kiện:" : "Condition:"}</strong>{" "}
-                                  {stripEmDash(rk.vpbank_better_when_vi)}
+                                  {stripEmDash(rkCopy.vpbankBetterWhen)}
                                 </div>
                               </td>
                             </tr>
@@ -475,7 +482,7 @@ export function MerchantInsightsPanel({
                         <span
                           key={g.id}
                           className="guardrail-pill rg-guardrail-alert-pill"
-                          title={g.detail_vi}
+                          title={trGuardrailDetail(g.id, g.detail_vi, undefined, locale)}
                         >
                           <ShieldCheck size={12} aria-hidden="true" />
                           {trGuardrailName(g.id, g.name_vi, locale)}
@@ -514,32 +521,35 @@ export function MerchantInsightsPanel({
                 {(fitSortDir === "ascending"
                   ? workspace.vpbank_fit
                   : [...workspace.vpbank_fit].reverse()
-                ).map((rec) => (
+                ).map((rec) => {
+                  const fitCopy = trVpbankFit(rec, locale);
+                  return (
                   <tr key={rec.product}>
                     <td style={{ fontWeight: 600, color: "var(--brand-primary)", width: "22%" }}>
-                      {stripEmDash(rec.product)}
+                      {stripEmDash(fitCopy.product)}
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <span className="meta-tag">{trPriorityWord(rec.priority, locale)}</span>
                     </td>
                     <td style={{ color: "var(--fg-secondary)", fontSize: 12.5, width: "28%" }}>
-                      {stripEmDash(rec.market_best_vi)}
+                      {stripEmDash(fitCopy.marketBest)}
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                         <span style={{ color: "var(--fg-primary)", fontSize: 12.5 }}>
-                          {stripEmDash(rec.vpbank_closest_vi)}
+                          {stripEmDash(fitCopy.vpbankClosest)}
                         </span>
-                        {rec.better_choice_condition_vi ? (
+                        {fitCopy.betterCondition ? (
                           <span style={{ color: "var(--brand-primary)", fontSize: 12 }}>
                             <strong>{vi ? "Tốt hơn khi:" : "Better when:"}</strong>{" "}
-                            {stripEmDash(rec.better_choice_condition_vi)}
+                            {stripEmDash(fitCopy.betterCondition)}
                           </span>
                         ) : null}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -676,7 +686,7 @@ export function MerchantInsightsPanel({
                   </td>
                   <td>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span className="meta-tag">{trCategory(line.category_vi, locale)}</span>
+                      <span className="meta-tag">{trNonSalesCategory(line, locale)}</span>
                       {line.aml_risk === "high" ? (
                         <span className="prio-badge prio-P1">
                           {vi ? "Trộn dòng tiền" : "Commingled"}
@@ -688,7 +698,10 @@ export function MerchantInsightsPanel({
                     {formatVnd(line.amount_vnd, locale)}
                   </td>
                   <td style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    {stripEmDash(line.advisory_vi || line.description)}
+                    {stripEmDash(
+                      trNonSalesAdvisory(line, locale) ||
+                        pickText(locale, line.advisory_vi, line.advisory_en, line.description),
+                    )}
                   </td>
                 </tr>
               ))}
@@ -713,10 +726,11 @@ export function MerchantInsightsPanel({
                     {formatVnd(adj.amount_vnd, locale)}
                   </td>
                   <td style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                    {stripEmDash(adj.description) ||
-                      (vi
-                        ? "Khoản cấn trừ theo kỳ không gắn mã đơn hàng."
-                        : "Period-level deduction without order ID.")}
+                    {vi
+                      ? stripEmDash(adj.description) ||
+                        "Khoản cấn trừ theo kỳ không gắn mã đơn hàng."
+                      : stripEmDash(adj.description_en) ||
+                        `Period-level deduction from ${adj.provider_code} without an order ID.`}
                   </td>
                 </tr>
               ))}

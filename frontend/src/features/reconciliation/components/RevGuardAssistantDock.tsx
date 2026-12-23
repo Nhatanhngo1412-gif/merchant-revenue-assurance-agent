@@ -13,7 +13,7 @@ import { useNavigate } from "react-router-dom";
 import { useAgentConfig } from "../../../providers/AgentConfigProvider";
 import { useI18n } from "../../../providers/I18nProvider";
 import { ApiClientError } from "../../../shared/http/apiClient";
-import { trGuardrailName } from "../../../shared/i18n/domainLabels";
+import { trGuardrailDetail, trGuardrailName, trOwnerAnswer } from "../../../shared/i18n/domainLabels";
 import { useOwnerQuestionMutation } from "../hooks";
 import { OwnerQaResponse } from "../types";
 
@@ -173,7 +173,7 @@ export function RevGuardAssistantDock({
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: res.plain_answer_vi.replace(/\s*—\s*/g, " · "),
+          text: trOwnerAnswer(res, locale).answer,
           qa: res,
         },
       ]);
@@ -345,6 +345,7 @@ export function RevGuardAssistantDock({
                   );
                 }
                 const qa = m.qa;
+                const qaCopy = qa ? trOwnerAnswer(qa, locale) : null;
                 const intervened = (qa?.guardrail_checks ?? []).filter(
                   (g) => g.status === "intervened",
                 );
@@ -372,17 +373,17 @@ export function RevGuardAssistantDock({
 
                       <p className="rg-bubble-main-text">{m.text}</p>
 
-                      {qa?.period_comparison_vi ? (
+                      {qaCopy?.periodComparison ? (
                         <div className="rg-chat-callout is-info">
                           <strong>{vi ? "So sánh tuần:" : "Weekly comparison:"}</strong>{" "}
-                          {qa.period_comparison_vi.replace(/\s*—\s*/g, " · ")}
+                          {qaCopy.periodComparison.replace(/\s*—\s*/g, " · ")}
                         </div>
                       ) : null}
 
-                      {qa?.action_tip_vi ? (
+                      {qaCopy?.actionTip ? (
                         <div className="rg-chat-callout is-highlight">
                           <strong>{vi ? "Việc nên làm ngay:" : "Recommended next step:"}</strong>{" "}
-                          {qa.action_tip_vi.replace(/\s*—\s*/g, " · ")}
+                          {qaCopy.actionTip.replace(/\s*—\s*/g, " · ")}
                         </div>
                       ) : null}
 
@@ -460,7 +461,7 @@ export function RevGuardAssistantDock({
                                   <strong>
                                     {g.id} · {trGuardrailName(g.id, g.name_vi, locale)}:
                                   </strong>{" "}
-                                  <span>{g.detail_vi.replace(/\s*—\s*/g, " · ")}</span>
+                                  <span>{trGuardrailDetail(g.id, g.detail_vi, g.detail_en, locale)}</span>
                                 </div>
                               ))}
                             </div>

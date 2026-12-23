@@ -803,6 +803,7 @@ export async function runOrderInvestigationEngine(params: {
   const toolset = new ScopedReadOnlyToolset(params.merchantId, params.orderId, params.detail);
   params.onEvent?.("stage", {
     stage: "tools",
+    order_id: params.orderId,
     message_vi: `Đang mở hồ sơ chứng từ của đơn ${params.orderId}…`,
   });
   let baseline = buildDeterministicSynthesis(params.detail, question);

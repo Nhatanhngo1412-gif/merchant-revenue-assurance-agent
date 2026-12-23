@@ -28,8 +28,11 @@ import { ApiClientError } from "../../../shared/http/apiClient";
 import {
   cleanEmDash,
   trChannel,
+  trGuardrailDetail,
   trInvestigationCopy,
   trOwner,
+  trRequiredDocuments,
+  trRootCauseName,
   trToolStepSummary,
 } from "../../../shared/i18n/domainLabels";
 import { Checkbox } from "../../../shared/ui/Checkbox";
@@ -429,7 +432,9 @@ export function GuidedExcelWorkbench() {
       if (!hasSqlite && !hasSalesOrders) {
         setBtcDraft(null);
         setErrorMsg(
-          "Thư mục vừa chọn chưa thấy file sales_orders.csv hoặc revenue_assurance.sqlite. Bạn chọn đúng thư mục dữ liệu BTC nhé.",
+          vi
+            ? "Thư mục vừa chọn chưa thấy file sales_orders.csv hoặc revenue_assurance.sqlite. Bạn chọn đúng thư mục dữ liệu BTC nhé."
+            : "The selected folder has no sales_orders.csv or revenue_assurance.sqlite. Please choose the BTC dataset folder.",
         );
         return;
       }
@@ -459,7 +464,11 @@ export function GuidedExcelWorkbench() {
       const parsed = await parseSpreadsheetPreview(single);
       if (parsed.rows.length === 0) {
         setSinglePreview(null);
-        setErrorMsg("File vừa chọn chưa có dòng đơn hàng nào. Bạn kiểm tra lại dòng tiêu đề nhé.");
+        setErrorMsg(
+          vi
+            ? "File vừa chọn chưa có dòng đơn hàng nào. Bạn kiểm tra lại dòng tiêu đề nhé."
+            : "The selected file has no order rows. Please check the header row.",
+        );
         return;
       }
       setSinglePreview(parsed);
@@ -468,7 +477,9 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Không đọc được file này. Hãy chọn thư mục dữ liệu BTC, file Excel (.xlsx) hoặc CSV.",
+          : vi
+            ? "Không đọc được file này. Hãy chọn thư mục dữ liệu BTC, file Excel (.xlsx) hoặc CSV."
+            : "Could not read this file. Choose the BTC dataset folder, an Excel (.xlsx) file or CSV.",
       );
     }
   };
@@ -487,7 +498,9 @@ export function GuidedExcelWorkbench() {
         setErrorMsg(
           err instanceof ApiClientError
             ? err.message
-            : "Chưa ghép đối soát được bộ dữ liệu BTC. Kiểm tra lại kết nối máy chủ.",
+            : vi
+              ? "Chưa ghép đối soát được bộ dữ liệu BTC. Kiểm tra lại kết nối máy chủ."
+              : "Could not reconcile the BTC dataset. Check the server connection.",
         );
       }
       return;
@@ -501,7 +514,9 @@ export function GuidedExcelWorkbench() {
         setErrorMsg(
           err instanceof ApiClientError
             ? err.message
-            : "Chưa tính đối soát được cho file này. Kiểm tra lại kết nối máy chủ.",
+            : vi
+              ? "Chưa tính đối soát được cho file này. Kiểm tra lại kết nối máy chủ."
+              : "Could not reconcile this file. Check the server connection.",
         );
       }
     }
@@ -518,7 +533,11 @@ export function GuidedExcelWorkbench() {
       switchMerchant(targetMerchantId);
     }
     setActiveOrderId(orderId);
-    setStreamStageMsg("Đang mở phiên kiểm tra an toàn (khóa phạm vi cửa hàng & che PII)…");
+    setStreamStageMsg(
+      vi
+        ? "Đang mở phiên kiểm tra an toàn (khóa phạm vi cửa hàng & che PII)…"
+        : "Opening a safe inspection session (merchant scope lock & PII masking)…",
+    );
     setStreamSteps([]);
     if (!createProposal) {
       setCreatedApproval(null);
@@ -568,7 +587,9 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Trợ lý AI chưa kiểm tra được đơn hàng này.",
+          : vi
+            ? "Trợ lý AI chưa kiểm tra được đơn hàng này."
+            : "The AI assistant could not inspect this order.",
       );
     }
   };
@@ -580,7 +601,7 @@ export function GuidedExcelWorkbench() {
       const res = await createApprovalMutation.mutateAsync({
         merchantId: investigation.merchant_id,
         orderId: investigation.order_id,
-        rationale: investigation.recommended_action_vi,
+        rationale: trInvestigationCopy(investigation, locale).action,
       });
       setCreatedApproval({
         approvalId: res.approval.approval_id,
@@ -592,7 +613,9 @@ export function GuidedExcelWorkbench() {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Không thể tạo phiếu duyệt cho đơn hàng này.",
+          : vi
+            ? "Không thể tạo phiếu duyệt cho đơn hàng này."
+            : "Could not create an approval ticket for this order.",
       );
     }
   };
@@ -613,7 +636,7 @@ export function GuidedExcelWorkbench() {
       "overdue_days",
       "priority",
       "root_cause_code",
-      "root_cause_name_vi",
+      vi ? "root_cause_name_vi" : "root_cause_name_en",
       "contractual_net_vnd",
       "actual_received_vnd",
       "open_exposure_vnd",
@@ -623,14 +646,14 @@ export function GuidedExcelWorkbench() {
       [
         o.order_id,
         o.merchant_id,
-        o.channel_group_vi,
+        vi ? o.channel_group_vi : trChannel(o.channel_group_vi, "en"),
         o.provider_code,
         o.order_time,
         o.expected_payout_date ?? "",
         o.overdue_days,
         o.priority,
         o.root_cause_code,
-        o.root_cause_name_vi,
+        vi ? o.root_cause_name_vi : trRootCauseName(o.root_cause_code, o.root_cause_name_vi, "en"),
         o.contractual_net_vnd,
         o.actual_received_vnd,
         o.open_exposure_vnd,
@@ -651,9 +674,11 @@ export function GuidedExcelWorkbench() {
   };
 
   const handleCopyClaim = async () => {
-    if (!investigation?.claim_draft_vi) return;
+    if (!investigation) return;
+    const claimDraft = trInvestigationCopy(investigation, locale).claimDraft;
+    if (!claimDraft) return;
     try {
-      await navigator.clipboard.writeText(investigation.claim_draft_vi);
+      await navigator.clipboard.writeText(claimDraft);
       setCopiedClaim(true);
       window.setTimeout(() => setCopiedClaim(false), 1800);
     } catch {
@@ -875,7 +900,7 @@ export function GuidedExcelWorkbench() {
         className="sr-only"
         multiple
         webkitdirectory=""
-        aria-label="Chọn cả thư mục dữ liệu BTC"
+        aria-label={vi ? "Chọn cả thư mục dữ liệu BTC" : "Select the entire BTC dataset folder"}
         onChange={(e) => void handleSelectIncomingFiles(e.target.files)}
       />
 
@@ -886,7 +911,11 @@ export function GuidedExcelWorkbench() {
         className="sr-only"
         multiple
         accept=".xlsx,.xlsm,.csv,.sqlite,.db"
-        aria-label="Chọn file bảng kê Excel, nhiều file CSV hoặc tệp SQLite"
+        aria-label={
+          vi
+            ? "Chọn file bảng kê Excel, nhiều file CSV hoặc tệp SQLite"
+            : "Select an Excel sheet, multiple CSV files, or a SQLite database"
+        }
         onChange={(e) => void handleSelectIncomingFiles(e.target.files)}
       />
 
@@ -1406,7 +1435,7 @@ export function GuidedExcelWorkbench() {
                             <PriorityBadge
                               priority={row.priority}
                               rootCauseCode={row.root_cause_code}
-                              label={row.root_cause_name_vi}
+                              label={vi ? row.root_cause_name_vi : undefined}
                             />
                             {row.requires_two_approvers ? (
                               <span className="meta-tag">
@@ -1582,7 +1611,7 @@ export function GuidedExcelWorkbench() {
               <PriorityBadge
                 priority={investigation.priority}
                 rootCauseCode={investigation.root_cause_code}
-                label={investigation.root_cause_name_vi}
+                label={vi ? investigation.root_cause_name_vi : undefined}
               />
               <span
                 className="meta-tag"
@@ -1638,7 +1667,7 @@ export function GuidedExcelWorkbench() {
                 </strong>{" "}
                 {investigation.guardrail_checks
                   .filter((g) => g.status === "intervened")
-                  .map((g) => `[${g.id}] ${g.detail_vi}`)
+                  .map((g) => `[${g.id}] ${trGuardrailDetail(g.id, g.detail_vi, undefined, locale)}`)
                   .join(" ")}
               </span>
             </div>
@@ -1657,7 +1686,10 @@ export function GuidedExcelWorkbench() {
                 </span>
               </div>
               <span style={{ fontSize: 12 }}>
-                {investigation.chargeback_tracking.required_documents.join("; ")}
+                {trRequiredDocuments(
+                  investigation.chargeback_tracking.required_documents,
+                  locale,
+                ).join("; ")}
               </span>
             </div>
           ) : null}
