@@ -64,7 +64,7 @@ Refs: US-07
 | `refactor` | Sắp xếp lại code, không đổi chức năng | `refactor(api): tách service Evaluate` |
 | `chore`, `ci` | Cấu hình, công cụ | `chore: thêm .env.example` |
 
-Scope là phần code bị sửa: `agent`, `analyze`, `forecast`, `evaluate`, `recommend`, `api`, `ui`, `prompt`, `docs`.
+Scope là phần code bị sửa: `backend`, `frontend`, `deployment`, `prompt`, `docs`.
 
 Mỗi commit chỉ làm một việc. Không bao giờ commit secret (API key, file `.env`); chỉ commit `.env.example` không có giá trị thật.
 

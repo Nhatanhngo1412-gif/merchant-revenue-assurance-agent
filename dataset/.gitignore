@@ -1,0 +1,5 @@
+# Official organizer dataset: track everything, including the SQLite copy.
+!*
+!*.sqlite
+!*.sqlite3
+!*.db

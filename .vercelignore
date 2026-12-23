@@ -1,0 +1,24 @@
+# Exclude local tooling, docs binaries, caches, and secrets from Vercel deployments
+.git/
+.venv/
+venv/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+frontend/node_modules/
+backend/data/
+backend/tests/
+backend/.env
+backend/.dev.vars
+backend/.wrangler/
+frontend/.env
+frontend/.dev.vars
+frontend/.wrangler/
+frontend/tests/
+.env
+.dev.vars
+docs/*.pdf
+docs/*.docx
+docs/screenshots/
+deployment/
+.agents/
