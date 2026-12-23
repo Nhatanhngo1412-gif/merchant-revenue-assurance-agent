@@ -6,7 +6,7 @@ RevGuard reconciles sales, receipts and ledger entries across six collection cha
 - **Local FastAPI Swagger & OpenAPI:** `http://127.0.0.1:8000/api/v1/docs` · `/api/v1/openapi.json`
 - **Live Agent Prompt & Tool Parity Spec:** `http://127.0.0.1:8000/api/v1/agent/spec`
 - **Docker Unified Web + API Proxy:** `http://127.0.0.1:3000`
-- **Submission revision:** Check `git rev-parse HEAD` on branch `production` (recorded verbatim in `RevGuard_Source_Code_EN.txt`).
+- **Submission revision:** Check `git rev-parse HEAD` on branch `production` (recorded verbatim in `IDA MCP_Source Code.txt`; synced to `main` via PR).
 ---
 
 ## 1. Setup & Run Steps
@@ -27,7 +27,7 @@ docker exec -it revguard-ollama-local ollama pull qwen2.5:7b-instruct
 ### Option B - One-minute local start after dependencies are installed
 
 ```bash
-# Python 3.12 and Node.js 22 or later. Run from the repository root.
+# Python 3.11+ and Node.js 22 or later. Run from the repository root (optional: copy .env.example to .env).
 make setup
 # Windows without make:
 # Windows PowerShell: python -m venv .venv; .venv\Scripts\pip install -r backend/requirements.txt; npm --prefix frontend ci
@@ -49,7 +49,18 @@ Open **AI Settings** (`/settings`) and select one of these modes:
 2. **Official cloud APIs**: OpenAI, Google Gemini or DeepSeek. This is an alternative to local inference, not part of the bank-only design. Browser keys are session-scoped.
 3. **Offline Python**: deterministic reconciliation without independent AI opinions.
 
-For the local Worker, start FastAPI on 127.0.0.1:8000. Configure `REVGUARD_API_ORIGIN` to an approved, separate FastAPI origin for a deployed Worker; all v1 requests then share its database. The standalone legacy D1 router does not implement the Python decision layer and returns 503 for unconfigured advisory and owner questions.
+For the local Worker, start FastAPI on `127.0.0.1:8000` (or configure `REVGUARD_API_ORIGIN` to an approved FastAPI origin for a deployed Worker; returns HTTP `503` if that configured origin is unreachable). Standalone Cloudflare D1 edge mode runs channel advisory and Owner Q&A directly via `frontend/worker/decisionEngine.ts` (`runChannelAdvisoryEngine`, `runOwnerQaEngine`) with matching `v2.2-hack4biz` prompts and `"chưa về"` in-transit safeguards.
+
+### Repository Structure
+```text
+├── backend/       FastAPI v1 API, deterministic integer-VND math, SQLite/PG16 repos, 29 pytest checks
+├── frontend/      React 19 + Vite + TypeScript UI, Cloudflare Worker + D1 edge parity, 6 Vitest checks
+├── deployment/    Docker Compose (PostgreSQL 16, FastAPI, React, optional Ollama), Makefile, init.sql
+├── prompt/        Prompt_Engineering_Doc.md (verbatim v2.2-hack4biz 3-prompt registry + eval results)
+├── docs/          BRD v2.2, Use Cases & User Stories, OpenAPI, architecture, diagrams, design specs
+├── scripts/       run_ai_eval.py (live local Ollama / official API business-case evaluation harness)
+└── dataset/       Official Round 2 synthetic sandbox CSVs (40 shops, 2,400 orders) & rules docs
+```
 
 ---
 
@@ -85,6 +96,8 @@ Beyond deterministic math, the AI Agent executes **4 genuinely meaningful, type-
 
 ## 4. Testing & Verification
 
+Latest verified automated run: **Backend** `29/29 pytest passed` + `ruff check app tests` (`0` errors) · **Frontend** `eslint src tests` (`0` errors) + `6/6 Vitest passed` + `tsc -b && vite build` (`0` errors).
+
 ```bash
 (cd backend && pytest -v && ruff check app tests)
 (cd frontend && npm run lint && npm run build && npm test -- --run)
@@ -102,9 +115,9 @@ ALLOW_PRIVATE_LLM_ENDPOINTS=true LLM_MODEL=qwen2.5:3b LLM_BASE_URL=http://localh
 | **4. Bookkeeping Gap vs. Partner Fee Overcharge**<br>`ORD-00799` / `ORD-00315` vs `ORD-01267` | `ORD-00799` (`CTR-0129`, `STL-00635`, `BNK-000525`); `ORD-01267` (`CTR-0385`, `BNK-001641`) | `ORD-00799`: **`COMMISSION_NOT_ACCRUED` · `P3`** (`0 VND` partner loss, internal GL entry). `ORD-01267`: **`FEE_OVERCHARGE` · `P2`** (`+33,128 VND` claim). | Separates internal accounting accrual gaps where full cash landed from true gateway fee overcharges. |
 
 ### Two Merchant Views (`MCH-018` vs `MCH-011`) & Shop-Specific Channel Advice (`MCH-005`)
-- **`MCH-018` (Grocery, Da Nang):** `59` orders, match rate `86.44%`, effective fee `1.89%`, 1 AML owner top-up (`80,000,000 VND`, `BNK-000865`). Receives shop-specific advice (prioritizes COD leakage + AML separation, `KEEP_CURRENT` on clean channels).
+- **`MCH-018` (Organic Góc Bếp · Grocery · Da Nang):** `59` orders, match rate `86.44%`, effective fee `1.89%`, 1 AML owner top-up (`80,000,000 VND`, `BNK-000865`). Receives shop-specific advice (prioritizes COD leakage + AML separation, `KEEP_CURRENT` on clean channels).
 - **`MCH-011` (Denim Dust Studio · Fashion · HCMC):** `59` orders, match rate `86.44%`, effective fee `7.27%`, `-1,800,000 VND` Shopee ad offsets (`STL-00372-014`).
-- **`MCH-005` (High Marketplace Fee ~26.9%):** Flags `REDUCE_OR_DROP` on high-fee marketplace channel first instead of repeating identical VPBank ads.
+- **`MCH-005` (Bánh Mì 1986 · F&B · Da Nang · High Marketplace Fee ~26.9%):** Flags `REDUCE_OR_DROP` on high-fee marketplace channel first instead of repeating identical VPBank ads.
 
 ### Edge Cases Verified
 1. **Cross-Tenant Snooping (`HTTP 403`)** & **Unauthorized Consent Toggle (`HTTP 403`)**.
