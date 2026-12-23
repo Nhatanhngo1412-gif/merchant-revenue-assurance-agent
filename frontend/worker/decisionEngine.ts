@@ -475,6 +475,11 @@ export async function runOwnerQaEngine(params: {
     (acc, o) => acc + Number(o.actual_received_vnd || 0),
     0,
   );
+  const recentInTransit = recentOrders.filter((o) => o.root_cause_code === "IN_TRANSIT");
+  const recentInTransitVnd = recentInTransit.reduce(
+    (acc, o) => acc + Number(o.contractual_net_vnd || 0),
+    0,
+  );
   const deltaVnd = recentReceived - prevReceived;
 
   const excOrders = [...allOrders]
@@ -497,6 +502,7 @@ export async function runOwnerQaEngine(params: {
     0,
     Math.abs(prevReceived),
     Math.abs(recentReceived),
+    Math.abs(recentInTransitVnd),
     Math.abs(deltaVnd),
     Math.abs(Number(summary.gmv_vnd || 0)),
     Math.abs(Number(summary.expected_net_vnd || 0)),
@@ -567,7 +573,9 @@ export async function runOwnerQaEngine(params: {
   const prevLbl = `${fmtDm(prevStart)}–${fmtDm(prevEnd, true)}`;
   let periodComparisonVi =
     deltaVnd < 0
-      ? `7 ngày gần nhất (${thisLbl}) nhận ${formatVnd(recentReceived)}, giảm ${formatVnd(Math.abs(deltaVnd))} so với 7 ngày trước (${prevLbl}: ${formatVnd(prevReceived)}).`
+      ? recentInTransit.length > 0
+        ? `Với các đơn đặt 7 ngày gần nhất (${thisLbl}), tiền đã về tài khoản là ${formatVnd(recentReceived)} — khoản ${formatVnd(Math.abs(deltaVnd))} so với 7 ngày trước (${prevLbl}: ${formatVnd(prevReceived)}) hiện chưa về (không phải mất tiền: ${recentInTransit.length} đơn trị giá ${formatVnd(recentInTransitVnd)} vẫn đang trên đường về trong hạn thanh toán).`
+        : `7 ngày gần nhất (${thisLbl}) đã về ${formatVnd(recentReceived)}, còn chênh ${formatVnd(Math.abs(deltaVnd))} chưa về so với 7 ngày trước (${prevLbl}: ${formatVnd(prevReceived)}) — không đồng nghĩa mất tiền.`
       : `7 ngày gần nhất (${thisLbl}) nhận ${formatVnd(recentReceived)} (7 ngày trước ${prevLbl}: ${formatVnd(prevReceived)}); toàn kỳ còn ${formatVnd(Number(summary.open_exposure_abs_vnd || 0))} đang lệch.`;
 
   let plainAnswerVi = "";
@@ -665,6 +673,8 @@ export async function runOwnerQaEngine(params: {
           recent_received_vnd: recentReceived,
           previous_received_vnd: prevReceived,
           delta_vnd: deltaVnd,
+          recent_in_transit_orders: recentInTransit.length,
+          recent_in_transit_expected_vnd: recentInTransitVnd,
         },
         top_exceptions: topExc.map((o) => ({
           order_id: o.order_id,
@@ -738,6 +748,28 @@ export async function runOwnerQaEngine(params: {
           const candTip = parsed.action_tip_vi.trim();
           if (!candTip || extractProseVnd(candTip).every((n) => allowedVnd.has(n))) {
             actionTipVi = sanitizePii(candTip);
+          }
+        }
+        if (deltaVnd < 0 && recentInTransit.length > 0) {
+          const dPat = Math.abs(deltaVnd).toLocaleString("vi-VN").replace(/\./g, "\\.");
+          const lossRe = new RegExp(
+            `(?:nhận\\s+ít\\s+hơn|bị\\s+hụt|bị\\s+mất|thất\\s+thoát|giảm)\\s+(${dPat}\\s*[₫đd])`,
+            "gi",
+          );
+          if (lossRe.test(plainAnswerVi)) {
+            plainAnswerVi = plainAnswerVi.replace(lossRe, "chưa về $1 (không phải mất tiền)");
+            gr03Intervened = true;
+            gr03Note =
+              "Đã chuẩn hóa câu chữ khoản chênh tuần gần nhất thành 'chưa về' vì còn đơn đang trên đường về.";
+          }
+          if (lossRe.test(periodComparisonVi)) {
+            periodComparisonVi = periodComparisonVi.replace(
+              lossRe,
+              "chưa về $1 (không phải mất tiền)",
+            );
+            gr03Intervened = true;
+            gr03Note =
+              "Đã chuẩn hóa câu chữ khoản chênh tuần gần nhất thành 'chưa về' vì còn đơn đang trên đường về.";
           }
         }
       }

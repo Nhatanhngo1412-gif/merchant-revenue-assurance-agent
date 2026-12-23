@@ -1674,6 +1674,8 @@ class AgentService(BaseService):
         ]
         prev_received = sum(int(o["actual_received_vnd"]) for o in prev_orders)
         recent_received = sum(int(o["actual_received_vnd"]) for o in recent_orders)
+        recent_in_transit = [o for o in recent_orders if o.get("root_cause_code") == "IN_TRANSIT"]
+        recent_in_transit_vnd = sum(int(o.get("contractual_net_vnd") or 0) for o in recent_in_transit)
         received_delta = recent_received - prev_received
         this_wk_lbl = f"{this_week_start.strftime('%d/%m')}–{anchor_end.strftime('%d/%m/%Y')}"
         prev_wk_lbl = f"{prev_week_start.strftime('%d/%m')}–{prev_week_end.strftime('%d/%m/%Y')}"
@@ -1686,6 +1688,8 @@ class AgentService(BaseService):
             "previous_period_received_vnd": prev_received,
             "recent_period_received_vnd": recent_received,
             "delta_vnd": received_delta,
+            "recent_in_transit_orders": len(recent_in_transit),
+            "recent_in_transit_expected_vnd": recent_in_transit_vnd,
         }
 
         exc_orders = sorted(
@@ -1708,6 +1712,7 @@ class AgentService(BaseService):
             0,
             abs(prev_received),
             abs(recent_received),
+            abs(recent_in_transit_vnd),
             abs(received_delta),
             abs(int(summary["gmv_vnd"])),
             abs(int(summary["expected_net_vnd"])),
@@ -1874,13 +1879,24 @@ class AgentService(BaseService):
 
         # Build plain-Vietnamese deterministic baseline answer using real 7-day calendar weeks
         if received_delta < 0:
-            period_cmp_vi = (
-                f"Tuần gần nhất ({this_wk_lbl}) quán nhận {format_vnd(recent_received)}, ít hơn "
-                f"{format_vnd(abs(received_delta))} so với tuần liền trước ({prev_wk_lbl}: {format_vnd(prev_received)})."
-            )
+            delta_abs_txt = format_vnd(abs(received_delta))
+            if recent_in_transit:
+                period_cmp_vi = (
+                    f"Với các đơn đặt trong 7 ngày gần nhất ({this_wk_lbl}), tiền đã về tài khoản là "
+                    f"{format_vnd(recent_received)} — khoản {delta_abs_txt} so với tuần liền trước "
+                    f"({prev_wk_lbl}: {format_vnd(prev_received)}) hiện CHƯA VỀ tài khoản "
+                    f"(không phải mất tiền: {len(recent_in_transit)} đơn gần đây trị giá "
+                    f"{format_vnd(recent_in_transit_vnd)} vẫn đang trên đường về trong hạn thanh toán)."
+                )
+            else:
+                period_cmp_vi = (
+                    f"Với các đơn đặt trong 7 ngày gần nhất ({this_wk_lbl}), tiền đã về tài khoản là "
+                    f"{format_vnd(recent_received)}, còn chênh {delta_abs_txt} chưa về so với tuần liền trước "
+                    f"({prev_wk_lbl}: {format_vnd(prev_received)}) — không đồng nghĩa mất tiền."
+                )
         else:
             period_cmp_vi = (
-                f"Tuần gần nhất ({this_wk_lbl}) quán nhận {format_vnd(recent_received)} "
+                f"7 ngày gần nhất ({this_wk_lbl}) quán nhận {format_vnd(recent_received)} "
                 f"(tuần liền trước {prev_wk_lbl}: {format_vnd(prev_received)}); "
                 f"tuy nhiên toàn kỳ vẫn còn {format_vnd(int(summary['open_exposure_abs_vnd']))} đang kẹt/lệch chưa về đủ."
             )
@@ -2283,6 +2299,41 @@ class AgentService(BaseService):
                 "cited_record_ids": [o["order_id"] for o in top_exc[:4]],
                 "confidence": 0.96,
             },
+            "period_week": {
+                "plain_answer_vi": (
+                    (
+                        f"Khoản chênh {format_vnd(abs(received_delta))} giữa các đơn đặt 7 ngày gần nhất "
+                        f"({this_wk_lbl}: đã về {format_vnd(recent_received)}) và tuần liền trước "
+                        f"({prev_wk_lbl}: {format_vnd(prev_received)}) hiện là tiền chưa về, không phải quán bị mất tiền. "
+                        + (
+                            f"Trong {this_wk_lbl} vẫn có {len(recent_in_transit)} đơn đang trên đường về "
+                            f"trong hạn thanh toán (dự kiến {format_vnd(recent_in_transit_vnd)}). "
+                            if recent_in_transit
+                            else ""
+                        )
+                        + (
+                            f"Riêng các đơn quá hạn cũ toàn kỳ cần kiểm tra tách biệt là "
+                            f"{format_vnd(int(summary['open_exposure_abs_vnd']))}"
+                            + (f" (lớn nhất: {top_exc[0]['order_id']})." if top_exc else ".")
+                            if int(summary.get("open_exposure_abs_vnd") or 0) > 0
+                            else "Chưa có đơn quá hạn cũ cần khiếu nại gấp."
+                        )
+                    )
+                    if received_delta < 0
+                    else baseline_ans["plain_answer_vi"]
+                ),
+                "period_comparison_vi": period_cmp_vi,
+                "action_tip_vi": (
+                    "Chưa cần khiếu nại các đơn mới còn đang trên đường về; chỉ tập trung kiểm tra các đơn quá hạn cũ."
+                    if (received_delta < 0 and recent_in_transit)
+                    else baseline_ans["action_tip_vi"]
+                ),
+                "key_drivers": key_drivers[:4],
+                "cited_record_ids": list(
+                    dict.fromkeys([o["order_id"] for o in (recent_in_transit[:2] + top_exc[:2])])
+                ),
+                "confidence": 0.96,
+            },
         }
 
         def _describe_single_order(oid: str) -> tuple[str, str, list[str]]:
@@ -2579,6 +2630,8 @@ class AgentService(BaseService):
                 merged_ans = dict(fallback_variants["urgent_orders"])
             elif any(k in q_norm for k in ("doanh thu", "doan thu", "doan thuu", "bán được", "ban duoc")):
                 merged_ans = dict(fallback_variants["revenue_summary"])
+            elif is_period_question:
+                merged_ans = dict(fallback_variants["period_week"])
             else:
                 merged_ans = dict(baseline_ans)
 
@@ -2684,7 +2737,7 @@ class AgentService(BaseService):
                         "7. Với giao dịch trong non_sales_and_aml_lines (như chủ quán nạp vốn): khẳng định DỨT KHOÁT KHÔNG phải doanh thu bán hàng (không viết câu tự mâu thuẫn) và khuyên tách tài khoản kinh doanh riêng."
                     )
                 dynamic_rules.append(
-                    '8. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng "".'
+                    '8. Chỉ điền period_comparison_vi nếu câu hỏi về so sánh tuần/kỳ, nếu không để chuỗi rỗng "". Khi recent_period_received_vnd < previous_period_received_vnd và còn đơn IN_TRANSIT trong tuần gần nhất (recent_in_transit_orders > 0), PHẢI diễn đạt khoản chênh là tiền "chưa về" (đang trên đường về trong hạn thanh toán), TUYỆT ĐỐI KHÔNG viết "nhận ít hơn ..." hay ngụ ý cửa hàng bị mất khoản tiền đó.'
                 )
                 user_prompt = (
                     f"Câu hỏi của chủ quán {summary['merchant_name']}:\n"
@@ -2841,6 +2894,23 @@ class AgentService(BaseService):
 
                 if is_period_question and not merged_ans.get("period_comparison_vi"):
                     merged_ans["period_comparison_vi"] = baseline_ans["period_comparison_vi"]
+                # GR-03 in-transit wording guard: never frame pending weekly delta as "nhận ít hơn" / lost cash
+                if received_delta < 0 and recent_in_transit:
+                    d_pat = re.escape(f"{abs(received_delta):,}".replace(",", "."))
+                    loss_re = re.compile(
+                        rf"(?:nhận\s+ít\s+hơn|bị\s+hụt|bị\s+mất|thất\s+thoát|giảm)\s+({d_pat}\s*[₫đd](?:\b)?)",
+                        re.IGNORECASE,
+                    )
+                    rewrote_chua_ve = False
+                    for fld in ("plain_answer_vi", "period_comparison_vi"):
+                        txt_now = str(merged_ans.get(fld) or "")
+                        if loss_re.search(txt_now):
+                            merged_ans[fld] = loss_re.sub(r"chưa về \1 (không phải mất tiền)", txt_now)
+                            rewrote_chua_ve = True
+                    if rewrote_chua_ve:
+                        notes.append(
+                            "GR-03: Đã chuẩn hóa câu chữ khoản chênh tuần gần nhất thành 'chưa về' vì còn đơn đang trên đường về."
+                        )
                 for n in notes:
                     if "GR-04" in n:
                         interventions.setdefault("GR-04", []).append(n)

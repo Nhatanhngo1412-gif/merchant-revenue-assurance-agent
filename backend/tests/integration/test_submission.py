@@ -250,3 +250,22 @@ async def test_audit_bug03_to_bug10_regressions(api_client: AsyncClient) -> None
     body = close_resp.json()
     assert isinstance(body["detail"], str)
     assert "chứng từ" in body["detail"].lower()
+
+
+async def test_owner_qa_in_transit_delta_uses_chua_ve_not_lost_money(api_client):
+    """MCH-018 recent 7d orders are all IN_TRANSIT; delta must be framed as 'chưa về', never lost cash."""
+    resp = await api_client.post(
+        "/api/v1/merchants/MCH-018/ask-owner",
+        headers={**role_headers("merchant_owner", "MCH-018"), "X-RevGuard-LLM-Mode": "offline"},
+        json={"question": "Sao tuần này tôi nhận ít tiền hơn tuần trước?"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    cmp_obj = data["period_comparison"]
+    assert cmp_obj["delta_vnd"] == -998717
+    assert cmp_obj["recent_in_transit_orders"] == 5
+    assert cmp_obj["recent_in_transit_expected_vnd"] == 1390879
+    assert "chưa về" in data["period_comparison_vi"].lower()
+    assert "chưa về" in data["plain_answer_vi"].lower()
+    assert "nhận ít hơn 998.717 ₫" not in data["period_comparison_vi"].lower()
+    assert "nhận ít hơn 998.717 ₫" not in data["plain_answer_vi"].lower()
