@@ -2,8 +2,10 @@ import {
   ApiClientError,
   apiRequest,
   buildRequestHeaders,
+  localizeApiErrorMessage,
   resolveApiUrl,
 } from "../../shared/http/apiClient";
+import { readActiveLocale, trText } from "../../shared/i18n/activeLocale";
 import {
   EvidencePackSchema,
   InvestigateResponseSchema,
@@ -40,6 +42,23 @@ export function runOrderInvestigation(params: {
   );
 }
 
+const STAGE_EN: Record<string, (payload: Record<string, unknown>) => string> = {
+  init: () => "Locking single-merchant scope & masking customer PII (GR-01 / GR-02)…",
+  guardrails: () => "Running 6 post-checks (VND grounding, record citations & false-alarm guard)…",
+  tools: (payload) => {
+    const orderId = String(payload.order_id ?? "").trim();
+    return orderId
+      ? `Opening evidence records for order ${orderId}…`
+      : "Opening evidence records (8 read-only tools)…";
+  },
+  synthesizing: (payload) => {
+    const count = String(payload.message_vi ?? "").match(/\d+/)?.[0];
+    return count
+      ? `Finished reading ${count} evidence sources — AI assistant is synthesizing the conclusion…`
+      : "Finished reading evidence sources — AI assistant is synthesizing the conclusion…";
+  },
+};
+
 export async function runOrderInvestigationStream(params: {
   merchantId: string;
   orderId: string;
@@ -48,6 +67,7 @@ export async function runOrderInvestigationStream(params: {
   onStage?: (messageVi: string) => void;
   onToolStep?: (step: ToolCallStep) => void;
 }) {
+  const locale = readActiveLocale();
   const headers = {
     ...buildRequestHeaders({
       includeLLMHeaders: true,
@@ -71,7 +91,11 @@ export async function runOrderInvestigationStream(params: {
 
   if (!response.ok) {
     let errCode = `HTTP_${response.status}`;
-    let errMsg = `Yêu cầu thất bại với mã HTTP ${response.status}`;
+    let errMsg = trText(
+      `Yêu cầu thất bại với mã HTTP ${response.status}`,
+      `Request failed with HTTP ${response.status}`,
+      locale,
+    );
     try {
       const payload = (await response.json()) as {
         detail?: string;
@@ -82,7 +106,11 @@ export async function runOrderInvestigationStream(params: {
     } catch {
       // Non-JSON error
     }
-    throw new ApiClientError(response.status, errCode, errMsg);
+    throw new ApiClientError(
+      response.status,
+      errCode,
+      localizeApiErrorMessage(errCode, errMsg, locale),
+    );
   }
 
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
@@ -121,16 +149,29 @@ export async function runOrderInvestigationStream(params: {
     }
 
     if (eventName === "stage") {
-      const msg = parsedData.message_vi;
-      if (typeof msg === "string" && msg) params.onStage?.(msg);
+      const msgVi = parsedData.message_vi;
+      if (locale === "vi") {
+        if (typeof msgVi === "string" && msgVi) params.onStage?.(msgVi);
+      } else {
+        const stageKey = typeof parsedData.stage === "string" ? parsedData.stage : "";
+        const localized = STAGE_EN[stageKey]?.(parsedData) ?? "";
+        if (localized) params.onStage?.(localized);
+      }
     } else if (eventName === "tool_step") {
       const stepRes = ToolCallStepSchema.safeParse(parsedData);
       if (stepRes.success) params.onToolStep?.(stepRes.data);
     } else if (eventName === "complete") {
       finalPayload = parsedData;
     } else if (eventName === "error") {
-      const msg = typeof parsedData.message === "string" ? parsedData.message : "Lỗi luồng AI.";
-      throw new ApiClientError(500, "STREAM_ERROR", msg);
+      const streamCode = typeof parsedData.code === "string" ? parsedData.code : "STREAM_ERROR";
+      const msg = localizeApiErrorMessage(
+        streamCode,
+        typeof parsedData.message === "string"
+          ? parsedData.message
+          : trText("Lỗi luồng AI.", "AI stream error.", locale),
+        locale,
+      );
+      throw new ApiClientError(500, streamCode, msg);
     }
   };
 
@@ -151,7 +192,15 @@ export async function runOrderInvestigationStream(params: {
   }
 
   if (!finalPayload) {
-    throw new ApiClientError(502, "INCOMPLETE_STREAM", "Luồng phản hồi AI kết thúc trước khi có kết luận.");
+    throw new ApiClientError(
+      502,
+      "INCOMPLETE_STREAM",
+      trText(
+        "Luồng phản hồi AI kết thúc trước khi có kết luận.",
+        "AI response stream ended before a conclusion was produced.",
+        locale,
+      ),
+    );
   }
   return InvestigateResponseSchema.parse(finalPayload);
 }

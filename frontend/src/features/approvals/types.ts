@@ -6,9 +6,11 @@ export const ApprovalProposalSchema = z.object({
   order_id: z.string(),
   root_cause_code: z.string(),
   root_cause_name_vi: z.string().optional(),
+  root_cause_name_en: z.string().optional(),
   priority: z.string(),
   amount_at_stake_vnd: z.number(),
   recommended_action: z.string(),
+  recommended_action_en: z.string().optional(),
   required_approvers: z.number(),
   source_record_ids: z.array(z.string()),
 });

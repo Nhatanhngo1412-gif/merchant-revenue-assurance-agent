@@ -5,6 +5,7 @@ import { ROLE_ACTORS, useSession } from "../../../providers/SessionProvider";
 import { formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import { PriorityBadge } from "../../../shared/ui/PriorityBadge";
+import { trActorName, trProposalAction } from "../../../shared/i18n/domainLabels";
 import { SortHeader } from "../../../shared/ui/SortHeader";
 import { ApprovalRowActions } from "../components/ApprovalRowActions";
 import { useApprovals, useCloseApprovalMutation, useDecideApprovalMutation } from "../hooks";
@@ -46,7 +47,9 @@ export function ApprovalsPage() {
         merchantId: session.merchantId,
         approvalId,
         decision: "approve",
-        note: vi ? `Phê duyệt bởi ${session.actorName}` : `Approved by ${session.actorName}`,
+        note: vi
+          ? `Phê duyệt bởi ${session.actorName}`
+          : `Approved by ${trActorName(session.actorName, locale)}`,
       });
       setNotice({
         kind: "success",
@@ -140,7 +143,7 @@ export function ApprovalsPage() {
         <div className="page-header-left">
           <h1 className="page-title">{t("approvalsTitle")}</h1>
           <span className="meta-tag">
-            <strong>{session.actorName}</strong> ·{" "}
+            <strong>{trActorName(session.actorName, locale)}</strong> ·{" "}
             {vi ? ROLE_ACTORS[session.role].labelVi : ROLE_ACTORS[session.role].labelEn}
           </span>
         </div>
@@ -223,11 +226,11 @@ export function ApprovalsPage() {
                           <PriorityBadge
                             priority={item.proposal.priority}
                             rootCauseCode={item.proposal.root_cause_code}
-                            label={item.proposal.root_cause_name_vi}
+                            label={vi ? item.proposal.root_cause_name_vi : undefined}
                           />
                         </div>
                         <span style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                          {item.proposal.recommended_action.replace(/\s*—\s*/g, " · ")}
+                          {trProposalAction(item.proposal, locale).replace(/\s*—\s*/g, " · ")}
                         </span>
                       </div>
                     </td>
@@ -238,12 +241,20 @@ export function ApprovalsPage() {
                       <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
                         <span>
                           {vi ? "Bước 1:" : "Step 1:"}{" "}
-                          {item.approver_1 ?? (vi ? "Chưa ký" : "Unsigned")}
+                          {item.approver_1
+                            ? trActorName(item.approver_1, locale)
+                            : vi
+                              ? "Chưa ký"
+                              : "Unsigned"}
                         </span>
                         {item.required_approvers >= 2 ? (
                           <span>
                             {vi ? "Bước 2:" : "Step 2:"}{" "}
-                            {item.approver_2 ?? (vi ? "Chờ chủ quán" : "Awaiting Owner")}
+                            {item.approver_2
+                              ? trActorName(item.approver_2, locale)
+                              : vi
+                                ? "Chờ chủ quán"
+                                : "Awaiting Owner"}
                           </span>
                         ) : null}
                       </div>

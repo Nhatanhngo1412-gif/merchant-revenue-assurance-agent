@@ -173,6 +173,13 @@ class ApprovalService(BaseService):
 
         # Approve branch
         if status == ApprovalStatus.PENDING:
+            # Maker-checker separation: for dual-control cases the Store Owner (L2 checker)
+            # must not sign Step 1, otherwise they can never independently sign Step 2.
+            if current["required_approvers"] >= 2 and actor.permissions.get("can_approve_l2"):
+                raise MakerCheckerConflictError(
+                    "Bước 1 (Người lập) phải do Kế toán cửa hàng ký; Chủ cửa hàng chỉ ký Bước 2 (Người duyệt cuối) "
+                    "để bảo đảm nguyên tắc Maker-Checker độc lập (BR-03)."
+                )
             next_status = (
                 ApprovalStatus.AWAITING_SECOND_APPROVER
                 if current["required_approvers"] >= 2
@@ -224,7 +231,37 @@ class ApprovalService(BaseService):
             )
 
         if not actor.permissions.get("can_approve_l2"):
-            raise MakerCheckerConflictError("Bước 2 (Checker) bắt buộc do Chủ cửa hàng phê duyệt độc lập.")
+            # Recovery path: Step 1 was wrongly signed by a Checker (Store Owner), which would
+            # deadlock Step 2 under BR-03. Let the Maker (Store Accountant) re-sign Step 1 while
+            # the approval stays AWAITING_SECOND_APPROVER so an independent Owner can sign Step 2.
+            if not actor.permissions.get("can_approve_l1"):
+                raise MakerCheckerConflictError(
+                    "Bước 2 (Checker) bắt buộc do Chủ cửa hàng phê duyệt độc lập."
+                )
+            updated = await self.approvals.update_state(
+                approval_id,
+                status=ApprovalStatus.AWAITING_SECOND_APPROVER,
+                approver_1=signer,
+                approver_1_at=now,
+                approver_2=current["approver_2"],
+                approver_2_at=current["approver_2_at"],
+            )
+            await self.audit.append_event(
+                merchant_id=merchant_id,
+                order_id=current["order_id"],
+                actor=signer,
+                action="approval_first_reassigned",
+                rule_version=RULE_ENGINE_VERSION,
+                source_record_ids=current["proposal"].get("source_record_ids", []),
+                payload={
+                    "approval_id": approval_id,
+                    "step": 1,
+                    "status": ApprovalStatus.AWAITING_SECOND_APPROVER.value,
+                    "previous_approver_1": first_signer,
+                    "comment": clean_note,
+                },
+            )
+            return updated
 
         updated = await self.approvals.update_state(
             approval_id,

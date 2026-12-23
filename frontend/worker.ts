@@ -1384,6 +1384,13 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (current.status === "PENDING") {
+      if (current.required_approvers >= 2 && actor.permissions.can_approve_l2) {
+        throw new RevGuardHttpError(
+          409,
+          "MAKER_CHECKER_CONFLICT",
+          "Bước 1 (Người lập) phải do Kế toán cửa hàng ký; Chủ cửa hàng chỉ ký Bước 2 (Người duyệt cuối) để bảo đảm nguyên tắc Maker-Checker độc lập (BR-03).",
+        );
+      }
       const nextStatus =
         current.required_approvers >= 2 ? "AWAITING_SECOND_APPROVER" : "APPROVED";
       await d1Run(
@@ -1430,11 +1437,38 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (!actor.permissions.can_approve_l2) {
-      throw new RevGuardHttpError(
-        409,
-        "MAKER_CHECKER_CONFLICT",
-        "Bước 2 (Checker) bắt buộc do Chủ cửa hàng phê duyệt độc lập.",
+      if (!actor.permissions.can_approve_l1) {
+        throw new RevGuardHttpError(
+          409,
+          "MAKER_CHECKER_CONFLICT",
+          "Bước 2 (Checker) bắt buộc do Chủ cửa hàng phê duyệt độc lập.",
+        );
+      }
+      // Recovery path: Step 1 was wrongly signed by a Checker (Store Owner), which would
+      // deadlock Step 2 under BR-03. Let the Maker re-sign Step 1 and keep AWAITING_SECOND_APPROVER.
+      await d1Run(
+        env.DB,
+        "UPDATE approvals SET status = 'AWAITING_SECOND_APPROVER', approver_1 = ?, approver_1_at = ?, updated_at = ? WHERE approval_id = ?",
+        [signer, now, now, approvalId],
       );
+      await appendAuditEvent(env.DB, {
+        merchantId,
+        orderId: current.order_id,
+        actor: signer,
+        action: "approval_first_reassigned",
+        sourceRecordIds: current.proposal.source_record_ids ?? [],
+        payload: {
+          approval_id: approvalId,
+          step: 1,
+          status: "AWAITING_SECOND_APPROVER",
+          previous_approver_1: firstSigner,
+          comment: cleanNote,
+        },
+      });
+      const updated = await d1First(env.DB, "SELECT * FROM approvals WHERE approval_id = ?", [
+        approvalId,
+      ]);
+      return jsonResponse({ approval: deserializeApproval(updated!) });
     }
 
     await d1Run(

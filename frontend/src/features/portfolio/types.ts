@@ -5,6 +5,7 @@ export const PortfolioMerchantSchema = z.object({
   merchant_name: z.string(),
   industry_name: z.string(),
   business_type_vi: z.string(),
+  business_type_en: z.string().optional(),
   city: z.string(),
   bank_name: z.string(),
   account_masked: z.string(),
@@ -19,6 +20,7 @@ export const PortfolioMerchantSchema = z.object({
   sme_lending_locked: z.boolean(),
   verified_revenue_vnd: z.number().nullable(),
   top_vpbank_product: z.string(),
+  top_vpbank_product_en: z.string().optional(),
 });
 
 export const AmlAlertSchema = z.object({
@@ -32,8 +34,11 @@ export const AmlAlertSchema = z.object({
   description: z.string(),
   category: z.string(),
   category_vi: z.string(),
+  category_en: z.string().optional(),
   aml_risk: z.string(),
   advisory_vi: z.string(),
+  advisory_en: z.string().optional(),
+  description_en: z.string().optional(),
 });
 
 export const PortfolioOverviewSchema = z.object({

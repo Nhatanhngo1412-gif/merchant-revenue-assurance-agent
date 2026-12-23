@@ -14,6 +14,8 @@ import { formatSignedExposureVnd, formatVnd } from "../../../shared/format/vnd";
 import { ApiClientError } from "../../../shared/http/apiClient";
 import {
   cleanEmDash,
+  trFeeResponsibilityNote,
+  trGuardrailDetail,
   trGuardrailName,
   trInvestigationCopy,
   trTimelineDetail,
@@ -93,6 +95,10 @@ export function InvestigationDrawer({
   if (!orderId) return null;
 
   const summary = detailQuery.data?.summary;
+  const activeInvestigationCopy = investigation
+    ? trInvestigationCopy(investigation, locale)
+    : null;
+  const claimDraft = activeInvestigationCopy?.claimDraft ?? "";
 
   const handleClose = () => {
     const dialog = dialogRef.current;
@@ -181,7 +187,7 @@ export function InvestigationDrawer({
                 <PriorityBadge
                   priority={summary.priority}
                   rootCauseCode={summary.root_cause_code}
-                  label={summary.root_cause_name_vi}
+                  label={vi ? summary.root_cause_name_vi : undefined}
                 />
               ) : null}
             </div>
@@ -306,7 +312,13 @@ export function InvestigationDrawer({
                     </strong>
                   </span>
                   <span style={{ color: "var(--fg-secondary)", fontSize: 12 }}>
-                    {cleanDash(summary.double_charge_breakdown.fee_responsibility_note_vi)}
+                    {cleanDash(
+                      trFeeResponsibilityNote(
+                        summary.double_charge_breakdown.fee_responsibility_note_vi,
+                        summary.double_charge_breakdown.fee_responsibility_note_en,
+                        locale,
+                      ),
+                    )}
                   </span>
                 </div>
               ) : null}
@@ -501,7 +513,11 @@ export function InvestigationDrawer({
                           </div>
                           <div style={{ color: "var(--fg-secondary)", marginTop: 2 }}>
                             {cleanDash(
-                              investigation.double_charge_breakdown.fee_responsibility_note_vi,
+                              trFeeResponsibilityNote(
+                                investigation.double_charge_breakdown.fee_responsibility_note_vi,
+                                investigation.double_charge_breakdown.fee_responsibility_note_en,
+                                locale,
+                              ),
                             )}
                           </div>
                         </div>
@@ -539,9 +555,33 @@ export function InvestigationDrawer({
                             </span>
                           </div>
                           <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
-                            <li>{cleanDash(investigation.unclear_match_decision.evidence_amount_vi)}</li>
-                            <li>{cleanDash(investigation.unclear_match_decision.evidence_time_vi)}</li>
-                            <li>{cleanDash(investigation.unclear_match_decision.evidence_sender_vi)}</li>
+                            <li>
+                              {vi
+                                ? cleanDash(investigation.unclear_match_decision.evidence_amount_vi)
+                                : cleanDash(
+                                    investigation.unclear_match_decision.evidence_amount_en ||
+                                      `Bank transfer amount ${formatVnd(
+                                        investigation.unclear_match_decision.candidate_amount_vnd,
+                                        "en",
+                                      )} matches the order value.`,
+                                  )}
+                            </li>
+                            <li>
+                              {vi
+                                ? cleanDash(investigation.unclear_match_decision.evidence_time_vi)
+                                : cleanDash(
+                                    investigation.unclear_match_decision.evidence_time_en ||
+                                      `Booking date ${investigation.unclear_match_decision.candidate_booking_date} matches the order timeline.`,
+                                  )}
+                            </li>
+                            <li>
+                              {vi
+                                ? cleanDash(investigation.unclear_match_decision.evidence_sender_vi)
+                                : cleanDash(
+                                    investigation.unclear_match_decision.evidence_sender_en ||
+                                      `Masked sender ${investigation.unclear_match_decision.candidate_sender_masked} matches the bank statement.`,
+                                  )}
+                            </li>
                           </ul>
                         </div>
                       ) : null}
@@ -566,7 +606,12 @@ export function InvestigationDrawer({
                           {vi ? "Sổ chuẩn:" : "Core rule:"}{" "}
                           <code>{investigation.second_opinion.python_root_cause}</code> vs. AI:{" "}
                           <code>{investigation.second_opinion.ai_proposed_root_cause}</code> ·{" "}
-                          {cleanDash(investigation.second_opinion.disagreement_reason_vi)}
+                          {cleanDash(
+                            vi
+                              ? investigation.second_opinion.disagreement_reason_vi
+                              : investigation.second_opinion.disagreement_reason_en ||
+                                  "Core rule and AI opinion differ; a human reviewer must confirm before posting.",
+                          )}
                         </div>
                       ) : null}
 
@@ -579,7 +624,7 @@ export function InvestigationDrawer({
                               <span
                                 key={g.id}
                                 className="guardrail-pill rg-guardrail-alert-pill"
-                                title={g.detail_vi}
+                                title={trGuardrailDetail(g.id, g.detail_vi, g.detail_en, locale)}
                               >
                                 <ShieldCheck size={12} aria-hidden="true" />
                                 {g.id}: {trGuardrailName(g.id, g.name_vi, locale)}
@@ -593,7 +638,7 @@ export function InvestigationDrawer({
                           {vi ? "Chi tiết đối chiếu chứng từ" : "Detailed record evidence"}
                         </summary>
                         <p style={{ margin: "6px 0 0" }}>
-                          {trInvestigationCopy(investigation, locale).explanation}
+                          {activeInvestigationCopy?.explanation}
                         </p>
                       </details>
 
@@ -641,7 +686,7 @@ export function InvestigationDrawer({
                             ? `Hồ sơ đã tra (${investigation.tool_trace.length})`
                             : `Tool Trace (${investigation.tool_trace.length})`}
                         </button>
-                        {investigation.claim_draft_vi ? (
+                        {claimDraft ? (
                           <button
                             type="button"
                             role="tab"
@@ -654,12 +699,12 @@ export function InvestigationDrawer({
                         ) : null}
                       </div>
 
-                      {activeArtifactTab === "draft" && investigation.claim_draft_vi ? (
+                      {activeArtifactTab === "draft" && claimDraft ? (
                         <button
                           type="button"
                           className="btn btn-sm btn-has-icon"
                           onClick={() => {
-                            void navigator.clipboard?.writeText(investigation.claim_draft_vi);
+                            void navigator.clipboard?.writeText(claimDraft);
                             setFeedback({
                               kind: "success",
                               text: vi ? "Đã sao chép biên bản." : "Copied claim draft.",
@@ -672,10 +717,8 @@ export function InvestigationDrawer({
                       ) : null}
                     </div>
 
-                    {activeArtifactTab === "draft" && investigation.claim_draft_vi ? (
-                      <pre className="code-box">
-                        {trInvestigationCopy(investigation, locale).claimDraft}
-                      </pre>
+                    {activeArtifactTab === "draft" && claimDraft ? (
+                      <pre className="code-box">{claimDraft}</pre>
                     ) : (
                       <div className="trace-list">
                         {investigation.tool_trace.map((step) => {
