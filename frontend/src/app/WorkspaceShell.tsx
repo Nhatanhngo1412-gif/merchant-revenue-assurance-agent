@@ -19,6 +19,7 @@ import { useI18n } from "../providers/I18nProvider";
 import { ROLE_ACTORS, useSession } from "../providers/SessionProvider";
 import { useTheme } from "../providers/ThemeProvider";
 import { UserRoleKey } from "../shared/storage/tokenStore";
+import { trIndustry } from "../shared/i18n/domainLabels";
 import { BrandLogo } from "../shared/ui/BrandLogo";
 import { CustomSelect, SelectOption } from "../shared/ui/CustomSelect";
 
@@ -64,9 +65,9 @@ export function WorkspaceShell() {
       value: m.merchant_id,
       code: m.merchant_id,
       label: m.merchant_name,
-      hint: `${m.industry_name} · ${m.city}`,
+      hint: `${trIndustry(m.industry_name, locale)} · ${m.city}`,
     }));
-  }, [merchantList, session.merchantId]);
+  }, [merchantList, session.merchantId, locale]);
 
   const roleOptions: SelectOption[] = useMemo(
     () =>
@@ -221,12 +222,16 @@ export function WorkspaceShell() {
               </div>
             </div>
 
-            <div className="pref-group" role="group" aria-label="Tuỳ chọn ngôn ngữ và giao diện">
+            <div
+              className="pref-group"
+              role="group"
+              aria-label={locale === "vi" ? "Tuỳ chọn ngôn ngữ và giao diện" : "Language and theme options"}
+            >
               <button
                 type="button"
                 className="pref-btn mono"
                 onClick={toggleLocale}
-                aria-label="Chuyển đổi ngôn ngữ VI/EN"
+                aria-label={locale === "vi" ? "Chuyển đổi ngôn ngữ VI/EN" : "Switch language VI/EN"}
                 translate="no"
               >
                 {locale.toUpperCase()}
@@ -236,7 +241,7 @@ export function WorkspaceShell() {
                 type="button"
                 className="pref-btn"
                 onClick={toggleTheme}
-                aria-label="Chuyển giao diện Sáng / Tối"
+                aria-label={locale === "vi" ? "Chuyển giao diện Sáng / Tối" : "Switch Light / Dark theme"}
               >
                 {theme === "light" ? <Moon size={13} /> : <Sun size={13} />}
               </button>

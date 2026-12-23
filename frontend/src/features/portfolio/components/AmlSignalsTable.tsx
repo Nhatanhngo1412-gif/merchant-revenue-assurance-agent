@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useI18n } from "../../../providers/I18nProvider";
 import { formatVnd } from "../../../shared/format/vnd";
-import { trCategory } from "../../../shared/i18n/domainLabels";
+import { trNonSalesAdvisory, trNonSalesCategory } from "../../../shared/i18n/domainLabels";
 import { SortHeader } from "../../../shared/ui/SortHeader";
 import { PortfolioOverview } from "../types";
 
@@ -60,14 +60,17 @@ export function AmlSignalsTable({
               </td>
               <td>
                 <span className={`prio-badge ${a.aml_risk === "high" ? "prio-P1" : "prio-P2"}`}>
-                  {trCategory(a.category_vi, locale)}
+                  {trNonSalesCategory(a, locale)}
                 </span>
               </td>
               <td className="num mono" style={{ fontWeight: 600 }}>
                 {formatVnd(a.amount_vnd, locale)}
               </td>
               <td style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                {a.advisory_vi.replace(/\s*—\s*/g, " · ")}
+                {trNonSalesAdvisory(a, locale).replace(/\s*—\s*/g, " · ") ||
+                  (vi
+                    ? a.description
+                    : a.description_en?.replace(/\s*—\s*/g, " · ") || "")}
               </td>
             </tr>
           ))}

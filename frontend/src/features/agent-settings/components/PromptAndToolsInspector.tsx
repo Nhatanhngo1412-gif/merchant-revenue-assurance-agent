@@ -1,6 +1,11 @@
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../../providers/I18nProvider";
+import {
+  trGuardrailMechanism,
+  trToolDescription,
+  trToolParameters,
+} from "../../../shared/i18n/domainLabels";
 import { AgentSpecResponse } from "../types";
 
 type PromptVariant = "investigation" | "advisory" | "owner_qa";
@@ -107,10 +112,10 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                 {isOpen ? (
                   <div style={{ padding: "0 12px 10px" }}>
                     <p style={{ margin: "0 0 6px", fontSize: 12, color: "var(--fg-secondary)" }}>
-                      {tool.function.description.replace(/\s*—\s*/g, " · ")}
+                      {trToolDescription(name, tool.function.description, locale)}
                     </p>
                     <pre className="code-box" translate="no">
-                      {JSON.stringify(tool.function.parameters, null, 2)}
+                      {JSON.stringify(trToolParameters(tool.function.parameters, locale), null, 2)}
                     </pre>
                   </div>
                 ) : null}
@@ -174,7 +179,7 @@ export function PromptAndToolsInspector({ spec }: { spec: AgentSpecResponse }) {
                 · {g.name}:
               </strong>{" "}
               <span style={{ color: "var(--fg-secondary)" }}>
-                {g.mechanism.replace(/\s*—\s*/g, " · ")}
+                {trGuardrailMechanism(g.id, g.mechanism, locale)}
               </span>
             </div>
           ))}

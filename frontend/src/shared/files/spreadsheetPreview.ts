@@ -1,3 +1,5 @@
+import { trText } from "../i18n/activeLocale";
+
 export interface RawSpreadsheetRow {
   rowIndex: number;
   orderId: string;
@@ -121,7 +123,12 @@ function parseCsvRecords(csvText: string): { headers: string[]; records: Record<
 
 async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") {
-    throw new Error("Trình duyệt không hỗ trợ giải nén xem trước trực tiếp; vẫn có thể chạy Bước 2 trực tiếp.");
+    throw new Error(
+      trText(
+        "Trình duyệt không hỗ trợ giải nén xem trước trực tiếp; vẫn có thể chạy Bước 2 trực tiếp.",
+        "This browser cannot decompress the preview directly; you can still run Step 2 directly.",
+      ),
+    );
   }
   const ds = new DecompressionStream("deflate-raw");
   const stream = new Blob([new Uint8Array(compressed)]).stream().pipeThrough(ds);
@@ -137,7 +144,12 @@ async function parseXlsxRecords(
   const dec = new TextDecoder("utf-8");
 
   if (bytes.length < 22 || view.getUint32(0, true) !== 0x04034b50) {
-    throw new Error("Tệp tải lên không phải định dạng Excel (.xlsx) hợp lệ.");
+    throw new Error(
+      trText(
+        "Tệp tải lên không phải định dạng Excel (.xlsx) hợp lệ.",
+        "The uploaded file is not a valid Excel (.xlsx) workbook.",
+      ),
+    );
   }
 
   let eocdOffset = -1;
@@ -148,7 +160,12 @@ async function parseXlsxRecords(
     }
   }
   if (eocdOffset < 0) {
-    throw new Error("Không đọc được cấu trúc ZIP của tệp .xlsx.");
+    throw new Error(
+      trText(
+        "Không đọc được cấu trúc ZIP của tệp .xlsx.",
+        "Could not read the ZIP structure of the .xlsx file.",
+      ),
+    );
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
@@ -202,7 +219,12 @@ async function parseXlsxRecords(
     .filter((k) => k.startsWith("xl/worksheets/sheet"))
     .sort()[0];
   if (!sheetKey) {
-    throw new Error("File .xlsx không chứa worksheet dữ liệu hợp lệ.");
+    throw new Error(
+        trText(
+          "File .xlsx không chứa worksheet dữ liệu hợp lệ.",
+          "The .xlsx file contains no valid data worksheet.",
+        ),
+      );
   }
 
   const sheetXml = files.get(sheetKey) ?? "";
@@ -254,7 +276,10 @@ async function readFileAsText(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Không thể đọc nội dung tệp CSV."));
+    reader.onerror = () =>
+      reject(
+        new Error(trText("Không thể đọc nội dung tệp CSV.", "Could not read the CSV file contents.")),
+      );
     reader.readAsText(file, "utf-8");
   });
 }
@@ -266,7 +291,12 @@ async function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   return new Promise<ArrayBuffer>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as ArrayBuffer);
-    reader.onerror = () => reject(new Error("Không thể đọc dữ liệu nhị phân tệp Excel."));
+    reader.onerror = () =>
+      reject(
+        new Error(
+          trText("Không thể đọc dữ liệu nhị phân tệp Excel.", "Could not read the Excel file binary data."),
+        ),
+      );
     reader.readAsArrayBuffer(file);
   });
 }
@@ -283,7 +313,9 @@ export async function parseSpreadsheetPreview(file: File): Promise<SpreadsheetPr
     fileType = "xlsx";
     parsed = await parseXlsxRecords(await readFileAsArrayBuffer(file));
   } else {
-    throw new Error("Chỉ hỗ trợ định dạng tệp .xlsx hoặc .csv.");
+    throw new Error(
+      trText("Chỉ hỗ trợ định dạng tệp .xlsx hoặc .csv.", "Only .xlsx or .csv files are supported."),
+    );
   }
 
   let totalPiiMasked = 0;

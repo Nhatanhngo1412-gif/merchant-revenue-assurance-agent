@@ -15,8 +15,10 @@ export const ToolCallStepSchema = z.object({
 export const GuardrailCheckSchema = z.object({
   id: z.string(),
   name_vi: z.string(),
+  name_en: z.string().optional(),
   status: z.string(),
   detail_vi: z.string(),
+  detail_en: z.string().optional(),
 });
 
 export const ChargebackTrackingSchema = z.object({
@@ -26,7 +28,9 @@ export const ChargebackTrackingSchema = z.object({
   days_remaining: z.number(),
   is_overdue: z.boolean(),
   scheme_note: z.string(),
+  scheme_note_en: z.string().optional(),
   required_documents: z.array(z.string()),
+  required_documents_en: z.array(z.string()).optional(),
 });
 
 export const DoubleChargeBreakdownSchema = z.object({
@@ -37,6 +41,7 @@ export const DoubleChargeBreakdownSchema = z.object({
   duplicate_gateway_fee_vnd: z.number(),
   provider_code: z.string(),
   fee_responsibility_note_vi: z.string(),
+  fee_responsibility_note_en: z.string().optional(),
 });
 
 export const UnclearMatchDecisionSchema = z.object({
@@ -45,9 +50,13 @@ export const UnclearMatchDecisionSchema = z.object({
   candidate_booking_date: z.string(),
   candidate_sender_masked: z.string(),
   evidence_amount_vi: z.string(),
+  evidence_amount_en: z.string().optional(),
   evidence_time_vi: z.string(),
+  evidence_time_en: z.string().optional(),
   evidence_sender_vi: z.string(),
+  evidence_sender_en: z.string().optional(),
   rationale_vi: z.string(),
+  rationale_en: z.string().optional(),
   confidence: z.number(),
   requires_human_confirmation: z.boolean(),
 });
@@ -58,6 +67,7 @@ export const RootCauseSecondOpinionSchema = z.object({
   python_root_cause: z.string(),
   ai_proposed_root_cause: z.string().nullable().optional(),
   disagreement_reason_vi: z.string(),
+  disagreement_reason_en: z.string().optional(),
   escalate_to_human: z.boolean(),
   confidence: z.number(),
 });
@@ -76,9 +86,11 @@ export const InvestigationPayloadSchema = z.object({
   readonly_tools_used: z.number(),
   root_cause_code: z.string(),
   root_cause_name_vi: z.string(),
+  root_cause_name_en: z.string().optional(),
   priority: z.string(),
   is_exception: z.boolean(),
   default_owner_vi: z.string(),
+  default_owner_en: z.string().optional(),
   customer_payable_vnd: z.number(),
   contractual_net_vnd: z.number(),
   actual_received_vnd: z.number(),
@@ -92,10 +104,15 @@ export const InvestigationPayloadSchema = z.object({
   confidence: z.number(),
   cited_evidence_ids: z.array(z.string()),
   summary_vi: z.string(),
+  summary_en: z.string().optional(),
   explanation_vi: z.string(),
+  explanation_en: z.string().optional(),
   recommended_action_vi: z.string(),
+  recommended_action_en: z.string().optional(),
   approval_note_vi: z.string(),
+  approval_note_en: z.string().optional(),
   claim_draft_vi: z.string(),
+  claim_draft_en: z.string().optional(),
   second_opinion: RootCauseSecondOpinionSchema.nullable().optional(),
   unclear_match_decision: UnclearMatchDecisionSchema.nullable().optional(),
   decision_layer_schema: z.string().optional(),
@@ -124,6 +141,7 @@ export const OrderDetailSchema = z.object({
     channel_code: z.string(),
     channel_group: z.string(),
     channel_group_vi: z.string(),
+    channel_group_en: z.string().optional(),
     method_code: z.string(),
     provider_code: z.string(),
     channel_order_ref: z.string(),
@@ -137,9 +155,13 @@ export const OrderDetailSchema = z.object({
     overdue_days: z.number(),
     root_cause_code: z.string(),
     root_cause_name_vi: z.string(),
+    root_cause_name_en: z.string().optional(),
     root_cause_definition_vi: z.string(),
+    root_cause_definition_en: z.string().optional(),
     default_action_vi: z.string(),
+    default_action_en: z.string().optional(),
     default_owner_vi: z.string(),
+    default_owner_en: z.string().optional(),
     is_exception: z.boolean(),
     priority: z.string(),
     requires_two_approvers: z.boolean(),
@@ -157,9 +179,11 @@ export const OrderDetailSchema = z.object({
     z.object({
       step: z.number(),
       title: z.string(),
+      title_en: z.string().optional(),
       status: z.string(),
       amount_vnd: z.number(),
       detail: z.string(),
+      detail_en: z.string().optional(),
     }),
   ),
   existing_approvals: z.array(
