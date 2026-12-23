@@ -1,44 +1,37 @@
-# ===== Secrets / môi trường =====
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# ===== Python =====
-__pycache__/
-*.py[cod]
-*$py.class
+# Python & Virtual Environments
 .venv/
 venv/
-env/
+__pycache__/
+*.py[cod]
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
-dist/
-build/
-*.egg-info/
+backend/data/*.db
+backend/data/*.db-shm
+backend/data/*.db-wal
+.python_packages/
+backend/.wrangler/
 
-# ===== Node / UI =====
+# Node & Vite Build
 node_modules/
-.next/
-out/
-.turbo/
+frontend/node_modules/
+frontend/dist/
+frontend/.wrangler/
+.cloudflare/
+frontend/.cloudflare/
 *.tsbuildinfo
 
-# ===== Dữ liệu & log =====
-data/raw/
-data/processed/
-*.log
-logs/
-tmp/
-.cache/
+# Cloudflare Generated D1 Chunks & Local Secrets
+deployment/cloudflare/.generated/
+.env
+backend/.env
+frontend/.env
+.dev.vars
+backend/.dev.vars
+frontend/.dev.vars
 
-# ===== IDE / OS =====
-.vscode/
-.idea/
+# OS & Editor
 .DS_Store
 Thumbs.db
-Desktop.ini
+
+# Local, pre-release audit notes with machine-specific paths
+/TOM_TAT_AUDIT_REVGUARD.md

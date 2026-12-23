@@ -1,0 +1,38 @@
+repos:
+  - repo: local
+    hooks:
+      - id: backend-ruff-check
+        name: Backend Ruff Lint
+        entry: python -m ruff check --config backend/pyproject.toml backend/app backend/main.py backend/worker_entry.py backend/tests
+        language: system
+        pass_filenames: false
+
+      - id: backend-ruff-format
+        name: Backend Ruff Format Check
+        entry: python -m ruff format --check --config backend/pyproject.toml backend/app backend/main.py backend/worker_entry.py backend/tests
+        language: system
+        pass_filenames: false
+
+      - id: backend-pytest
+        name: Backend Unit & Integration Tests
+        entry: python -m pytest -c backend/pyproject.toml backend/tests
+        language: system
+        pass_filenames: false
+
+      - id: frontend-eslint-typecheck
+        name: Frontend ESLint & TypeScript Check
+        entry: npm --prefix frontend run lint
+        language: system
+        pass_filenames: false
+
+      - id: frontend-tsc
+        name: Frontend Typecheck
+        entry: npm --prefix frontend run typecheck
+        language: system
+        pass_filenames: false
+
+      - id: frontend-vitest
+        name: Frontend Unit & Integration Tests
+        entry: npm --prefix frontend run test
+        language: system
+        pass_filenames: false

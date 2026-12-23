@@ -1,0 +1,16 @@
+﻿provider_code,method_code,sla_business_days,cutoff_hour_local,grace_business_days,rule_vi
+CASH,CASH,0,24,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+VIETQR,VIETQR,1,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+MOMO,EWALLET,1,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+ZALOPAY,EWALLET,1,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+VNPAY,QR_GATEWAY,1,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+ONEPAY,CARD,2,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+BANK_TRANSFER,TRANSFER,0,15,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+GRABFOOD,ESCROW,7,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+SHOPEEFOOD,ESCROW,1,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+GHN,COD,7,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+GHTK,COD,7,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+JNT,COD,7,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+SHOPEE,ESCROW,2,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+TIKTOK,ESCROW,3,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
+LAZADA,ESCROW,2,17,1,Ngày payout = ngày gốc + SLA ngày làm việc. Sau giờ cutoff hoặc giao dịch vào nghỉ/lễ thì ngày gốc là ngày làm việc kế tiếp. Quá hạn khi ngày chốt lớn hơn ngày payout cộng thêm grace.
